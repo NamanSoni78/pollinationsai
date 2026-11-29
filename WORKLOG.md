@@ -1716,3 +1716,45 @@ Live-probe spend this round: **$0** (offline RED→GREEN only). Upstream PR crea
 | community registration/presenter | unique `(owner,name)`, name regex forbids `/`, static-first registry, ciphertext stripped, `redirect: "manual"` |
 
 Live-probe spend this round: **$0** (offline RED→GREEN only). Upstream PR creation remains unavailable to the fork-scoped token; fork PRs **#153/#154/#155** are the review surface.
+
+## Round 49 — session 45 (cron agent-loop, task AutonomousBugAudit): 2-commit delta + round-48 handoff delivery → issues 140-141 (e2b sandbox body cap; chat/responses media request price) (2026-11-29)
+
+**Sync:** upstream advanced `fd5c32219 → dadff5460` (2 commits, both fix-only: `0c1777e3b` repo-mcp search_code description wording — no code path change; `dadff5460` Enter x402 Zod dependency patch — lockfile only). `fork/main` (`25bd364a7`) **contains** upstream HEAD (verified 0 behind / 17 ahead — the 17 are the owner's merges of solution PRs #15/#18/#19/#151/#152/#153/#154/#155, following round 48's no-force-push rationale; branches and findings untouched). `issues_mds` at round 48's head `fc12839df`; this round is append-only (issues 1-139 and every prior branch/PR untouched). Note: the sandbox was recycled before this session — the repo was re-cloned and remotes re-fetched; `npm install` re-run.
+
+**Method:** delta triage of the 2 fresh commits (both fix-only, no new attack surface) + delivery of the two strongest recorded handoffs (round 48's W48-H e2b body-cap "next round" note; round 47's W47-C chat-media price gap) with main-agent verification and RED→GREEN harnesses on both. Live probes **$0** (offline tests only).
+
+### Verified & Delivered Issues (2 new — Issues 140-141)
+
+| # | Severity | Issue | Fix Branch | Fork PR | Verification (Offline, $0 Live) |
+|---|---|---|---|---|---|
+| 140 | Medium | **The sandbox API buffers unbounded request bodies** — `e2b.ts` `readJson()`/`forward()` call `c.req.text()` with no cap on the authenticated `/alpha/e2b` routes (create/connect/timeout/port-shares + the `ownerOnly` proxy legs); `account:machines` is self-grantable, one oversized body kills the shared isolate (the issue-12/100 `error code: 1102` class); `sandbox-discord.ts` already caps at 64 KiB. Fix = hono `bodyLimit` at 256 KiB mounted in the `sandboxApi` chain | `solution140-e2b-sandbox-body-limit` (`46c1111da`, off `dadff5460`) | [#156](https://github.com/NamanSoni78/pollinationsai/pull/156) | RED on unpatched main (oversized create **201**, buffered + forwarded to E2B) → GREEN **39/39** (`e2b.test.ts`, incl. the `forward`-leg pause 413 + in-cap controls); `azure-sandboxes` 10/10; `sandbox-discord` 10/10; gen `tsc` clean |
+| 141 | Medium-High | **Chat and responses media requests skip the request quote** — the `mediaResponses` chain runs the entry `generationAccess` without `mediaRequestPrice`, and the executor re-checks only caller lists, so single-model video via `/v1/chat/completions` is admitted on the 7-day average instead of the request's own price (veo 720p x 4 s = $0.32). Fix = export `setMediaRequestPrice` from `images.ts`, set it in the rewrite middleware with the message-content images | `solution141-chat-media-request-price` (`1293f366a`, off `dadff5460`) | [#157](https://github.com/NamanSoni78/pollinationsai/pull/157) | Both directions RED on unpatched source ($0.15 wallet on $0.10 avg **admitted** → 500 past the gate; $0.50 wallet on $5 avg **over-refused** 402) → GREEN **2/2** (`media-chat-price.test.ts`); `media-responses` + `byop-markup` + `image/quote` 76/76; `media-cache` + `media-stream-coordination` 13/13; gen `tsc` clean |
+
+### Delta triage of `fd5c32219..dadff5460`
+
+| Commit | Verdict |
+|---|---|
+| `0c1777e3b` "keep the search_code description from matching its own examples" | wording-only in `apps/repo-mcp/worker.js` (tool description text); no code path, no billing, no cap change — clean |
+| `dadff5460` "update Enter x402 packages to patched Zod" | `enter.pollinations.ai/package.json` + root lockfile only (zod pin); dependency hygiene, aligns with the round-45 issue-133 direction — clean |
+
+### Handoff ledger (recorded follow-ups re-checked this round)
+
+| Handoff | Verdict |
+|---|---|
+| W48-H e2b body caps | **delivered as issue 140** |
+| W47-C chat/responses media price gap | **delivered as issue 141** |
+| W48-A news-mcp fetch.js dot-strip off-by-one | stays below gate (production `global_fetch_strictly_public` refuses loopback/private egress; dev/self-host only) — recorded as the standing hardening follow-up |
+| W48-I community `POST /test` check-then-act throttle + `fallback-candidates` full scan | stays below gate (bounded to public HTTPS / own models, per round 48's verification) |
+| W48-E unsigned OAuth flow cookie | stays below gate (needs a cookie-planting foothold on a sibling subdomain; none in the repo) |
+| W48-C `src-functional/cli.ts` token logging under debug flag | low, recorded |
+| W47-E `finish_reason=error` receipt drop (issue-92/95 class, policy call) + Ling 3.2 Flash / Muse Ember vision $0 (issue-49/132 class) | unchanged this range; remain below-gate candidates for a policy/pricing round |
+
+### Surfaces reviewed this round — controls held (no new issue accepted)
+
+| Surface | Evidence |
+|---|---|
+| Fresh commit `0c1777e3b` (repo-mcp description) | diff is 4 description lines in `worker.js`; no schema/billing/cap change; the round-47 issue-136 fix site (`readTextWithin`) untouched |
+| Fresh commit `dadff5460` (Enter x402 zod) | package.json + lockfile only; no source change in enter routes |
+| `fork/main` divergence | 0 behind upstream / 17 ahead, all owner merges of filed solution PRs; branches intact (verified `ls-remote` + `merge-base --is-ancestor`) |
+
+Live-probe spend this round: **$0** (offline RED→GREEN only). Upstream PR creation remains unavailable to the fork-scoped token (403 standing); fork PRs **#156/#157** are the review surface.

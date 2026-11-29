@@ -127,3 +127,10 @@
 | W47-C | Media price-quote/balance feature (`quote.ts`, `mediaRequestPrice`, `checkBalance`), new image/video integrations | 1 gated finding → issue 135 (seedance-2.0 adaptive reference-video quote under-price: 5 s default vs up to 15 s billed); below-gate/unverified: chat/responses media path skips `mediaRequestPrice`, community non-primary list quote skip, heygen rate drift = issue-128 class |
 | W47-D | apps/floret, ffmpeg-mcp, discord agents, agent-weaver, repo-mcp sync, operations, 47 workflows | 1 gated finding → issue 136 (independent confirmation); ffmpeg `args` validation never landed = already issue 6 (not re-filed); workflow permissions/`pull_request_target`/sync-index verified clean |
 | W47-E | text/audio/realtime delta (finish_reason, Gemini OCR/transcribe, SFX fallback, Bedrock cache/guardrails, realtime SDK, hosted-agent file links) | 0 gated; below-gate: `finish_reason=error` 502 drops the paid receipt (issue-92/95 class, policy call), Ling 3.2 Flash / Muse Ember vision input $0 (issue-49/132 class); clean evidence recorded for OCR, Bedrock cache, Transcribe Live, SDK realtime, file links |
+
+## Wave 49 — round 49 (session 45, cron agent-loop, task AutonomousBugAudit)
+
+| Agent | Scope | Status |
+|---|---|---|
+| Main (delta triage) | 2 fresh commits `fd5c32219..dadff5460` | both fix-only (repo-mcp description wording; Enter x402 zod lockfile) — no new attack surface |
+| Main (handoff delivery) | round-48 W48-H e2b body caps + round-47 W47-C chat-media price gap | 2 gated findings delivered → issues 140 (e2b sandbox API unbounded request bodies, 256 KiB bodyLimit) and 141 (chat/responses media entry gate skips mediaRequestPrice, setMediaRequestPrice + message-content images); RED→GREEN both, adjacent suites green, tsc clean |
