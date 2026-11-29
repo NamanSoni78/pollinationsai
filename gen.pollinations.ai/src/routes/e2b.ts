@@ -38,6 +38,7 @@ import {
 import { and, eq, gt, inArray, lte } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { type Context, Hono, type MiddlewareHandler, type Next } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { Env } from "@/env.ts";
@@ -78,6 +79,9 @@ const E2B_API = "https://api.e2b.app";
 // Gen serves E2B's API under this experimental path; the rest of each path is E2B's.
 export const E2B_PATH = "/alpha/e2b";
 const MAX_RUNNING_PER_USER = 8;
+// Every sandbox API body is a small JSON document; 1 MiB is far above the
+// largest legitimate one and far below the isolate's 128 MB limit.
+const SANDBOX_BODY_LIMIT = 1024 * 1024;
 // E2B ends a sandbox's run 24 hours after it starts or resumes.
 const MAX_RUN_MS = 24 * 60 * 60_000;
 // E2B's lease when connect omits `timeout`.
@@ -634,6 +638,20 @@ async function requireSandboxAccess(c: E2bContext, next: Next) {
 const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
     new Hono<Env>()
         .use("*", ...authenticate, requireSandboxAccess)
+        // Every body here is a small JSON document (create, timeout, connect,
+        // ports, network). Without a cap one authenticated POST buffers until
+        // the isolate dies (128 MB), taking concurrent gen requests with it.
+        .use(
+            "*",
+            bodyLimit({
+                maxSize: SANDBOX_BODY_LIMIT,
+                onError: (c) =>
+                    c.json(
+                        { code: 413, message: "Request body too large" },
+                        413,
+                    ),
+            }),
+        )
         // E2B's CLI still creates and connects through the deprecated v1 paths,
         // which take the same bodies as v2.
         .post("/sandboxes", sandboxDocs.createV1)

@@ -2066,3 +2066,31 @@ test("failed activity writes do not hide paid connect or port responses and are 
         ).toBeGreaterThan(longAgo.getTime());
     }
 });
+
+test("a sandbox API body over 1 MiB is refused before it is buffered", async () => {
+    const e2b = stubE2b();
+    const { key } = await sandboxKey();
+
+    const response = await SELF.fetch(
+        "https://gen.pollinations.ai/alpha/e2b/v2/sandboxes",
+        {
+            method: "POST",
+            headers: {
+                "x-api-key": key,
+                "content-type": "application/json",
+            },
+            body: JSON.stringify({
+                templateID: "base",
+                metadata: { pad: "x".repeat(2 * 1024 * 1024) },
+            }),
+        },
+    );
+
+    expect(response.status).toBe(413);
+    expect(await response.json()).toMatchObject({
+        code: 413,
+        message: "Request body too large",
+    });
+    // The body never reached the handler, so nothing was created upstream.
+    expect(e2b.sandboxes).toHaveLength(0);
+});
