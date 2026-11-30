@@ -134,3 +134,12 @@
 |---|---|---|
 | Main (delta triage) | 2 fresh commits `fd5c32219..dadff5460` | both fix-only (repo-mcp description wording; Enter x402 zod lockfile) — no new attack surface |
 | Main (handoff delivery) | round-48 W48-H e2b body caps + round-47 W47-C chat-media price gap | 2 gated findings delivered → issues 140 (e2b sandbox API unbounded request bodies, 256 KiB bodyLimit) and 141 (chat/responses media entry gate skips mediaRequestPrice, setMediaRequestPrice + message-content images); RED→GREEN both, adjacent suites green, tsc clean |
+
+## Wave 53 — round 53 (session 49, task AutonomousBugAudit)
+
+| Agent | Scope | Status |
+|---|---|---|
+| W52-A | Visuals MCP server (`apps/mcp/visuals/worker.js`, registry entry, Gen `costFromReceipt` path, SDK tool-error handling) — subagent rate-limited at launch ×3, scope completed by the main agent | 1 gated finding → issue 146 (`page.evaluate()` has no Puppeteer timeout; the 30 s `RENDER_TIMEOUT_MS` never reaches the draw, the CDP protocol default of 180 s does, and the timeout surfaces as an unbilled 502; `browser.close()` undeadlined; `renderChart` has no pre-launch bound). Fix = deadline race → billed 422, bounded close, declared-side refusal; RED (hang + launched) → GREEN 11/11; fork PR #164 |
+| W52-B | Polli Beta Discord bot, sandbox deploy script + workflow, weaver workflow/`run.sh`, hosted-agent invocation | clean (0 gated); below-gate: attachment byte cap on model-emitted `media.pollinations.ai` URLs (probabilistic trigger), ungated run count = issue-18 class |
+| W52-C | GitHub workflows (`!askpolli`, production/staging/apps deploys, submissions, news, sync), `actions.lock`, CODEOWNERS, `discover.cjs`, `deploy_posts.py`, data-sync, economics dashboard | clean (0 gated); below-gate: `matrix.app.path` in `run:`, `workflow_dispatch` ref pinning, staging token scope, lock coverage |
+| W52-D | Gen direct-OpenAI fallbacks, Portkey pin, audio/realtime/registry, shared `decision-model`/`product-pages`, Enter `auth.ts`/prompt-agent/quests/frontend auth, `art.ts` | clean (0 gated); below-gate: `deploy-portkey.sh` git option injection (maintainer-only), dead `gpt-live-transcribe:openai` intent route (fail-closed), fallback margin note |
