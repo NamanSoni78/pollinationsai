@@ -16,7 +16,7 @@ Built for Pollinations quest #19178. Credit Pollinations — Made with pollinati
 
 - **Stage setup (2–4 personas)**: name, model, TTS voice, persona prompt.
   Presets: Skeptical scientist, Enthusiastic optimist, Grumpy grandfather,
-  Corporate consultant, Poet, Conspiracy uncle.
+  Corporate consultant, Poet, Conspiracy uncle..
 - **Modes**:
   - **Debate** — one persona argues FOR the topic, one AGAINST.
   - **Interview** — interviewer + candidate; the candidate must end every answer with a question.
