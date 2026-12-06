@@ -51,6 +51,12 @@ export interface ImageGenerateOptions extends RequestOptions {
     safe?: boolean;
     /** Output quality (default: 'medium') */
     quality?: ImageQuality;
+    /** Output format on models that accept an explicit format */
+    outputFormat?: "png" | "webp" | "gif";
+    /** Number of frames for animated GIF output */
+    frameCount?: number;
+    /** Display time for each GIF frame in milliseconds */
+    frameDurationMs?: number;
     /** Reference image URL(s) for image-to-image generation */
     referenceImage?: string | string[];
     /** Enable transparent background - outputs PNG (default: false) */
@@ -234,7 +240,9 @@ export type MessageContent = string | MessageContentPart[];
 /** A chat message */
 export interface Message {
     role: MessageRole;
-    content: MessageContent;
+    content: MessageContent | null;
+    /** Assistant tool calls, replayed before the matching tool results. */
+    tool_calls?: ToolCall[];
     name?: string;
     /** For tool messages */
     tool_call_id?: string;
@@ -260,8 +268,6 @@ export interface TextGenerateOptions extends RequestOptions {
     presencePenalty?: number;
     /** Enable streaming response (default: false) */
     stream?: boolean;
-    /** Keep generation private (default: false) */
-    private?: boolean;
 }
 
 /** Response format options */
@@ -339,8 +345,6 @@ export interface ChatOptions extends RequestOptions {
     stop?: string | string[];
     /** Seed for reproducible generation */
     seed?: number;
-    /** Keep generation private (default: false) */
-    private?: boolean;
     /** Enable streaming response (default: false) */
     stream?: boolean;
     /** Include usage stats in streaming response */
@@ -513,7 +517,7 @@ export type AudioModel = "elevenlabs" | "elevenmusic" | string;
 export interface AudioGenerateOptions extends RequestOptions {
     /** Voice to use (server default: 'alloy') */
     voice?: AudioVoice;
-    /** Audio model to use (server default: 'elevenlabs/eleven-v3') */
+    /** Audio model to use (server default: 'openai/tts-1') */
     model?: AudioModel;
     /** Duration in seconds (for music models like elevenmusic) */
     duration?: number;
@@ -562,6 +566,12 @@ export interface AudioTransformOptions extends RequestOptions {
     model?: AudioModel;
     /** Target voice for voice-changer. */
     voice?: AudioVoice;
+}
+
+/** Multipart options for the stem separation endpoint. */
+export interface StemSeparationOptions extends RequestOptions {
+    model?: AudioModel;
+    stemVariationId?: "two_stems_v1" | "six_stems_v1";
 }
 
 /** Response from dedicated audio endpoints (binary audio data) */
@@ -855,7 +865,7 @@ export interface AuthorizeOptions {
     authBaseUrl?: string;
     /** Model categories (e.g. `image`, `text`) or model IDs the key can use; a model ID allows only that model */
     models?: string[];
-    /** Spending cap in US dollars. Omit for the default cap. */
+    /** Remaining budget in US dollars. Omit to use the default. */
     budget?: number;
     /** Key lifetime in days (default: 30) */
     expiry?: number;
@@ -1273,6 +1283,11 @@ export interface ModelInfo {
     description?: string;
     aliases?: string[];
     community?: boolean;
+    health?: {
+        status: "healthy" | "degraded" | "down" | "unknown";
+        success_rate: number | null;
+        requests: number;
+    };
     agent?: boolean;
     base_model?: string;
     input_modalities?: ModelInputModality[];
