@@ -1990,3 +1990,39 @@ Live-probe spend this round: **$0** (offline audit + re-run of the W54-A harness
 3. **Round-54 leftovers still open**: the Python polli advisory sweep; the better-auth ≥1.7.7 bump before any `magicLink()` / `oauthProxy()` / `deviceAuthorization()` enablement; root `wrangler` in `dependencies`; missing lockfiles for several small apps.
 
 Live-probe spend this round: **$0** (offline RED→GREEN only). Upstream PR creation remains unavailable to the fork-scoped token (403 re-verified); fork PR **#165** is the review surface; the concurrent session's `solution147-agent-run-token-rate-limit-bucket` branch is untouched.
+
+## Round 57 — session 53 (2026-12-07, task AutonomousBugBounty): 20-commit delta audit — ZERO accepted findings; controls held; PR #165 re-verified mergeable
+
+**Sync:** upstream moved `1e69d2c18` → `16b83e269` (20 commits, 2026-12-06/07; 44 files). `fork/main` was 20 behind / 0 ahead and fast-forwarded cleanly to `16b83e269`; `issues_mds` merged forward over `origin/main` (no conflicts) and pushed. Concurrent state: `solution147-agent-run-token-rate-limit-bucket` still has no issue file or PR — left untouched; issues remain 1–146 + 148. Live probes **$0**.
+
+**Method:** three parallel auditors over the delta (quest rewards / Tinybird copy; gen image EXIF + URL policy + schemas + polli; MCP workers + shared mcp-usage), plus main-agent review of the two files no auditor took (`operations/news/scripts/deploy_posts.py`, `operations/infrastructure/azure-sandboxes/build.mjs`). Every candidate died at the strict gate.
+
+### Verified & Delivered Issues (0)
+
+None.
+
+### Surfaces reviewed this round — controls held (no new issue accepted)
+
+| Surface | Evidence |
+|---|---|
+| Quest rewards → Tinybird copy + board comparison (e9bdb68f0, #21470) | Copy runs only in the scheduled handler; ingest body and pipe params carry no user values; ReplacingMergeTree keyed on the D1 primary key, page confirmed before the KV cursor advances, resend idempotent; migration 0094 verified on a real SQLite engine with all 97 migrations (trigger + seconds default + rowid cursor + reset) |
+| Quest-only 402 on video (c26819ce9) | Test-only change; no billing/credit logic touched |
+| Image EXIF input-URL strip (206d65fc8, #21331) | Real `prepareMetadata` + `writeExifMetadata` harness: URLs planted in `image` / `reference_*` are stripped; the other two EXIF call sites use explicit allowlists; APP1 segment 64,218 B < 65,533 B at the 32k prompt cap; 42/42 image tests green |
+| Media URL policy (06c7242af, #21353) | 35-case battery against the real `validateUserMediaUrl`: every literal loopback / private / trailing-dot / Unicode-dot / IPv4-mapped form refused; the residual DNS-name class (`nip.io` etc.) is already aggregated in `filtered_issues/08` |
+| Machines MCP body cap (5c3fec2dd, #21453) | Cap applied before parse; chunked stream without `Content-Length`, lying `Content-Length`, invalid JSON over the cap, batch and gzip-encoded bodies all 413; error bodies < 200 B |
+| MCP usage error-header sanitisation (896676532, #21405) | CRLF / non-ASCII / surrogate / 5000-char inputs sanitised to the 1000-char header limit; billing fields stay numeric and validated; receipt round-trips |
+| Audio URL policy (16b83e269, #21409) + packages/mcp services | 19 loopback forms blocked before fetch; redirects manual + 3xx refused; `imageService` / `textService` take no source URLs |
+| news / research tools (RSS 1.0, CrossRef, Europe PMC, Wikipedia) | Fixed hosts, `encodeURIComponent` on DOIs, language regexes cannot emit host separators, 512 KiB response cap + 10 s abort, DTD/ENTITY rejected pre-parse; news 37/37, research 37/37, packages/mcp 21/21 green |
+| Operations: news deploy retry, sandbox build path | GET-only retry with numeric `Retry-After` capped at 30 s; `fileURLToPath` decode fix only — no injection or secret change |
+| Prior delivery: issue 148 / PR #165 | Upstream `16b83e269` still has no per-address public-route cap; `git merge-tree` of `solution148` over the new main is conflict-free, so PR #165 remains mergeable as-is |
+
+### Follow-up leads for the next round (not filed, no duplication risk)
+
+1. **Round-56 lead stands:** Code Mode MCP `code` tool executes without validating the Bearer token (bounded CPU, no outbound, 180 s wall) — hardening only.
+2. **Tinybird board fetch has no timeout** (`quest-leaderboard.ts`): a hung Tinybird can stall the cron after the KV publish; below gate (boards already published).
+3. **Research/news `language` parameters lack `.max()`**: worst case a ~4 MiB host segment that fails DNS, bounded 1:1 by the body cap; below gate.
+4. **Round-54 leftovers still open:** the Python polli advisory sweep; the better-auth ≥1.7.7 bump before any `magicLink()` / `oauthProxy()` / `deviceAuthorization()` enablement; root `wrangler` in `dependencies`; missing lockfiles for several small apps.
+
+Live-probe spend this round: **$0** (offline harnesses only). Upstream PR creation remains unavailable to the fork-scoped token; no new PRs this round (nothing above gate); fork PR **#165** (issue 148) is the open review surface.
+
+Note: upstream is independently landing fixes in already-filed classes (EXIF input URLs #21331 ≈ issue 15, trailing-dot hosts #21353 ≈ issue 127, machines body cap #21453, MCP error headers #21405) — no duplicate issue was filed for them.
