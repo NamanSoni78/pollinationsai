@@ -2026,3 +2026,29 @@ None.
 Live-probe spend this round: **$0** (offline harnesses only). Upstream PR creation remains unavailable to the fork-scoped token; no new PRs this round (nothing above gate); fork PR **#165** (issue 148) is the open review surface.
 
 Note: upstream is independently landing fixes in already-filed classes (EXIF input URLs #21331 ≈ issue 15, trailing-dot hosts #21353 ≈ issue 127, machines body cap #21453, MCP error headers #21405) — no duplicate issue was filed for them.
+
+## Round 58 — session 54 (2026-12-07, task AutonomousBugBounty): 2-commit delta audit (quest boards published from Tinybird) — ZERO accepted findings; PR #165 still mergeable
+
+**Sync:** upstream moved `16b83e269` → `f7730c047` (2 commits: `1aaea47fd` "publish the quest boards from Tinybird" #21490, `f7730c047` docs regen). `fork/main` was 2 behind / 0 ahead and fast-forwarded cleanly; `issues_mds` merged forward (no conflicts) and pushed. No new solution branches beyond 148 (the concurrent `solution147` branch still has no issue file or PR). Live probes **$0**.
+
+**Method:** main-agent audit of the whole delta (3 files: `quest-leaderboard.ts`, its test, `APIDOCS.md`) — small enough that no parallel auditors were needed. The refactored test file was executed after building the workspace `packages/sdk` + `packages/ui` (the test imports `@pollinations/ui`).
+
+### Verified & Delivered Issues (0)
+
+None.
+
+### Surfaces reviewed this round — controls held (no new issue accepted)
+
+| Surface | Evidence |
+|---|---|
+| Quest boards published from Tinybird (`1aaea47fd`, #21490) | Boards are read from the `quest_board_rows` pipe (`FINAL` over a ReplacingMergeTree keyed `environment, id`) and published to KV only after `copyRewardsToTinybird` confirms every reward is copied. The cron `scheduled` handler (every 15 min) is the only caller — no HTTP path. Admin exclusion (`admin_user_ids`, `role NOT LIKE '%admin%'`, the pollinations-ai GitHub id) and the excluded/supporter quest sets are passed as typed pipe parameters from Enter constants; `earned_at <= before` and the month/today cutoffs mirror the old D1 rules; the `d1_user` join uses the latest `synced_at` snapshot (documented 4 h lag for new players) |
+| Copy integrity | A page is confirmed only when `successful_rows === rows.length` and `quarantined_rows === 0`; the KV cursor advances after confirmation and a resend replaces by id. A partial copy returns `false` and nothing is published, so visitors keep the last boards |
+| Tests | `test/quest-leaderboard.test.ts` 10/10 green after building `packages/sdk` + `packages/ui`; the quarantined-row error path is covered |
+
+### Follow-up leads (unchanged, not filed)
+
+1. **Round-56 lead stands:** Code Mode MCP `code` tool executes without validating the Bearer token (bounded CPU, no outbound, 180 s wall) — hardening only.
+2. **Tinybird board fetch has no timeout** (`quest-leaderboard.ts`): a hung Tinybird can stall the cron; below gate (cron-only, boards already published).
+3. **Round-54 leftovers still open:** the Python polli advisory sweep; the better-auth ≥1.7.7 bump before any `magicLink()` / `oauthProxy()` / `deviceAuthorization()` enablement; root `wrangler` in `dependencies`; missing lockfiles for several small apps.
+
+Live-probe spend this round: **$0** (offline tests only). Upstream PR creation remains unavailable to the fork-scoped token; no new PRs this round (nothing above gate); fork PR **#165** (issue 148) remains open, and `git merge-tree` confirms it still merges cleanly onto `f7730c047`.
