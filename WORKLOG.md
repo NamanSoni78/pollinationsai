@@ -2213,3 +2213,38 @@ Round-61's residual list shrinks accordingly: items 2 (realtime-voice), 3 (code-
 **Notable for future rounds:** upstream PR creation from this fork account evidently works now (the concurrent session's #21590/#21592 are live on upstream) — the next gate-passing finding should attempt the upstream PR first and fall back to the fork only on 403.
 
 Live-probe spend this round: **$0** (fully offline: local diffs, worktree reads, no production calls). No branch and no PR were created because nothing passed the gate.
+
+## Round 63 — session 55 (2026-12-07, task AutonomousBugBounty): no upstream delta; MERGE CAMPAIGN — the 76-open-PR backlog diagnosed (0 of their branches were ever in fork/main) and 12 PRs merged into fork/main with per-merge conflict resolution and 98/98 tests green; remaining backlog mapped for future rounds
+
+**Sync:** upstream still at `54cff93396` (no new commits; newest open PRs remain #21590/#21592 from this fork). `fork/main` unchanged at `45f6e6d9` (round-62's merge-back state). `issues_mds` in sync. Live-probe spend **$0** (fully offline round — the work was git-level consolidation).
+
+**The problem this round solved:** the fork accumulated **76 open PRs** across every strand (this session's own #160/#161/#163 from rounds 56–59 included). Decisive diagnosis: `git merge-base --is-ancestor` on every open PR head against fork/main → **none** of the 76 branches' content is in fork/main (the 59 "Merge PR #NN" commits in main's log each correspond to real GitHub merges of a DIFFERENT subset). All 76 are therefore undelivered-in-main fixes. GitHub reports them all `mergeable_state: dirty` (stale bases vs main's 59 merges). Batch merge-testing classified them: 1 clean, 70 dirty (mostly 1–2 file conflicts), 5 with heavier conflicts.
+
+**Method:** merge locally into a worktree off fork/main, resolve each conflict as a semantic union (both sides' changes kept), run the branch's own test suite on the merged tree, commit with a `Merge PR #NNN:` message, push to fork/main — GitHub auto-marks the PR closed/merged when its head commits become reachable from main. **No solution branch was rewritten or deleted**; superseded duplicate pairs (#10 exa-caps, #21 composio-caps) were left open deliberately (their newer siblings #163/#161 carried the fix).
+
+### Merged this round — 12 PRs (all verified merged:True on GitHub; 98/98 tests across the touched suites)
+
+| PR | Issue | Fix | Conflict resolution note |
+|---|---|---|---|
+| #160 | 142 | enter consent-link key-lifetime cap | clean auto-merge |
+| #161 | 143 | composio multi-execute billable-unit + body caps | worker-side receipt cap (max 25 billed units) retained; the gateway whitelist line superseded by the unconditional body cap (issue 94 closure); 9/9 worker tests |
+| #163 | 145 | exa web_fetch urls + maxCharacters caps | clean (rename-detected to apps/mcp/exa); 4/4 tests incl. the caps assertions |
+| #67 | 56 | composio tool-call allowlist (refuse REMOTE_BASH etc. before proxy) | clean; 13/13 worker tests incl. 4 new refusal tests |
+| #148 | 132 | mistral-large-4 vision input at text rate | registry auto-merged; snapshot **regenerated from the merged registry** (vitest -u); family completed: the `:mistral` fallback sheet also got the image line (it overrides cost without it — same bug on the split route); 5/5 tests |
+| #150 | 134 | post-paid GIF receipt settlement (billedProviderBilling) | shared/error.ts union with HEAD's redactUpstream; 12/12 settlement tests |
+| #145 | 130 | Sonilo SFX receipt on malformed result body | units-check (HEAD) + try/catch settle (branch) combined; 7/7 tests |
+| #141 | 126 | Vercel search stream frame guards | test-file union (both describe blocks; missing closing braces restored); 28/28 tests |
+| #142 | 127 | user-media trailing root dot | implementation superseded by upstream #21353's stronger strip-all variant (take HEAD); the branch's 12 regression tests retained and passing |
+| #140 | 125 | ElevenLabs speech fetch deadlines | constants union (120s transcription + 300s speech); requireFunds calls adapted from the old 5-arg to the options-object signature; 7/7 tests |
+| #138 | 123 | inline-audio JSON TTS caps (MAI, Gemini TTS, Lyria direct) | lyria.ts union (fal-leg download bounds + direct-leg inline-JSON caps, both constant sets + both readResponse* imports); 19/19 tests |
+| #135 | 120 | transcription post-paid settlement + deadlines | error.ts triple-union (redactUpstream + billedProviderBilling + providerBilling — the last two are the same `{units,unitCost}` receipt under two names; track.ts settles whichever is present); audio.ts: Azure→GPT-Transcribe rename followed + billedSeconds settlement kept; test renamed accordingly; 15/15 tests |
+
+**Also fixed in passing (pre-existing fork/main defects found while typechecking):** the duplicate `promptImageTokens` key in `text-fallbacks.ts` (an earlier merge left the same property twice — cosmetic but tsc TS1117). Pre-existing base tsc errors NOT from these merges (left for the owning strands, recorded): `e2b-sandbox-key-expiry.test.ts` (defaultCreatedVia arg drift), `community-endpoints.test.ts` (getCommunityModelRegistryEntries rename), `generation-handlers.ts` (duplicate createMiddleware import), `model-stats.ts` (maxDuration undefined).
+
+**Final verification before push:** combined run of all merge-touched suites — **9 files / 98 tests green**; `tsc --noEmit` clean for every file these merges touched (only the pre-existing base errors above remain); gen typecheck exit code recorded.
+
+**Remaining backlog — 64 open PRs** (all `dirty`), mapped for the next rounds by conflict cost: single-conflict recent strand: #144 (5 conflicts, registry repin + snapshot), #136, #134 (mcp.ts + mcp-proxy.test), #133, #131, #130, #128, #127, #126, #125, #120, #119, #117, #115, #114, #110, #109, #108; older strands: #102, #103, #92-#97, #84-#95, #78, #79, #74, #64, #63, #61, #56-#59, #52-#57, #40-#49, #34, #31, #28, #26, #25, #24, #22, #14; superseded duplicates to close-as-superseded when convenient: **#10** (same fix as merged #163), **#21** (same fix as merged #161 + upstream #21118). Protocol for future rounds: one PR at a time, resolve as a union of both sides' intent, run the branch's tests, commit `Merge PR #NNN: …`, push, verify `merged:True`, then the next.
+
+**Audit this round:** no new upstream commits and no new upstream PRs since round 62's 13-PR sweep (newest in-flight remain #21590/#21592, this fork's own). No gate-passing finding existed to file, so the round's deliverable is the merge campaign above — the consolidated fork/main now carries 12 more of the audit's fixes (several billing-critical: transcription settlement, GIF receipts, mistral vision rates, composio/exa caps).
+
+Live-probe spend this round: **$0**. Next round: continue the merge backlog (priority: the #144/#136/#134 registry-and-MCP cluster, then the older strands), and re-check upstream for new commits/PRs.
