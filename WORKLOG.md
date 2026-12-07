@@ -2128,7 +2128,31 @@ coverage-gap analysis instead of delta review, because there was no delta. Every
 
 Live-probe spend this round: **$0** (no live calls; one offline integration test run). No solution branch and no PR were created because nothing passed the gate. Upstream PR creation remains unavailable to the fork-scoped token (403, unchanged); fork PRs #165/#166 remain the open review surfaces.
 
-## Round 61 — session 57 (2026-12-07, task AutonomousBugBounty): in-flight upstream PR audit + live probe matrix + never-filed deep dive → issue 150 (news-mcp feed_discover super-linear page munging, live on main + in PR #21461) — solution150 + fork PRs #167/#168
+## Round 61 — session 57 (2026-12-07, task AutonomousBugBounty): still no upstream delta; money/access primitives audited clean; issue 94 residual **closed** (gateway whitelist → all servers) on rebased `solution85`, 66/66 tests green
+
+**Sync:** upstream unchanged at `54cff93396`; `fork/main` 0/0; `issues_mds` merged forward. Next issue index still **150**.
+
+**Audit (no new issue):** continued the coverage-gap hunt over never-filed server files, this time on the money/access primitives:
+- `shared/billing/rewards.ts` — `MAX_REWARD_AMOUNT` 10k guard on both record and claim; idempotency keyed on the immutable GitHub/Google id (survives account deletion); claim is a `db.batch` whose balance credit is gated on `changes() = 1` from the `claimed_at IS NULL` update, so retries/double-clicks cannot double-pay.
+- `shared/billing/wallet-holds.ts` — reservation is one `INSERT … SELECT` with the balance-minus-active-holds and per-account concurrency predicate inline, so concurrent keys/routes cannot see the same funds; `settleWalletHold` debits the hold's bucket in a batch that deletes the hold, and a repeated settlement finds no hold.
+- `shared/registry/model-permissions.ts` — `models: null` allows all, `[]` allows none; category/alias matching only widens decisions on non-decision endpoints (documented); unknown permission values 400 instead of silently allowing.
+- `shared/secret-encryption.ts` — AES-GCM, random 12-byte IV per secret, version-tagged.
+- `enter/src/routes/x402-keys.ts` — payment signature replay is refused (stored-purchase lookup → 409 before the facilitator runs); a settlement whose credit write fails replaces the 200 with a 503 instead of shipping an unfunded key.
+- `enter/src/services/quests/groups/{model-usage,agent-usage,app-growth,referrals}.ts` — every Tinybird-derived quest filters rows to `user.id` client-side ("the load-bearing guarantee"), so an un-redeployed global pipe cannot award everyone; referral rewards require a real top-up above `MIN_POLLEN_BOUGHT`, exclude the first-party app, and exclude same-card second accounts.
+
+**Delivered — issue 94 residual closed (existing finding, no duplicate issue/branch):**
+Upstream `#20776` mounted `bodyLimit` only for a whitelist of 8 gateway servers, leaving `repo`, `news`, `network`, `calculators`, `research`, `packages` and any future server on the unbounded `clone().json()` path — the exact issue-94 root cause, narrowed not closed. Rebased `solution85-mcp-gateway-body-cap` onto `54cff93396` and made the cap unconditional: whitelist deleted, `limitMcpBody` runs for every `POST /mcp/:serverId` after `auth()`+`requireUser()`, and `readMcpMessage` still bounds the gateway's own parse (8 MiB from `@shared/mcp-request.ts`) for bodies without a `content-length`. Three new route cases for the previously uncapped servers (`/mcp/repo`, `/mcp/news`, `/mcp/packages`, ~9 MiB bodies).
+
+| Check | Result |
+|---|---|
+| `npx vitest run test/mcp-proxy.test.ts` (gen) | **66/66 passed** — includes the 3 new 413 cases, the chunked/no-content-length 413, the under-cap dispatch control and the Composio multi-execute matrix |
+| `npx tsc --noEmit` (gen) | clean |
+
+Pushed to the existing branch / fork PR [#104](https://github.com/NamanSoni78/pollinationsai/pull/104); `issues/issue94-…md` carries the addendum. No `issue150` was created: this is the residual of a filed finding, and the registry convention is one finding per route family.
+
+Live-probe spend this round: **$0** (offline only).
+
+## Round 61 — concurrent session 57 (2026-12-07, task AutonomousBugBounty): in-flight upstream PR audit + live probe matrix + never-filed deep dive → issue 150 (news-mcp feed_discover super-linear page munging, live on main + in PR #21461) — solution150 + fork PRs #167/#168
 
 **Sync:** upstream still at `54cff93396` (no delta since round 59/60); `fork/main` 0/0; `issues_mds` merged the concurrent session-56 round-60 entry (717-file coverage-gap hunt, zero findings, candidate 150-A disproven by a real test run). Next index 150. Live-probe spend **$0**.
 

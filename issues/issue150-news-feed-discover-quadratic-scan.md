@@ -42,5 +42,5 @@ Both: full news suites green (**40/40** on main, **44/44** on the PR head — th
 
 ## Notes
 
-- Production reachability of the news server was confirmed live in round 61's probe matrix: `GET /mcp` lists `news` priced "Free", and `/mcp/news` answered the key-authenticated probes. The bug itself was **not** probed live: a stalled page would pin the shared isolate (not non-destructive), so verification is offline-only, which is deterministic for this code path (the regexes and inputs are exact).
+- Production reachability of the news server was confirmed live in round 61 (concurrent entry) probe matrix: `GET /mcp` lists `news` priced "Free", and `/mcp/news` answered the key-authenticated probes. The bug itself was **not** probed live: a stalled page would pin the shared isolate (not non-destructive), so verification is offline-only, which is deterministic for this code path (the regexes and inputs are exact).
 - The old DOCTYPE regex's `[^][]` class parses as *one any-character plus a run of `]`*, not "not `]` and not `[`" — the legacy source is replicated verbatim in the oracle test for that reason.

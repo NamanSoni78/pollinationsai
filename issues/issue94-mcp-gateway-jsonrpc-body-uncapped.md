@@ -36,3 +36,15 @@ The chunked variant (no `content-length`, a 64 KiB-chunk stream) is the second r
 ## Verification
 
 Three new route-level cases in `test/mcp-proxy.test.ts` — declared-length 413, chunked-stream 413, under-cap control still dispatched (binding reached) — all red on unpatched main, green with the fix; mcp-proxy + mcp-card 45/45, `tsc --noEmit` clean. Live probes: $0 (deterministic offline).
+
+## Addendum (round 60 — whitelist closure on current main `54cff93396`)
+
+Upstream later added its own partial cap in `#20776`: `bodyLimitedMcpServers` (`gen.pollinations.ai/src/routes/mcp.ts:242-251`) mounts `bodyLimit({ maxSize: MCP_MAX_BODY_BYTES })` only for **8 of the 15** gateway servers — `ask-jev`, `composio`, `computer`, `exa`, `ffmpeg`, `pollinations`, `pollinations-code`, `visuals`. The rest (`repo`, `news`, `network`, `calculators`, `research`, `packages`, and any future server) still fall straight through `if (!bodyLimitedMcpServers.has(...)) return next();` to the unbounded path, so the root cause of this issue is **narrowed, not closed**: a single uncapped server is enough to buffer an unbounded body into the shared gen isolate.
+
+The fix branch was therefore rebased onto `54cff93396` and amended so the cap is **unconditional**:
+
+- the `bodyLimitedMcpServers` whitelist is removed and `limitMcpBody` now runs for every `POST /mcp/:serverId` (still after `auth()` + `requireUser()`, so anonymous callers are rejected first);
+- `readMcpMessage` (bounded streamed read, 8 MiB from `@shared/mcp-request.ts`) stays as the gateway's own parse, so the body the gateway holds is bounded even if a hop drops `content-length`;
+- three route-level cases were added for the previously uncapped servers — `/mcp/repo`, `/mcp/news`, `/mcp/packages` — each posting a ~9 MiB `tools/call`.
+
+**Verification on the rebased branch:** `npx vitest run test/mcp-proxy.test.ts` → **66/66 passed** (including the three new 413 cases and the existing Composio multi-execute matrix), `npx tsc --noEmit` in `gen.pollinations.ai` clean. Same branch, same fork PR [#104](https://github.com/NamanSoni78/pollinationsai/pull/104) — no new issue, no new branch, because this is the residual of this finding.
