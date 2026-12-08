@@ -46,3 +46,16 @@ const bodyLimitedMcpServers = new Set<string>(MCP_SERVERS.map(({ id }) => id));
 and the 413 test derives its cases the same way (`test.for(MCP_SERVERS.map(({id}) => id))` — the pattern already used by the adjacent "requires a Pollinations credential" test at `:522`). No MCP tool on any of the 7 servers needs >4 MiB (their zod schemas cap inputs at ≤2048-char URLs / 500-char names). Defense-in-depth note for the workers themselves: the 6 without a worker-side `readMcpRequestBody` should adopt it like `machines` did — tracked here as a follow-up, not part of this minimal patch.
 
 **Verification:** RED→GREEN as above — oversized-stream tests **8/15 → 15/15** (the seven each 500→413); mcp suites **266/266** (`mcp-proxy` + `mcp-card` + `model-registry` + `community-endpoints`); `tsc --noEmit` clean.
+
+## Post-filing addendum (round 73, 2026-12-09): live differential probe confirms the Gen-side gap; one factual correction on the worker-side caps
+
+**Live differential probe (non-destructive, 5 MiB body — deliberately far below the 50-100 MiB kill range; 0 pollen):**
+
+| Endpoint (5 MiB JSON-RPC body) | Result |
+|---|---|
+| `POST gen.pollinations.ai/mcp/exa` (covered server) | **413 in 0.97 s, platform format** (`{"success":false,"error":{"code":"PAYLOAD_TOO_LARGE"...}}`) — rejected at the proxy, body never parsed |
+| `POST gen.pollinations.ai/mcp/news` (uncovered server) | **413 in 0.30 s, JSON-RPC worker format** (`{"jsonrpc":"2.0","error":{"code":-32000,"message":"Payload Too Large: Request body must not exceed 4194304 bytes"}}`) — **the body was forwarded to the worker and rejected downstream**, proving Gen's proxy applied no cap and had already `clone().json()`-parsed the full body itself |
+
+This is the production confirmation of the finding's mechanism: for the uncovered servers, the 413 the caller eventually sees comes from the *worker*, after the shared Gen isolate has already buffered and parsed the whole body — at 5 MiB that is harmless; at 50-100 MiB it is the isolate-reset amplification this issue files. The fix (PR #182) moves the rejection to the proxy for all 15 servers, before any parse.
+
+**Correction to the worker-side note above (and to the round-72 record):** the claim "the other six parse via the SDK with no cap at all" was inaccurate. All six uncovered servers except `machines` build their handler with `createMcpHandler` from `@modelcontextprotocol/server` 2.4.0 (`apps/mcp/news/worker.js:1`, `repo:1`, `research:1`, `network:1`, `calculators:1`, `packages:1`), whose default `maxBodySize` is 4 MiB (4194304 bytes) — the exact figure the live probe returned. So the workers *do* have a downstream cap; `machines` additionally enforces its own explicit `readMcpRequestBody`. This does not change the finding — the SDK cap fires only *after* the Gen-side parse (the kill point), and the amplification in Gen happens regardless — but it retires the "6 workers should adopt readMcpRequestBody" defense-in-depth follow-up as already-satisfied-by-default (the SDK's 4 MiB equals `MCP_MAX_BODY_BYTES`); the follow-up reduces to a style preference, not a gap.
