@@ -2449,3 +2449,34 @@ Live-probe spend this round: **$0** (all verification offline: Vitest RED→GREE
 This session cut its branch as `solution153-image-part-cache-control` (pushed 09:32 UTC, fork PR #178) before pulling the round-66/67 registry entries; index 153 was concurrently claimed by `solution153-zero-cost-receipt-fallback` (09:12 UTC, PR #173) and 154–156 by the round-67 session. Renumbered **153 → 157** per the established discipline: `solution157-image-part-cache-control` pushed (same commit `a8bf00d7f1`), PR [#179](https://github.com/NamanSoni78/pollinationsai/pull/179) opened, PR #178 closed with a pointer comment, the misnumbered remote branch name deleted (own branch only; no other session's branch touched, verified via ls-remote). Issue MD `issues/issue157-image-part-cache-control.md` filed on this branch.
 
 **Next index for any new finding: 158.**
+
+## Round 69 — session 61 continuation (2026-12-08, task ContinueSecAuditPollinations, Job 536599): consolidated-tree audit (4 union defects confirmed/fixed) + MERGE CAMPAIGN — 6 PRs delivered merged (mine #174/#176/#177 + siblings #173/#169/#170); zero new gate findings (no fresh upstream code); PR #21630 audited clean
+
+**Sync:** upstream unchanged at `19642bc2c4` (0 fresh commits — verified; the 5-commit delta window remains audited clean by rounds 64-67). `fork/main` was being actively advanced by the concurrent session-62 campaign (merged #119/#120/#45/#48 during this round — race-managed with fetch+merge, never force). `issues_mds` merged forward to the concurrent session's round-68 head `1f7acf02df` (issue 157 = image-part cache_control drop, claimed by session 62). **Next free index: 158** — this round consumed none (merge-campaign round, rounds 62/63 precedent). Live-probe spend **$0**.
+
+**Audit (read-only subagent R68-A — the consolidated fork/main tree, the dimension round 63 opened):** the 4 recorded union-merge defects were confirmed with exact one-line fixes and are now FIXED on fork/main (hygiene commit `be69c2dac9`): duplicate `createMiddleware` import (generation-handlers.ts — two branches added the same import around the older bodyLimit import); `maxDuration` possibly-undefined in the per-second bound (model-stats.ts, latent since solution31); two `createApiKeyForUser` calls missing the required `defaultCreatedVia` + the latent Date-to-number double-cast (e2b-sandbox-key-expiry.test.ts, pre-rename drift); the `getCommunityModelRegistryEntries` TS2304 pre-rename call (community-endpoints.test.ts → `queryCommunityModelRegistryEntries(env.DB)`). gen `tsc --noEmit` now **0 errors** (was 4+1). Two hygiene twins recorded below-gate (byte-identical `resolveCacheAuth`/`resolveMediaCacheAuth` 16-line bodies; `withUpstreamRequestUrl` private copy). Whole-tree duplicate-key scan: only the union dup this round fixed (below).
+
+**In-flight upstream PR audit:** #21630 (news deploy pagination guard for queued legacy runs) — workflow-only correctness fix on a cron script, no user-facing surface, no security gate. Clean.
+
+### Merge campaign — 6 PRs delivered merged this round
+
+| PR | Issue | Route | Verification |
+|---|---|---|---|
+| #174 | 154 | → fork/main | pruna-postpaid 7/7 + prunaModel 9/9 (17/17 combined on the merged tree); the downloadOutput conflict resolved as union (fork/main already carried solution89's identical billedUsage mechanism — comment wording taken from the branch) |
+| #176 | 155 | → fork/main | 220/220 static-provider-fallbacks + model-registry + vision-fleet; **union hygiene in passing**: the auto-merge duplicated `promptImageTokens` on mistral-large-4 (the merged #148 line + this branch's identical line — duplicate key deduped in both text.ts and text-fallbacks.ts); three PRE-EXISTING stale expectations refreshed to the evolved registry (proven pre-existing by a worktree run at the pre-merge commit — the failures arrived with the upstream sync `9e7bb49443`'s Claude Bedrock feature commits, not this merge): Astra's image rate now asserted in all three cost blocks (totals unchanged), sonnet-5.5/opus-5.5 evolved rates 0.000527→0.000529 / 0.00039525→0.00039675 / 0.001054→0.001058 with the multiplier invariants verified to hold |
+| #177 | 156 | → fork/main | 155/155 fallback-multiplier-parity + static-provider-fallbacks; the five multiplier pins land on the already-merged mistral image line |
+| #173 | (session-62's issue 153) | → fork/main | 5/5 enter-side zero-cost-receipt-fallback suite (the `cost >= 0` → `cost > 0` gate on reportedTextCost) |
+| #169 | (session-60's issue 151) | → **pr21422-base** (the #168 mirror-base precedent) | merged by true tip; x402 pilot body bound at 64 KiB |
+| #170 | (session-58's issue 152) | → **pr21602-base** (same precedent) | merged by true tip; linear inline-XHTML escaping |
+
+**Protocol lessons recorded for future merge rounds:** (1) on a push race, `git fetch + git merge fork/main` — **never `git rebase`** (a rebase flattens the merge commit and breaks GitHub's PR-merge detection; when it happened to #176 this round, the fix was a second true-tip `--no-ff` merge of the branch tip, after which GitHub marked it merged:True); (2) mirror-based PRs merge into their own mirror base, never main; (3) after every registry-file union, run the duplicate-key scan (this round's mistral-large-4 dup was the third instance of the class); (4) a pre-existing-suite failure check at the pre-merge commit (worktree run) separates merge-induced from pre-existing before blame is assigned.
+
+**Campaign state:** ~40 PRs remain open (the deep-old strands #14-#103); the concurrent session-62 campaign is actively merging them (their last: #119/#120/#45/#48). No duplicate merges occurred (each push race was resolved by fetch+merge of their new head). All branches from every session preserved — none deleted or rewritten remotely.
+
+### Below-gate residuals recorded (not filed)
+
+1. **`resolveCacheAuth` / `resolveMediaCacheAuth` twins** — byte-identical 16-line bodies in text-cache.ts and media-cache.ts (same campaign merge introduced both); consolidation candidate only, behavior identical.
+2. **`withUpstreamRequestUrl` twin** — private copy in responses/chatResponse.ts of genericOpenAIClient.ts's export (pre-existing upstream, #14376-era); import consolidation only.
+3. Round-64/66's standing residuals (paidOnly 200-upsell, `usage_missing` ⇒ free, cache-TTL) — unchanged; the 1h-TTL underbill lead was CLOSED by session 62's round 68 as mitigated at the pinned Portkey fork.
+
+Live-probe spend this round: **$0** (fully offline: worktree audits, vitest/node --test runs, git-level campaign). No issue number consumed; next index **158**.
