@@ -2480,3 +2480,27 @@ This session cut its branch as `solution153-image-part-cache-control` (pushed 09
 3. Round-64/66's standing residuals (paidOnly 200-upsell, `usage_missing` ⇒ free, cache-TTL) — unchanged; the 1h-TTL underbill lead was CLOSED by session 62's round 68 as mitigated at the pinned Portkey fork.
 
 Live-probe spend this round: **$0** (fully offline: worktree audits, vitest/node --test runs, git-level campaign). No issue number consumed; next index **158**.
+
+## Round 70 — session 63 (2026-12-08, task AutonomousAuditWorkflow, Job 536118): merge-campaign continuation — the error-completions family delivered (5 PRs #45–#49, all union-resolved + tests green, merged:True); 2 stale community-endpoints tests fixed (they pinned the pre-issue-1 cross-tenant replay PR #1 fixed 110 commits ago); PR #21630 independently audited clean
+
+**Sync:** fresh clone (sandbox recycled). Upstream unchanged at `19642bc2c4` (0 new commits since round 66; re-verified). `fork/main` 0-behind; this session's pushes raced a sibling merge session twice (both integrated as merge commits, zero conflicts: the sibling's #174/#173/#177 merges + the 4-defect fix `be69c2dac9` landed between this session's PR #46 and #47 pushes). `issues_mds` pulled before appending (sibling's round-69 entry `9cffd9303a` integrated). Live-probe spend: **$0** (fully offline round — the work was git-level delivery).
+
+**Audit:** upstream PR **#21630** (news legacy deploy eligibility, opened 09:17 UTC) — independently audited **clean** (internal cron-only ops script, no user input, correctness fix with test; the unbounded legacy pagination is a rate-limit concern for an internal script only). Cross-validates the sibling round-69 session's verdict. No new upstream commits → no new code surface beyond it.
+
+**Merge campaign (the round-63 protocol, error-completions family strand):**
+
+| PR | Issue | Fix | Union resolution |
+|---|---|---|---|
+| #45 | 34 | never cache completions that finish in error | text-cache.ts: branch's `isErrorCompletion` (error object / type=error / response.error / isResponsesFailure) + HEAD's choice-level semantics folded in via the shared `chatCompletionChoiceError` (finish_reason=error OR choice.error — one source of truth); HEAD's SSE event-marker + [DONE]-guarded scan retained in `isErrorResponseBody`; 22/22 + 6/6 green |
+| #46 | 35 | fail the /v1/messages turn on error completions | HEAD's raw-level `chatCompletionChoiceError` gate + branch's post-parse `completionFinishError` gate both kept (redecl renamed `completionError`); branch's deferred `finishErrorMessage` recording made type-safe via `extractProviderErrorMessage` against HEAD's wider `unknown`; branch's route test adapted to the evolved Responses-served pipeline (guarantee pinned: 502, no end_turn, no partial answer); 5/5 + 63/63 green |
+| #47 | 36 | reject error completions on the plain-text content routes | HEAD's caller-level gate (all routes, responseBody preserved) kept + branch's `contentResponse` threaded as `generateChatAttempt`'s `rejectErrorCompletion` arg (in-attempt rejection for the no-error-channel plain-text routes); branch's stale chat-marker-contract test adapted to upstream's evolved 502 contract; 3/3 + 33/33 adjacent green |
+| #48 | 37 | fail managed prompt-agent steps on error completions | stream extractor keeps HEAD's evolved `choiceFinishError` (superset, last-wins); branch's non-stream `finishErrorMessage` gate retained at `extractMetadata`; 3/3 + 92/92 agents + 10/10 agent-run-token green |
+| #49 | 38 | gate community proxy requests at the billable usage ceilings | shared `MAX_COMMUNITY_PROMPT/COMPLETION_TOKENS` constants (branch) now back both track's implausible-usage ceilings and the new request-side capability gates (`fallbackCompatibility.ts`, wired into text + responses handlers); HEAD's media ceilings + `classifyTextApiError` rename retained; branch's `apiErrorStatus` import dropped (renamed); 6/6 green |
+
+All five verified `merged:True` on GitHub. tsc 0 across the campaign (the sibling's `be69c2dac9` fixed the four recorded base defects mid-round — confirmed 0 errors after integration).
+
+**Inherited defect fixed (chore commit, merged to fork/main):** `community-endpoints.test.ts` had 2 stale tests failing since **PR #1's** caller-identity cache partition landed (`0a51c5e689`, 110 commits back) — (a) "routes simple text requests" expected `IMMUTABLE_CACHE_CONTROL` on a keyed request where the partition now (correctly) emits `private, no-store`; (b) "registers an OpenAI-compatible image endpoint" replayed a **keyed** edit's cache entry with an **anonymous** third request — literally the cross-tenant replay vector issue 1 fixed — and expected a HIT. Both updated to the post-issue-1 contract (the image test now presents the same key and still HITs the caller-scoped entry, preserving its "changing response_format does not re-generate" intent). **170/170 community-endpoints green** after the fix. Diagnosed by bisecting to the round-start commit `2424ccfa43` (both failures pre-date this session's merges).
+
+**Index accounting:** no new finding this round → **next free index unchanged: 158.**
+
+**Backlog:** 39 open fork PRs at round end (50 → 45 after this session's five + the sibling's #174/#173/#177 → 39 with their earlier merges). Remaining strands: the older billing/zonos/vision singles (#52–#103) + active review surfaces (#169/#170/#179 and siblings). Live-probe spend **$0**. No branch deleted, no history rewritten; both sibling race-integrations were clean merges.
