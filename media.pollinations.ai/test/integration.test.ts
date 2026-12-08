@@ -633,6 +633,21 @@ describe("media.pollinations.ai", () => {
         expect(res.status).toBe(401);
     });
 
+    // Agent run tokens are handed to generated code, so they must not gain
+    // account-attributed media writes the sibling owner gates already
+    // refuse (DELETE /:id, GET /media/mine, ...). RED on unpatched main:
+    // the upload gate only checked the resolved key type, which an agent
+    // run token inherits from its parent key.
+    it("POST /upload with an agent run token returns 403 like every other owner route", async () => {
+        const res = await uploadViaForm("ag_alice", {
+            tags: ["ag-token-upload"],
+        });
+        expect(res.status).toBe(403);
+        expect(res.body).toMatchObject({
+            error: "Uploading media requires a secret (sk_) API key",
+        });
+    });
+
     it.each([
         ["fails", () => new Response(null, { status: 500 })],
         ["redirects", () => new Response(null, { status: 302 })],

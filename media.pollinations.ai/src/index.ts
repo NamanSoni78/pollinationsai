@@ -660,7 +660,13 @@ api.post(
         }
         // Publishable keys ship inside public clients, so anyone holding one
         // could host files on the owner's account; uploads are secret-key only.
-        if (authResult.type !== "secret") {
+        // Agent run tokens report their parent key's "secret" type but are
+        // handed to generated code — they must not gain account-attributed
+        // media writes, mirroring verifyOwnerKey's gate on the other routes.
+        if (
+            authResult.type !== "secret" ||
+            apiKey.startsWith(AGENT_RUN_TOKEN_PREFIX)
+        ) {
             return c.json(
                 { error: "Uploading media requires a secret (sk_) API key" },
                 403,
