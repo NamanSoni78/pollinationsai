@@ -5,6 +5,7 @@ import {
     Client,
     StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
+import { XMLValidator } from "fast-xml-parser";
 import { getText } from "./fetch.js";
 import { parseFeed } from "./tools/feeds.js";
 import worker from "./worker.js";
@@ -1201,4 +1202,57 @@ test("github_trending explains GitHub's keyless rate limit", async (t) => {
     const result = await c.callTool({ name: "github_trending", arguments: {} });
     assert.equal(result.isError, true);
     assert.match(result.content[0].text, /10 searches a minute/);
+});
+
+test("feed XML escapes inline XHTML without quadratic scanning on marker floods", () => {
+    // Issue 155 (issue 150's family, in PR #21602): a valid RSS document at
+    // the 512 KiB fetch cap whose comments carry unclosed <content
+    // type="xhtml"> markers makes the whole-document lazy-middle regex scan
+    // to EOF once per marker — quadratic (measured ~1.9 s at cap on the PR
+    // head, vs ~2 ms for the plain parse). The linear walk must stay bounded
+    // no matter how many markers the feed carries.
+    const unit = "<!-- <content type=\"xhtml\"> -->";
+    const head = "<rss version=\"2.0\"><channel><title>t</title><description>";
+    const tail = "</description></channel></rss>";
+    const repeats = Math.floor(
+        (512 * 1024 - head.length - tail.length) / unit.length,
+    );
+    const flood = head + unit.repeat(repeats) + tail;
+    assert.equal(
+        XMLValidator.validate(flood),
+        true,
+        "the flood document must remain valid XML",
+    );
+    const started = performance.now();
+    const parsed = parseFeed(flood, "https://example.com/feed", 10);
+    const elapsed = performance.now() - started;
+    assert.equal(parsed.title, "t");
+    // Red on the PR head: ~1900 ms. Bounded linear scan: well under 300 ms.
+    assert.ok(
+        elapsed < 300,
+        `escaping scanned ${flood.length} bytes in ${elapsed.toFixed(1)} ms`,
+    );
+});
+
+test("feed XML escapes a real inline XHTML block before a marker flood", () => {
+    const unit = "<!-- <content type=\"xhtml\"> -->";
+    const honest =
+        "<item><title>Inline</title><content type=\"xhtml\"><div><p>Read <a href=\"https://example.com\">this</a> now</p></div></content></item>";
+    const head = "<rss version=\"2.0\"><channel><title>t</title>";
+    const tail = "</channel></rss>";
+    const flood =
+        head + honest + unit.repeat(2000) + tail;
+    const started = performance.now();
+    const parsed = parseFeed(flood, "https://example.com/feed", 10);
+    const elapsed = performance.now() - started;
+    assert.equal(parsed.entries.length, 1);
+    assert.equal(parsed.entries[0].title, "Inline");
+    assert.equal(
+        parsed.entries[0].summary,
+        "<div><p>Read <a href=\"https://example.com\">this</a> now</p></div>",
+    );
+    assert.ok(
+        elapsed < 300,
+        `escaping scanned ${flood.length} bytes in ${elapsed.toFixed(1)} ms`,
+    );
 });
