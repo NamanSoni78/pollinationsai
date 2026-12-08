@@ -239,16 +239,16 @@ function mcpToolCallHoldPrice(
     return undefined;
 }
 
-const bodyLimitedMcpServers = new Set([
-    "ask-jev",
-    "composio",
-    "computer",
-    "exa",
-    "ffmpeg",
-    "pollinations",
-    "pollinations-code",
-    "visuals",
-]);
+// Every server routed through /mcp/:serverId must have its body capped at
+// the proxy: the .all handler below unconditionally clone().json()-parses
+// POST bodies for batch rejection, so an uncovered server lets a caller
+// buffer an unbounded body inside the shared Gen isolate (the issue-86
+// fix was opt-in per server and missed the ones added around it). The
+// test derives its case list from MCP_SERVERS so a future server cannot
+// be silently left out.
+const bodyLimitedMcpServers = new Set<string>(
+    MCP_SERVERS.map(({ id }) => id),
+);
 const limitMcpBody = bodyLimit({ maxSize: MCP_MAX_BODY_BYTES });
 
 export const mcpRoutes = new Hono<Env>()
