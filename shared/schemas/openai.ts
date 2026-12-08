@@ -83,6 +83,17 @@ const PromptCacheOptionsSchema = z
     .optional()
     .meta({ $id: "PromptCacheOptions" });
 
+// Anthropic prompt caching support
+const CacheControlSchema = z
+    .object({
+        type: z.enum(["ephemeral"]),
+    })
+    .describe(
+        "Marks the end of a static prompt prefix to cache (Gemini, Claude, and Nova models). Place on the final content block of the prefix; repeat requests bill the cached prefix at ~10% of the input rate. See Text Generation → Prompt caching.",
+    )
+    .optional()
+    .meta({ $id: "CacheControl" });
+
 const ChatCompletionRequestMessageContentPartImageSchema = z.object({
     type: z.literal("image_url"),
     image_url: z.object({
@@ -90,6 +101,7 @@ const ChatCompletionRequestMessageContentPartImageSchema = z.object({
         detail: z.enum(["auto", "low", "high"]).optional(),
         mime_type: z.string().optional(), // For explicit MIME type (e.g., "image/jpeg")
     }),
+    cache_control: CacheControlSchema,
     prompt_cache_breakpoint: PromptCacheBreakpointSchema,
 });
 
@@ -102,18 +114,9 @@ const ChatCompletionRequestMessageContentPartVideoSchema = z.object({
         url: z.string(), // Supports YouTube URLs, gs://, https://, or data: URLs
         mime_type: z.string().optional(), // Auto-detected for YouTube URLs as "video/mp4"
     }),
+    cache_control: CacheControlSchema,
+    prompt_cache_breakpoint: PromptCacheBreakpointSchema,
 });
-
-// Anthropic prompt caching support
-const CacheControlSchema = z
-    .object({
-        type: z.enum(["ephemeral"]),
-    })
-    .describe(
-        "Marks the end of a static prompt prefix to cache (Gemini, Claude, and Nova models). Place on the final content block of the prefix; repeat requests bill the cached prefix at ~10% of the input rate. See Text Generation → Prompt caching.",
-    )
-    .optional()
-    .meta({ $id: "CacheControl" });
 
 const ChatCompletionRequestMessageContentPartTextSchema = z.object({
     type: z.literal("text"),
