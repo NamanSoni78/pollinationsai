@@ -2310,3 +2310,37 @@ Minutes after this round's filing, a concurrent session independently found the 
 
 **Open PR backlog after this round: 51** (53 before #125/#10/#21 closed; round-63's mapped order continues at #120 -> #119 -> #117 -> #115 -> #114 -> #109 -> then the older strands).
 
+
+## Round 64 — session 58 continuation (2026-12-08, task SecurityAuditWorkflow, Job 536168): full delta + in-flight-PR + live-probe audit round → zero gate findings (cross-validated by sibling sessions); merge campaign: 9 PRs merged into fork/main (#108–#149)
+
+**Sync:** fresh clone (sandbox recycled; PAT re-attached, credentials never printed). Upstream advanced `54cff93396 -> 19642bc2c4` (9 commits — the same delta the sibling round-64/65 sessions audited). `fork/main` 0 behind upstream (the round-65 session's morning sync `9e7bb4944` integrated before each of this session's pushes — 3 integration merges, zero conflicts); `issues_mds` baseline `d72043af6` + the sibling round-64/addendum/round-65 entries integrated; this entry appended after them. Next index for new findings: **153** (151 = the concurrent x402 pilot, PR #169, MD pending from that session; 152 = `solution152-news-atom-xhtml-quadratic` filed by the sibling session).
+
+**Method:** 3 parallel subagents — (a) in-flight upstream PR audit over the 11 PRs opened since #21592, (b) runtime audit of the 5 merged code commits beyond their own tests, (c) a read-only live probe matrix. Every non-clean verdict re-checked by the main agent; every merge below re-verified offline before its push (branch's own suites, union resolution, `merged:True` confirmed on GitHub).
+
+### Audit results — zero gate-passing findings
+
+| Surface | Verdict + evidence |
+|---|---|
+| #21611 Claude direct routing (6 models) | CLEAN — one Portkey transport for both legs; the usage normalizer (`shared/registry/usage-headers.ts:229-238`) reads both Anthropic-native (`cache_read_input_tokens`/`cache_creation_input_tokens`) and OpenAI-style (`prompt_tokens_details`) spellings, so no transport-side billing leak; fallbacks inherit the parent cost by construction (`merge-fallbacks`), single settlement per request (`track.ts` non-settled rows hard-coded `isBilledUsage: false`); the `max→high` effort asymmetry on the direct leg is deliberate (test-pinned) |
+| #21615 Inkling 2 Small | CLEAN — retired slugs survive only in a dead one-shot migration (`drizzle/0068`) and a historical economics label map; `inkling-2-small` sheet field-set identical to `inkling-2-mini` (text+cached only) both in code and live on `/models` |
+| #21612 Replicate no-face 400 | CLEAN — settlement is classification-independent (no `billedUsage` on either status class; hold released unconditionally in `.finally`); the 400 merely makes the failure non-retryable, and no lipsync fallbacks exist |
+| #21608 D1 key-lookup retry | CLEAN — read-idempotent single re-SELECT, retries only on genuine D1 queue refusals (narrower predicate than the 503 matcher), bounded once, telemetry marked `-- retry` |
+| #21617 DeepInfra flux sizes | CLEAN — scale ≤1 + per-side [128,1920] clamp; bills the reported cost self-consistently |
+| In-flight #21628/#21602/#21625/#21610/#21614/#21596 | 8 of 11 CLEAN; **#21602 escapeInlineXhtml measured quadratic on unclosed `<content type="xhtml">` chains (344 KiB → 1.1 s) but fenced by `XMLValidator`** — below-gate as a code finding, **and independently rediscovered + filed as issue 152 by the sibling session (cross-validation: my agent's measurement matches theirs)**; #21625 scheme gate verified fail-closed under case-folding (javascript:/data:/file:/`httpſ:` all rejected); #21614's five paid-only flips verified complete vs the registry |
+| Live probes ($0, read-only) | gen `/models` healthy (inkling-2-small present, full inkling gone, six Claude models with identical 5-field pricing incl. cache-write); anon negative controls all 4xx; key balance 1.89116379. Out-of-repo prod anomalies triaged: legacy `text.pollinations.ai` host serves a 1-entry model list + a 2026-09-19-cached keyed `/account/key` error body — that host's code is not in this repo (deployment/infra issue, not filable as a PR); the legacy image-host flux behavior noted by the round-65 session is the same class |
+
+### Merged into fork/main this round (9, per the round-63 protocol — one at a time, union of both sides' intent, branch tests green, push, verify `merged:True`)
+
+| PR | Fix | Conflict-resolution notes |
+|---|---|---|
+| #108 | text error funnel propagates billedUsage | test-file union (both new `it` blocks kept; `throwTextError`/`ServiceError` imports added); 137/137 |
+| #109 | Replicate fleet post-paid download settlement | `prunaModel.ts` union: `downloadOutput(url, name, signal?, billedUsage?)` — main's deadline signal kept + the branch's settlement catch; branch's RV6 re-anchored to the `:replicate` leg (main's new DeepInfra routing serves the base slug — the branch's premise was stale); 55/55 |
+| #110 | rate-limit routes outside proxyRoutes' catch-all | e2b: HEAD's richer sandbox block kept (its `edgeRateLimit` mount already present); model-status: main's newer route internals + the branch's `.use` mounts on `/models/status` and `/models/stats`; 50/50 + 54/54 e2b |
+| #114 | media JSON bodies gated at 32 MiB | `jsonBodyLimit` coexists with main's `multipartBodyLimit` (both mounted on audio `*`); `sandboxApi` gains `jsonBodyLimit`; includes the stacked register cap; 11/11 + 60/60 |
+| #115 | realtime: close Azure session when reservation fails | test union + one assertion adapted to main's reworded `KEY_BUDGET_EXHAUSTED` notice ("other requests in progress on this key"); 50/50 |
+| #117 | quest standings index + KV cache | branch's v1 cache design **superseded by main's standings-v2** (KV snapshot + cron rebuild): `quest-leaderboard.ts` taken from main wholesale, the `earned_at` D1 index retained (0083 migration + better-auth union with the claimed_at index), the v1-only test file dropped; 61/61 quest suites |
+| #119 | enter anonymous device/OAuth body caps | union: `/code` keeps main's tighter 1 KiB OAuth-shaped cap, the branch's 64 KiB `tokenEndpointBodyLimit` covers the other device routes + the OAuth `/token` endpoint; secret-scanning webhook cap as authored; 8/8 + 72/72 |
+| #120 | media PUT byte cap 64 MiB | main's `options`/`putGenerationResult`/`requestId` plumbing kept, the buffered read swapped to the branch's `readResponseBytes` 64 MiB bound (same ceiling as the sonilo/3D legs); `putStream` untouched (known-length, caller-capped); the branch's unpinned 64-hex id-regex dropped; 3/3 + 115/115 media suite |
+| #149 | zod array-amplification caps (GHSA-mrhx-c7xc-m3w) | the branch's zod bump (4.6.6) **superseded: main already at 4.6.7 > the advisory floor** — every version pair kept at 4.6.7; the array caps retained in full (mcp services, `shared/schemas/openai.ts`, embeddings, messages schema); 67/67 node mcp + 25/25 gen |
+
+**Backlog after the round-family:** 46 open PRs — the recent single-conflict strand is now fully cleared; what remains is the older strands (#14–#103) plus the concurrent-active #169/#170/#171 (x402 pilot + issue-152 review surfaces — untouched by this session). Live-probe spend this round: **$0** (all verification offline or read-only). No branch deleted, no history rewritten; the sibling sessions' findings and branches preserved.
