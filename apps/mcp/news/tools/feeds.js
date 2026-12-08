@@ -10,11 +10,34 @@ const text = (value) => (typeof value === "string" ? value : value?.["#text"]);
 // parser returns it as one text value instead of a key-ordered object.
 const escapeXmlText = (value) =>
     value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-const escapeInlineXhtml = (xml) =>
-    xml.replace(
-        /(<content\b[^>]*\btype\s*=\s*["']xhtml["'][^>]*?(?<!\/)>)([\s\S]*?)(<\/content>)/gi,
-        (_, open, inner, close) => open + escapeXmlText(inner) + close,
-    );
+// Escape by scanning, not by one regex pass: the lazy ([\s\S]*?) of a single
+// expression rescans to end-of-input for every <content type="xhtml"> whose
+// </content> never appears, which is quadratic. A valid feed can carry
+// thousands of such markers inside a CDATA section (the XML validator sees
+// opaque text) within the 512 KiB fetch cap: ~24k markers pinned the
+// isolate for seconds and exhausted the heap on the regex version. Here
+// each open pays one forward search, and the first open without a close
+// ends the scan — no close after it means no close for any later open.
+const escapeInlineXhtml = (xml) => {
+    const open = /<content\b[^>]*\btype\s*=\s*["']xhtml["'][^>]*?(?<!\/)>/gi;
+    // Global so exec honours lastIndex; the close search starts at this
+    // open's end and only ever moves forward. A close before this open
+    // belongs to an earlier pair, never to this one.
+    const close = /<\/content>/gi;
+    let out = "";
+    let copied = 0;
+    for (let match; (match = open.exec(xml)) !== null; ) {
+        const innerStart = match.index + match[0].length;
+        close.lastIndex = innerStart;
+        const end = close.exec(xml);
+        if (!end || end.index < innerStart) break;
+        const inner = xml.slice(innerStart, end.index);
+        out += xml.slice(copied, innerStart) + escapeXmlText(inner) + end[0];
+        copied = end.index + end[0].length;
+        open.lastIndex = copied;
+    }
+    return copied === 0 ? xml : out + xml.slice(copied);
+};
 const cutCharacters = (value, limit) => {
     const characters = [...value];
     return characters.length > limit

@@ -580,6 +580,48 @@ test("feed parser rejects DTD, entities, malformed XML, and non-feeds", () => {
     }
 });
 
+test("feed XML stays fast on a CDATA flood of XHTML content markers", () => {
+    // A feed can carry thousands of <content type="xhtml"> markers inside a
+    // CDATA section: the XML validator sees opaque text, so it is valid XML,
+    // and the flood fits the 512 KiB fetch cap. The single-regex escape
+    // rescanned to end-of-input for every marker whose close never appears:
+    // measured on the unfixed code 35 ms at 64 KiB, 554 ms at 256 KiB, heap
+    // exhaustion at the cap. The scan must stay linear.
+    const marker = `<content type="xhtml">`;
+    const flood =
+        `<?xml version="1.0"?><rss version="2.0"><channel>` +
+        `<title>t</title><link>https://e.example/</link><description>d</description>` +
+        `<item><title>i</title><link>https://e.example/1</link>` +
+        `<description><![CDATA[${marker.repeat(23700)}]]></description></item>` +
+        `</channel></rss>`;
+    assert.ok(flood.length > 500 * 1024, "the flood fills the fetch cap");
+    assert.ok(flood.length <= 512 * 1024, "the flood fits the fetch cap");
+    const started = Date.now();
+    const feed = parseFeed(flood, "https://e.example/feed", 10);
+    const elapsed = Date.now() - started;
+    assert.equal(feed.entries.length, 1);
+    assert.ok(elapsed < 1000, `the marker flood took ${elapsed}ms`);
+});
+
+test("feed XML escapes one valid pair and still ends a flood that never closes", () => {
+    // The pair early followed by unclosed markers is the shape that traps a
+    // naive "skip when no close" guard: the close search must start at each
+    // open's end and never move backward, or the loop re-appends forever.
+    const marker = `<content type="xhtml">`;
+    const flood =
+        `<?xml version="1.0"?><rss version="2.0"><channel>` +
+        `<title>t</title><link>https://e.example/</link><description>d</description>` +
+        `<item><title>i</title><link>https://e.example/1</link>` +
+        `<description><![CDATA[<content type="xhtml">ok</content>${marker.repeat(23600)}]]></description></item>` +
+        `</channel></rss>`;
+    assert.ok(flood.length <= 512 * 1024, "the flood fits the fetch cap");
+    const started = Date.now();
+    const feed = parseFeed(flood, "https://e.example/feed", 10);
+    const elapsed = Date.now() - started;
+    assert.equal(feed.entries.length, 1);
+    assert.ok(elapsed < 1000, `the flood with one pair took ${elapsed}ms`);
+});
+
 test("history_on_this_day reports the full count before the limit", async (t) => {
     t.mock.method(globalThis, "fetch", async () =>
         Response.json({
