@@ -1798,15 +1798,14 @@ const TEXT_BASE_SERVICES = {
     "x-ai/grok-4.7": {
         supportedParameters: CHAT_PARAMETERS.grok47,
         aliases: [],
-        provider: "aws",
+        provider: "azure",
         publisher: "xAI",
         category: "text",
         addedDate: new Date("2026-09-21").getTime(),
-        paidOnly: true,
-        priceMultiplier: 1,
-        // Preserve the existing customer tier while AWS's published cost is flat.
-        priceMultiplierVariants: { long_context: 2 },
-        // AWS global Standard card and price catalog, checked 2026-10-30.
+        paidOnly: false,
+        // Azure startup credits pay this route; users pay 75% of list price.
+        priceMultiplier: 0.75,
+        // Azure Foundry Global Standard rates, checked 2026-12-09.
         cost: {
             promptTextTokens: perMillion(2),
             promptCachedTokens: perMillion(0.5),
@@ -1815,7 +1814,12 @@ const TEXT_BASE_SERVICES = {
         },
         ...defineCostVariants(
             {
-                long_context: {},
+                long_context: {
+                    promptTextTokens: perMillion(4),
+                    promptCachedTokens: perMillion(1),
+                    promptImageTokens: perMillion(4),
+                    completionTextTokens: perMillion(12),
+                },
             },
             longContextAtLeast(200_000),
             {
@@ -2084,34 +2088,6 @@ const TEXT_BASE_SERVICES = {
         contextLength: 262144,
         isSpecialized: true,
     },
-    "liquid/d1": {
-        supportedParameters: CHAT_PARAMETERS.typesafeJev,
-        aliases: [],
-        provider: "vercel",
-        publisher: "Liquid AI",
-        category: "decision",
-        addedDate: new Date("2026-10-02").getTime(),
-        priceMultiplier: 1, // Billed at cost, no margin.
-        paidOnly: true,
-        cost: {
-            // Liquid publishes the same $0.02/M ordinary and cached input
-            // price through Vercel, without a gateway fee (2026-10-24).
-            promptTextTokens: perMillion(0.02),
-            promptCachedTokens: perMillion(0.02),
-            completionTextTokens: perMillion(0),
-        },
-        title: "d1",
-        description:
-            "Choose a category, assign a score, or estimate the chance of a yes answer.",
-        // Same request shape as Jev: decisions route and chat adapter only.
-        supportedEndpoints: ["/alpha/decisions", "/v1/chat/completions"],
-        inputModalities: ["text"],
-        outputModalities: ["text"],
-        tools: false,
-        reasoning: false,
-        contextLength: 65536,
-        isSpecialized: true,
-    },
     "liquid/d1.3-ultra": {
         supportedParameters: CHAT_PARAMETERS.typesafeJev,
         aliases: [],
@@ -2139,7 +2115,7 @@ const TEXT_BASE_SERVICES = {
     },
     "liquid/d1.2": {
         supportedParameters: CHAT_PARAMETERS.typesafeJev,
-        aliases: ["d1.2"],
+        aliases: ["d1.2", "liquid/d1"],
         provider: "vercel",
         publisher: "Liquid AI",
         category: "decision",
@@ -2148,6 +2124,7 @@ const TEXT_BASE_SERVICES = {
         paidOnly: true,
         cost: {
             promptTextTokens: perMillion(0.02),
+            promptCachedTokens: perMillion(0.02),
             completionTextTokens: perMillion(0),
         },
         title: "d1.2",
@@ -2986,18 +2963,17 @@ const TEXT_BASE_SERVICES = {
     "moonshotai/kimi-k3": {
         supportedParameters: CHAT_PARAMETERS.bedrockKimi,
         aliases: ["kimi-k3"],
-        provider: "aws",
+        provider: "azure",
         publisher: "Moonshot AI",
         category: "text",
         addedDate: new Date("2026-07-18").getTime(),
         paidOnly: false,
-        priceMultiplier: 1,
-        // Global Standard rates, including explicit 30-minute cache writes (2026-10-30).
-        // https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-moonshot-ai-kimi-k3.html
+        // Azure startup credits pay this route; users pay 75% of list price.
+        priceMultiplier: 0.75,
+        // Azure Foundry Baseten Global Standard rates, checked 2026-12-09.
         cost: {
             promptTextTokens: perMillion(3),
             promptCachedTokens: perMillion(0.3),
-            promptCacheWriteTokens: perMillion(3.75),
             completionTextTokens: perMillion(15),
         },
         title: "Kimi K3",
@@ -3815,18 +3791,19 @@ const TEXT_BASE_SERVICES = {
         isSpecialized: false,
     },
     "z-ai/glm-5.3": {
-        supportedParameters: CHAT_PARAMETERS.fireworksReasoning,
+        supportedParameters: CHAT_PARAMETERS.fireworksReasoningNoPrediction,
         aliases: ["glm-5.3"],
-        provider: "fireworks",
+        provider: "azure",
         publisher: "Z.ai",
         category: "text",
         addedDate: new Date("2026-08-19").getTime(),
         paidOnly: false,
-        priceMultiplier: 1,
-        // Fireworks standard serverless rates (2026-08-29).
+        // Azure startup credits pay this route; users pay 75% of list price.
+        priceMultiplier: 0.75,
+        // Azure Foundry Baseten Global Standard rates, checked 2026-12-09.
         cost: {
             promptTextTokens: perMillion(1.4),
-            promptCachedTokens: perMillion(0.26),
+            promptCachedTokens: perMillion(0.14),
             completionTextTokens: perMillion(4.4),
         },
         title: "GLM-5.3",
@@ -3840,15 +3817,16 @@ const TEXT_BASE_SERVICES = {
         isSpecialized: false,
     },
     "z-ai/glm-5.3-flash": {
-        supportedParameters: CHAT_PARAMETERS.fireworksReasoningNoPrediction,
+        supportedParameters: CHAT_PARAMETERS.azureGlmFlash,
         aliases: [],
-        provider: "fireworks",
+        provider: "azure",
         publisher: "Z.ai",
         category: "text",
         addedDate: new Date("2026-08-27").getTime(),
         paidOnly: false,
-        priceMultiplier: 1,
-        // Fireworks standard serverless rates (2026-10-12).
+        // Azure startup credits pay this route; users pay 75% of list price.
+        priceMultiplier: 0.75,
+        // Azure Foundry Baseten Global Standard rates, checked 2026-12-09.
         cost: {
             promptTextTokens: perMillion(0.15),
             promptCachedTokens: perMillion(0.03),
@@ -4456,13 +4434,13 @@ const TEXT_BASE_SERVICES = {
         paidOnly: true,
         priceMultiplier: 1,
         cost: {
-            // OpenRouter Chutes FP8 route rates (2026-10-13), including the
+            // OpenRouter Chutes FP8 route rates (2026-12-08), including the
             // account's 5.5% credit-purchase fee. OpenRouter publishes one
             // prompt rate and no separate image/video rates.
-            promptTextTokens: perMillion(0.039) * 1.055,
-            promptCachedTokens: perMillion(0.0039) * 1.055,
-            promptImageTokens: perMillion(0.039) * 1.055,
-            promptVideoTokens: perMillion(0.039) * 1.055,
+            promptTextTokens: perMillion(0.034) * 1.055,
+            promptCachedTokens: perMillion(0.0034) * 1.055,
+            promptImageTokens: perMillion(0.034) * 1.055,
+            promptVideoTokens: perMillion(0.034) * 1.055,
             completionTextTokens: perMillion(1.25) * 1.055,
         },
         title: "Qwen3.8 27B",
