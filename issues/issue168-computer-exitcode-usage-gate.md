@@ -1,4 +1,4 @@
-# Issue 166 — The computer tool's proposed zero-cost receipt keys on the caller-chosen exit code: `; exit 1` makes every sandbox call free while the full output is still delivered (unbounded free compute, network egress and persistent workspace at a $0 receipt)
+# Issue 168 — The computer tool's proposed zero-cost receipt keys on the caller-chosen exit code: `; exit 1` makes every sandbox call free while the full output is still delivered (unbounded free compute, network egress and persistent workspace at a $0 receipt)
 
 - **Severity:** Medium (billing-integrity / price-evasion oracle on a first-party tool: the PR's own flat receipt — $0.0002 per call, $0.0006 platform cost — is zeroed on demand by the one byte the caller fully controls; the evasion is unbounded in call count and duration, and the free tier includes network egress and persistent storage)
 - **Affected (upstream PR #21675 head `6523c6c7ffa6`, open as of 2026-12-09, base `5afbdfde89b7`):** the PR's proposed code —
@@ -41,6 +41,6 @@ Live-probe spend **$0** (fully offline through the repo's own vitest setup; no p
 
 **Verification:** RED→GREEN as above (2 new evasion tests RED on the PR head, GREEN with the fix; PR's own test updated); full app suite **30/30**; `tsc --noEmit` **0 errors**.
 
-## Concurrent-filing note (2026-12-09)
+## Concurrent-filing / renumber note (2026-12-09)
 
-Round 79 (session 71, 16:38 UTC) consumed 165 (kimi-k3 image tokens); this session claimed **166** with the fork PR opened at 16:53:50 UTC. The concurrent moderation session's fork PRs #188/#189 carry pre-renumber branch names `solution165-precheck-fallback-provider-coverage` / `solution166-precheck-prompt-clamp` (cut before round 79 landed); their ledger filing will renumber per the round-3 precedent — this session's 166 stands (exact-id grep clean; no overlap: their findings are the #21707 pre-check surfaces, this one is the #21675 computer receipt).
+This session's finding was drafted against a "next 165" state, renumbered once to 166 after round 79 (session 71, 16:38 UTC) consumed 165 (kimi-k3 image tokens), and **renumbered again 166 → 168** after the concurrent moderation session's ledger entry (their round 80, 16:54:07 UTC, session 72/Job 536168) claimed 166/167 for the #21707 pre-check findings (their fork PRs #188/#189) — the ledger-first claim wins per the round-3 precedent; this session's push was rejected as non-fast-forward and the renumber adopted. The fix branch keeps its `solution166-computer-exitcode-usage-gate` prefix per the round-3 branch-naming convention; fork PR #190's body carries this renumber note. No overlap: their findings are the #21707 pre-check surfaces, this one is the #21675 computer receipt (exact-id grep clean).
