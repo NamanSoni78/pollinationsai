@@ -3268,3 +3268,39 @@ Round start: remote `issues_mds` at round 89's head `ffbe4eb3c3` with issues thr
 ### Concurrency discipline
 
 No remote branches deleted or rewritten; this session pushed only new refs (`solution180-counted-byte-body-limits` `af3909bbc6` + this append-only `issues_mds` entry on the round-89 head). `fork/main` not touched (0-behind verified; sibling issue-delivery sessions active all round — PRs #195-#201 observed landing, none collided with index 180 or this finding; dedup honored). Upstream PR creation not attempted for this finding (defect exists only on fork/main — fork PR #202 base fork/main is the review surface). Live-probe spend: **$0** (no production request made this round; bounty key untouched). All verification offline through the repo's own vitest harnesses.
+
+## Round 91 — session 77 (2026-12-10, task AutonomousBugBountyAudit, Job 535547, cron agent-loop 202612100208): upstream flat; the last zero-mention open PRs + a systematic file-level dark-corner sweep (gen/enter/apps/operations/shared/packages — 6 never-named gen files read by the main agent, 10 more via 2 parallel subagents) → **0 gate-passing findings; controls held across all 20+ surfaces**
+
+**Sync:** workspace recycled → fresh clone; upstream flat at `0d171a842b` (no new commits/PRs since #21712); `fork/main` 0-behind (no sync push). `issues_mds` pulled through round 90's head mid-round (`issue180-counted-byte-body-limits.md` landed mid-flight from the concurrent consolidation round — index honored, not raced). Round 85's standing Tinybird residual **closed as intended-public**: `gen.pollinations.ai/src/docs/public-stats.md:15` embeds the Tinybird token explicitly labeled "Public read token (safe to embed client-side)" — a scoped `p.` public-analytics token by design, not a leak.
+
+**Method:** the open-PR list cross-referenced against the ledger (14 zero-mention PRs; 10 were round-85's collectively-adjudicated docs/CLI batch); the genuinely new 4 read in full by the main agent. Then a systematic file-level dark-corner sweep: for every code tree, files ≥150–200 lines whose basename never appears in ledger+issues — 6 in gen/src, 3 in enter/src, 1 in media, 4 in apps, 5 in packages, 29 in operations (dashboards frontend), 4 in shared. All read: main agent (11 files) + 2 parallel subagents (10 files, scratch-copy probes only).
+
+### Surfaces reviewed this round — controls held (no issue accepted)
+
+| Surface | Evidence |
+|---|---|
+| PR #21521 (CI infra-watch job) | Gated CI job addition; checkout@v5 fetch-depth 2, standard npm ci/test; no security surface |
+| PR #21504 (enter staging refusal UI) | Client-side redirect on an exact-match 403 message to a hardcoded `/error?error=staging_is_invite-only`; message content only compared, never interpolated; 2 new test files pin the no-redirect controls (401/other-403/non-JSON/error-page-self) |
+| PR #21500 (pollinations-async SKILL.md) | Static markdown routed through the existing 4-skill well-known pattern (`AGENT_SKILLS` array + serving + tests, identical shape); docs claims verified against main: `routes/jobs.ts:60` advertises the same semantics, `respond-async` + `/v1/jobs` exist (ledger: `/v1/jobs/*` authed + owner-scoped + 64-hex ids, W48/W54 audits); CI/deploy path-filter additions only |
+| PR #21497 (calculators RRULE skipped-days) | Pure timezone calendar arithmetic (Temporal API); no untrusted-input surface beyond the tool's own zod-validated args; correctness fix |
+| gen/src dark corners (main agent): `geminiLiveSocket.ts`, `geminiTranscribeEvents.ts` | Strict zod on both wire legs; 8 MiB/1024-frame transcription setup buffers; 10 s setup deadline, 15 s half-open drain, 45 s terminal-usage timer; usage receipts fail-closed (throw on any unexpected usage key). The Live-path socket queue asymmetry (no `transcribing`-gated cap) killed by the W54-B invariant: events-level `queuedInput`/audio caps bound it ≤1,027 frames/~8 MiB — dedup honored |
+| `bedrock-sensitive-cache.ts` | HMAC-SHA256 keyed snapshot (account+model+guardrail+prefix); strict zod on the cached shape (parts ≤128, entries ≤25); projection reconstructs `{TYPE}` placeholders only; the round-79 "not cross-user poisonable" conclusion re-confirmed at file level |
+| `providerConfigs.ts` / `createAndReturnVideos.ts` / `docs-styles.ts` / `sample-audio.ts` | Env-key assembly only (no user input); pure fail-closed model dispatcher (default throws); static CSS string constant; base64 WAV constant |
+| Subagent B (5 files + weaver): `subnet.js`, `wikidata.js`, `europe-pmc.js`, `model-info.ts`, `generation-event.ts`, `organizer.py` | All clean with probes: subnet `/0` summarize = 1 block 3 ms (no host enumeration — split capped 256, summarize capped 100, BigInt math, block-cursor advance); wikidata/europe-pmc URLSearchParams-encoded fixed-origin queries with the 512 KiB/10 s fetch caps verified in-path, entity-id regex gates, linear `abstractToText`/`decodeEntities` (0.59 ms @ 200 k hostile chars); model-info/generation-event have no untrusted parse surface (output-only serializer / outbound telemetry types); organizer.py confirmed no subprocess/repo-write, enum-validated output |
+| Subagent C (SDK + media + dashboards): `chat-transport.ts`, `catalog-maintenance.ts`, economics libs | SDK: key only in Bearer header to hardcoded HTTPS base, no XSS/eval/proto-pollution sink (7/7 hostile-server vitest probes pass — worst case is an error chunk); media catalog-maintenance is cron-only (no HTTP trigger), deletes require marker AND deleted owner account, per-user `u_<sha256>_<id>` namespacing; economics dashboards: exhaustive executing-sink grep (innerHTML/eval/new Function/srcdoc…) = zero matches, JSX text rendering only |
+| Main agent: `stripe-fraud-score.ts`, `account-setup.ts` | Fraud scoring: unique-id attribution (ambiguous → unmapped), fail-closed on incomplete charge coverage, disputes/warnings fold into the same dedup map; account-setup quests: parameterized drizzle SQL, proposals only (rewards table is the idempotency layer) |
+
+### Below-gate residuals recorded (not filed)
+
+1. Round 85's Tinybird token residual — CLOSED (intended-public, documented "safe to embed client-side").
+2. `wikidata.js:71/121/186` dead second argument to `fetchJson` (silently ignored) — hygiene nit, recorded for the maintainers.
+3. `organizer.py` `area_names()` IndexError if `system-prompt.md` loses its `## Areas` heading — CI-crash-only on trusted input.
+4. Rounds 87–90's standing residuals unchanged.
+
+### Index accounting
+
+Round start: ledger through 179 (next 180); mid-round the concurrent round-90 session pushed `issue180-counted-byte-body-limits.md` — honored without race (this round had no finding to file). **Next free index: 181** (verified: 0 `issue181*` files, 0 `fork/solution181*` branches).
+
+### Concurrency discipline
+
+No remote branches deleted or rewritten; this session pushed only this append-only `issues_mds` entry (no solution branch — no finding). `fork/main` not touched (0-behind). Upstream PR creation re-verified standing **403** (token scope `pull_requests:read`). Live-probe spend: **$0** (all verification offline; the bounty key was not used this round).
