@@ -2733,3 +2733,40 @@ No remote branches deleted or rewritten; this session pushed only the fork/main 
 ### Concurrency discipline
 
 No remote branches deleted or rewritten; the fork/main sync race resolved by adopting the sibling's merge (no force, both lineages preserved); `issues_mds` append-only on round 76's head `0c91c39d6`. Upstream PR creation for the finding re-verified **403 `Resource not accessible by personal access token`** (token scope `pull_requests:read`, standing since round 5) — fork PR #185 is the review surface; re-point to pollinations/pollinations on request once a `pull_requests:write`-scoped token is provided. Live-probe spend: **$0** (no production request made; bounty key balance untouched).
+
+## Round 78 — session 70 (2026-12-10, task SecurityAuditWorkflow, Job 536168, cron agent-loop 202612100000): full sync of the newest 8-commit delta + 1 gate-passing finding delivered (issue 164, fork PR #186)
+
+**Sync:** upstream advanced `37c6706ee → 0d171a842` (8 commits: #21662 Nano Banana 3 landing-era tip through #21665/#21581/#21688/#21692 chores, #21656 coordinator storage free, #21695 coordinator namespace move, #21704 GLM-5.3/Kimi K3/Grok 4.7 Azure Foundry). The round-77 session had already merged through `37c6706ee` (its local merge superseded by sibling `b60116937`); this round's clone was recycled mid-campaign (sandbox recycle: `upstream-pollinations` wiped, `my-project` tree + secrets + tool-results intact), so the merge was re-performed from scratch off the pushed fork/main `0bec72b19` → `14dc4f256`, a **fast-forward push, no force** (fork/main verified 0-behind upstream at hand-off). Two conflict surfaces resolved as unions: `execute-generation.ts` handoff route = fork's `edgeRateLimit` gate (issue-68 fix) × upstream's `GENERATION_COORDINATOR_LEGACY` namespace fallback loop; `responses.test.ts` = fork's reasoning-effort remap describe block + upstream's Azure Foundry `it.each`. Verification: gen `tsc` 0, `responses.test.ts` 90/90, `static-provider-fallbacks` + `generateTextPortkey` 180/180, enter `effective-prices.snapshot` 1/1 (auto-merge preserved all 423 fork-side `promptImageTokens` entries + every new-model entry — verified by the green run, not assumed).
+
+**Method:** 2 parallel Explore subagents (delta-window deep-dive A: #21656/#21695 coordinator namespace move + storage free end-to-end; B: #21704 Azure Foundry models end-to-end + the three chore commits) + main-agent RED→GREEN re-verification of the one gate-passing candidate before the branch was cut.
+
+### Verified & Delivered Issues (1)
+
+| # | Finding | Severity | Verification | Fix branch | PR |
+|---|---|---|---|---|---|
+| 164 | `x-ai/grok-4.7:xai` (cash-paid last-resort leg) inherits the parent's new Azure 0.75 onto its own xAI list-rate sheet — `servedPrice`/runway ledger under-reports cash burn 25% on exactly the leg serving when both Azure quotas are exhausted; regression introduced by #21704 flipping the parent aws(×1)→azure(×0.75), the leg's own comment says "paid in cash, not Azure credits", the maintainers' own `gpt-5.3-codex:openai` invariant pins the correct convention | Medium (billing integrity; caller quotes stay `quotedBy`-pinned, no user-facing mischarge) | `fallback-multiplier-parity.test.ts` extended: **3 RED on unpatched** (`0.75≠1`; `0.375≠0.5` basic; `1.2≠1.6` long-context) → **10/10 GREEN** with the one-line pin; static-provider-fallbacks + model-registry 171/171; enter snapshot regen 1/1; `tsc` 0 | `solution164-grok47-xai-cash-multiplier` (`8015ddaee`, off synced fork/main `14dc4f256`) | fork [#186](https://github.com/NamanSoni78/pollinationsai/pull/186) |
+
+### Surfaces reviewed this round — controls held (no other issue accepted)
+
+| Surface | Evidence |
+|---|---|
+| #21695/#21656 coordinator namespace move + storage free (agent 73-A, zero above-gate) | nonce is fresh `crypto.randomUUID()` per execution, memory-only, single-use, cleared in `finally` — no cross-namespace replay possible; `deleteAll` runs only from the alarm's no-job branch, off every response path; settlement is pure external-I/O closure awaited post-`finish` (no use-after-free); `started` flag blocks alarm re-delivery double-execution; `status(userId)` owner-gating intact across both namespaces (upstream's own test pins the other-tenant 404); wrangler `[[migrations]]` verified byte-level (`od -c`) in all four envs |
+| #21704 Azure Foundry models (agent 73-B) | keys env-binding → module-Map → `api-key` header only, never in URLs/errors/logs (GEMINI precedent); deployment names hard-coded; per-attempt `requireModelAttemptAccess` survives the native-only reroute; `service_tier` stripped/overwritten on all public routes (no injection); `maxReferenceImages: 10` enforced pre-loop on the new vision models (no #163 repeat); all five new models fully priced incl. long-context variants (no #122-class pin recurrence, no #113-class unpriced tier); glm-5.3 text-only rejects image input |
+| Chores #21581/#21688/#21692 | deploy_posts job-name normalization (CI bookkeeping), app.json metrics refresh (incl. 5 `byop` flips — generated telemetry only), README regen — no auth/secret surface changes |
+
+### Below-gate residuals recorded (not filed)
+
+1. Namespace-cutover dedup break: identities in-flight at the deploy instant map to two unrelated DOs (V2 writer vs legacy executor) → one-time double execution/billing per identity, self-healing via the legacy `cacheExists` short-circuit; bounded, author-accepted ("in-flight jobs finish"), no attacker leverage.
+2. Legacy handoff tries V2 first → one wasted on-demand V2 DO instantiation per legacy handoff (issue-68 churn class, dedup'd); RPC failure aborts the namespace loop fail-closed (robustness nit).
+3. The legacy handoff leg itself is untested upstream (jobs.ts read fallback is pinned; the route's V2-first ordering isn't) — coverage note.
+4. Follow-up `38c43ff33` ("delete the pre-V2 generation coordinator class", branch `fix/delete-legacy-generation-coordinator`) is **outside this window** — when it lands, still-pending legacy alarms drop with the class: flagged for the next round's window.
+5. Direct-Responses transform gap on the four new models (reasoning-effort values forwarded raw; issue-111/112 class, filed); no-deadline + unbounded SSE buffering on the new direct Azure legs (the standing residual families); `String(authKey)`→`"undefined"` on missing binding (fails closed 401); kimi-k3 vision-input rate absent on the Azure route (issue-46/52 class, `moonshotai/kimi-k3` already named in issue 52's overlap list); caller-forced costlier FW leg via `truncation:"auto"` (margin knob, documented intent in the commit's own test).
+6. `noImageError` `JSON.stringify(response)` full-body propagation — round-77's below-gate verdict unchanged (provider-controlled, documented intent).
+
+### Index accounting
+
+163 filed at round start; this round consumed **164** (exact-id grep clean across all 163 — the 47(a)/156 class, each new instance filed separately, and this instance was **created by** the audited commit, not enumerated by the 156 sweep which was cut one day before). **Next free index: 165.**
+
+### Concurrency discipline
+
+No remote branches deleted or rewritten (solution164 cut off the just-pushed fork/main tip; `issues_mds` append-only on round-77's head); the sync pushed as a fast-forward (`0bec72b19..14dc4f256`, merge commit only — both lineages preserved). Upstream PR creation for the finding re-verified **403** (token scope, standing since round 5) — fork PR #186 is the review surface. Live-probe spend: **$0** (no production request made; bounty key balance untouched).
