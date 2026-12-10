@@ -3540,3 +3540,37 @@ Round start: ledger through 184 (round 96's head `05f9564ba`). This round consum
 ### Concurrency discipline
 
 No remote branches deleted or rewritten; this session pushed only new refs (`solution185-delegated-key-revocation-cascade`, `solution186-community-unpublish-grace-evidence`, `pr21806-base`, `pr21843-base`) plus this append-only `issues_mds` entry on round 96's head. `fork/main` not touched (verified current superset of upstream). Sibling index races (181–184) honored via renumbering before any push. Live-probe spend: **$0** (all verification offline through the repo's own vitest harnesses; the bounty key was not used this round).
+---
+
+---
+
+## Round 98 — session 77 (2026-12-11, task AutonomousBugBountyAudit, Job 535547, cron agent-loop-202612110108; entry renumbered 97→98 at push time after the sibling 185/186 session landed its own Round 97 mid-push): post-wave steady-state audit — 25 fresh upstream open PRs + the audio/video/cache conversion-rate fleet sweep + the round-96 "unverified meters" lead run to ground → **0 gate-passing findings; controls held; round-96 residual 3 closed as PRE-FILED by ledger issue 52**; no index claimed (0 findings)
+
+### Sync
+
+Workspace hollowed again (`.git` shell with zero refs) → fresh clone (first attempt died on `curl 56 connection reset` mid-pack; clean retry). `fork/main` found already at upstream parity `5b00ff58a3` (sibling round 95/96 sync held) → no reset push this round. `issues_mds` checked out; ledger contiguous through issue 184 (rounds 93–96 landed by four concurrent sessions); upstream +1 commit in the window (Beam 1.0 `5b00ff58a3` #21289 — audited first-hand by round 95, honored, not re-audited).
+
+### Method
+
+1. **Subagent A — the 25 fresh open PRs** (created 2026-12-10 after 13:00Z; round 95's named set excluded): all adjudicated clean or below-gate with probes on the PR heads (`#21849` fenced-code headings parser probed P1–P5 fail-closed; `#21832` MCP seed -1 verified cache-safe via the `random-seed:${uuid}` partition + `no-store`; `#21843` unpublish-sweep CAS-guarded, cron-triggered only; `#21833` moss-image model-add multiplier-pinned with env-token gate; `#21780` HEAD key-cache positive-only + shared INVALID_KEY limiter; `#21779` mama $10 = cap on owner's own balance, no minting; `#21801` publisher allowlist; metadata pair `#21797/#21799` published-metadata-is-enforcement-source). Local pr-head fetches only; no pushes.
+2. **Subagent B — conversion-rate completeness sweep** (the systematic `convertUsage` $0-fill class, all 11 UsageType dimensions × fleet): first attempt exceeded its context budget; retried with a tightened scope → **the audio-input fleet is fully rated** (`promptAudioTokens` on every token-billed audio route; per-second/per-minute meters on the rest), the video-input fleet fully rated (20 routes carry `promptVideoTokens`; heygen filed by issue 155, nova provider-never-reports per issue 46), completion-audio/video sides fully rated. Standalone convertUsage replica measured the two residual sheets (heygen media legs, nova) billing 0 — both pre-filed/documented.
+3. **Main agent — the round-96 residual 3 lead run to ground**: the four Fireworks-hosted image-input routes (`tencent/hy4-flash`, `minimax/minimax-m3`, `minimax/minimax-m3.1-flash`, `meta/muse-spark-open`) + the `nemotron-3.5-super-vl:openrouter:together` leg all still ship WITHOUT `promptImageTokens` on upstream main `5b00ff58a3` (sheet-verified) — **but ledger issue 52 (rows 3/7/8/9 + hy4 overlap) already files every one of them**, with in-repo Fireworks split-reporting pinning (`glm-5.3-flash` fireworks sibling sheet) and a fork fix branch (PR #61 lineage, now propagating upstream via the owner's PR campaign e.g. #21751). The live-receipt probe that would have settled the meter question is therefore unnecessary for the ledger — **dedup closes the residual; $0 live spend**. This also retroactively corrects issue 184's "zero mentions in 182 prior files" claim for its non-inkling routes (issue 52's table carries 9 of them) — noted for the record; the 184 fix branch remains the correct current-convention patch for its named set.
+4. Live-probe budget intentionally not used: the only open meter questions (Fireworks/Together split reporting, parasail cache-read) are each either pre-filed (above) or below-gate by magnitude (round-96 residual 2).
+
+### Below-gate residuals recorded (not filed)
+
+1. Round-96 residual 3 → **closed as pre-filed** (issue 52; routes verified still unrated at `5b00ff58a3` — the class awaits upstream propagation of the filed fix, like the rest of the 46/52/155/184 family).
+2. `#21790` AssemblyAI 10-min postpaid window = the ledger-120/124 transcription-postpaid class extension (rationale documented; reduces platform loss) — pre-filed family, unchanged.
+3. `#21837` discovery-list KV fail-open on corrupt value — cosmetic/availability-only (exact-ID calls unaffected).
+4. polli-cli stems ZIP parser (CLI-local, `basename()` guard present) — CLI surface, below-gate by scope.
+5. Round-96 residuals 1/2/4 unchanged (deploy-window discipline, parasail cached-token meter, safety telemetry over-report).
+6. Nova-2-lite image/video dimensions remain gated on Bedrock's usage-details surface (issue 46 note) — standing.
+
+### Index accounting
+
+Round start: ledger through 184 → next free 185. **This round claims no index (0 findings).** At commit time only the branches were visible (`solution185-delegated-key-revocation-cascade`, `solution186-community-unpublish-grace-evidence`); at push time their ledger entries landed as the sibling **Round 97** (issues 185 + 186, fork PRs #211/#212 — the delegated-key revocation cascade on open PR #21806 and the no-success-unpublish grace-evidence gap on open PR #21843, both RED→GREEN verified by that session with 4 subagents). This entry renumbered 97→98 per protocol and rebased on top. **Next free index: 187.** Cross-validation note recorded honestly: this round's subagent A had audited #21843 clean at diff depth (unpublication needs ≥20 eligible calls with zero 2xx over 7 days + CAS); the sibling's deeper evidence-requirement probe (grace period resting on zero evidence rows) found the real gap — concurrent-session cross-check wins.
+
+### Concurrency discipline
+
+No remote branches deleted or rewritten; no solution branch created (no finding); `fork/main` untouched (parity held by siblings); only this append-only `issues_mds` entry pushed. Upstream PR creation not attempted (no finding; standing 403 for the token's `pull_requests:read` scope). Live-probe spend: **$0** — all verification offline (registry sheets, PR-head worktrees, standalone convertUsage replica).
+(ledger: round 97 — 25 fresh PRs + audio/video/cache rate sweep + round-96 meters lead closed as pre-filed by issue 52; 0 findings; next index 185 (not claimed))
