@@ -3574,3 +3574,37 @@ Round start: ledger through 184 → next free 185. **This round claims no index 
 
 No remote branches deleted or rewritten; no solution branch created (no finding); `fork/main` untouched (parity held by siblings); only this append-only `issues_mds` entry pushed. Upstream PR creation not attempted (no finding; standing 403 for the token's `pull_requests:read` scope). Live-probe spend: **$0** — all verification offline (registry sheets, PR-head worktrees, standalone convertUsage replica).
 (ledger: round 97 — 25 fresh PRs + audio/video/cache rate sweep + round-96 meters lead closed as pre-filed by issue 52; 0 findings; next index 185 (not claimed))
+
+## Round 99 — session 80 (2026-12-11, task ContinueSecAuditPollinations, Job 536599, cron agent-loop-202612110122): post-recycle re-sync + three-way parallel sweep (all clean) + **issue 187** delivered (the issue-125 speech-deadline handoff fleet, 8 sites)
+
+**Sync:** sandbox recycled → fresh clone, fork remote added, both fetched. `fork/main` contains all of upstream `5b00ff58a` (0 commits missing; it sits 253 ahead on fork-merged PRs) — **not behind, no reset needed**. Ledger at `issues_mds` head `05f9564ba1` (round 96): through issue 184, next free 185 — but `fork/solution185-delegated-key-revocation-cascade` and `fork/solution186-community-unpublish-grace-evidence` branches already exist unledgered (two concurrent sessions mid-flight; both left untouched). Upstream delta since round-96's sweep: **1 commit** (`5b00ff58a3` Beam 1.0 — audited first-hand in round 95, not re-adjudicated). New upstream open PRs since the round-96 sweep: #21852, #21849, #21851.
+
+**Method:** three parallel read-only subagents + main-agent first-hand verification:
+- **1-a (upstream PR delta):** #21852 (remove Gemini Omni 1.1 Flash) clean — retired id fails the schema enum with no fallback leg left behind, snapshot symmetric (95 cost entries, 1+1 removed), leftovers are regen-owned docs + immutable migration + intentional dashboard history; #21849 (fenced-headings submission parse) clean — strictly tightens parsing, empirically fail-closed on 9 edge-case bodies, gates untouched; #21851 (CLI unknown-megapixel estimate) clean — display-only, estimate returns before any charge, no injection surface (URLSearchParams only).
+- **1-c (media/audio/MCP fresh sweep):** 0 new gate-passing findings — every candidate dedup'd into filed families (voice-changer pre-auth multipart = issue 56; MCP body-limit set = issue 160; etc.). Recorded 6 below-gate residuals (deadline-side residuals of issues 123/125/115 — the OpenRouter Fish / xAI / Gemini / MAI / Azure initial fetches and the usage-poll leg → **promoted to issue 187 this round**, see below) + a NOT-swept hand-off list after a mid-session tool outage (apps/mcp/network tools, remaining MCP workers, catalog-maintenance, remaining audio legs).
+- **1-b (registry billing sweep): died at the subagent context deadline — relaunched bounded as 2-b:** enumerated all 192 fallback legs across six maps and every image-input-capable route (text/image/3d catalogs + variant sheets). Class A (unpinned multiplier legs): 27 total, decomposing exactly into issue 47 (9, incl. deepseek-v4 0.5× parents), 156 (5), 164 (1), 183 (7), and 5 correct Azure credit-route legs — **none new**. Class B (missing image-token rates): 100% decomposes into issues 45/46/49/52/155/182/184 + documented fold-in exclusions — **none new above gate**. Below-gate: `gpt-5.3-codex:openai` leg's own sheet lacks the image rate its filed parent carries (issue-46 fix-scope residual); ~40 fal/replicate reference-image routes unverifiable without provider price lists.
+
+**Finding 1 (issue 187):** the issue-125 handoff fleet, verbatim — eight first-party speech fetches with no `AbortSignal` on `origin/main` (`generateLyria3Clip` Vertex, `generateQwenTts`, `generateOpenRouterFishSpeech`, `readOpenRouterSpeechUsage` 30-round poll, `generateOpenRouterGeminiSpeech`, `generateXaiSpeech`, `generateOpenAISpeech` direct+Azure, `generateDeepInfraSpeech`). A stalling upstream pins the worker invocation and its generation slot indefinitely with no bound of the code's own. Fix: `SPEECH_SYNTHESIS_TIMEOUT_MS = 300_000` (issue-125 convention, legal-max streaming synthesis ≈ 278 s) on the seven synthesis legs + `SPEECH_USAGE_POLL_TIMEOUT_MS = 30_000` (reference-audio metadata convention) on the poll. RED 8/8 on unpatched `5b00ff58` → GREEN 8/8; full `test/audio/` suite 36/36; `tsc --noEmit` clean. Branch `solution187-speech-fetch-deadlines` pushed to fork; upstream PR 403 (standing token scope) → **fork PR [#213](https://github.com/NamanSoni78/pollinationsai/pull/213)**.
+
+### Surfaces reviewed this round — controls held (no other issue accepted)
+
+| Surface | Evidence |
+|---|---|
+| Upstream PRs #21852/#21849/#21851 | clean verdicts above (1-a, first-hand diffs + empirical parser runs) |
+| Registry 192 fallback legs + all image-input routes | 2-b: all multiplier/image-rate gaps decompose into filed issues (47/156/164/183/45/46/49/52/155/182/184); Beam 1.0 clean (parent multiplier 1) |
+| Media upload/multipart/catalog/library + network-MCP http_probe + gen MCP wiring | 1-c verified clean (FixedLengthStream, busboy limits, parameterized D1, redirect revalidation per hop, 10 s deadline, requestForMcp strips identity) |
+
+### Below-gate residuals recorded (not filed)
+
+1. `gpt-5.3-codex:openai` leg's own sheet lacks the image-input rate its issue-46 parent carries — same-family fix-scope residual; no separate issue has named the leg.
+2. ~40 fal/replicate/openrouter reference-image routes without explicit input rates — receipt-driven settlement (`providerBilling` overrides) or documented free-input convention; not provable in-repo without provider price lists.
+3. 1-c's NOT-swept list after its mid-session outage: `apps/mcp/network/tools/{dns,rdap,reverse-dns,email,cidr,mac,subnet}.js`, the remaining `apps/mcp/` workers, `media.pollinations.ai/src/catalog-maintenance.ts` (cron paths), the un-read remainder of `routes/audio.ts` — hand-off for the next round.
+4. Rounds 87–96's standing residuals unchanged.
+
+### Index accounting
+
+Round start: ledger through 184 (round 96); 185/186 held by concurrent sessions' pushed branches (unledgered at fetch time — their owners' renumbering to honor). **This round filed 187. Next free index: 188** (verified: 0 `issue188*` files, 0 `fork/solution188*` branches at push time).
+
+### Concurrency discipline
+
+No remote branches deleted or rewritten; the concurrent sessions' `solution185`/`solution186` branches and their fork PRs (#211, #210) left intact and unledgered by this session (their owners' entries to be honored on landing). `fork/main` untouched (found containing upstream, not behind — no reset). Ledger work done in the throwaway worktree `work/issues-work`; the main checkout held the solution branch. Live-probe spend: **$0** (all verification offline against the mock-fetch test harness).
