@@ -75,8 +75,9 @@ polli gen video "a waterfall in slow motion" --duration 5 --estimate  # cost est
 polli gen 3d "a red fox" --output fox.glb
 polli gen 3d --image https://media.pollinations.ai/abc --resolution high
 polli gen embeddings "first text" "second text"        # one vector per line
-polli gen voice-change talk.mp3 --voice nova
-polli gen isolate interview.mp4                        # strip music/noise, keep speech
+polli gen audio-voice-change talk.mp3 --voice nova
+polli gen audio-isolate interview.mp4                  # strip music/noise, keep speech
+polli gen audio-stems song.mp3 --stems 6               # vocals, drums, bass, guitar, piano, other → song-stems/
 polli gen transcribe speech.mp3
 
 polli gen chat --model openai/gpt-5.4-nano            # interactive multi-turn
@@ -149,8 +150,6 @@ polli agents delete <id>
   "mcpServers": ["pollinations"]
 }
 ```
-
-For a community model, use `polli my-models update <id> --required-safety privacy,secrets` to select prompt checks or `--required-safety none` to clear them. For an agent, set `requiredSafetyFeatures` in the JSON passed to `--config`. Once scan billing rolls out, the usual request payer covers publisher-selected scans at the catalog rate.
 
 Creating an agent also creates its callable model listing. See [Publish an Agent](https://github.com/pollinations/pollinations/blob/main/BUILD_YOUR_OWN_AGENT.md) for visibility, billing, and lifecycle details.
 
