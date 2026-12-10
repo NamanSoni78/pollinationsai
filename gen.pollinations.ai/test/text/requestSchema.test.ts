@@ -23,6 +23,42 @@ describe("CreateChatCompletionRequestSchema", () => {
         });
     });
 
+    it("preserves cache_control on image and video content parts", () => {
+        const result = CreateChatCompletionRequestSchema.parse({
+            model: "anthropic/claude-sonnet-4.6",
+            messages: [
+                {
+                    role: "user",
+                    content: [
+                        {
+                            type: "image_url",
+                            image_url: { url: "data:image/png;base64,aGk=" },
+                            cache_control: { type: "ephemeral" },
+                        },
+                        {
+                            type: "video_url",
+                            video_url: { url: "https://youtu.be/jNQXAC9IVRw" },
+                            cache_control: { type: "ephemeral" },
+                            prompt_cache_breakpoint: { mode: "explicit" },
+                        },
+                    ],
+                },
+            ],
+        });
+
+        const [image, video] = result.messages[0]
+            .content as unknown as Record<string, unknown>[];
+        expect(image).toMatchObject({
+            type: "image_url",
+            cache_control: { type: "ephemeral" },
+        });
+        expect(video).toMatchObject({
+            type: "video_url",
+            cache_control: { type: "ephemeral" },
+            prompt_cache_breakpoint: { mode: "explicit" },
+        });
+    });
+
     it("preserves message-level provider extensions", () => {
         const result = CreateChatCompletionRequestSchema.parse({
             model: "gemini-fast",
