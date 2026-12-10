@@ -220,6 +220,7 @@ export const TEXT_FALLBACKS = {
             provider: "vercel",
             cost: {
                 promptTextTokens: perMillion(1),
+                promptImageTokens: perMillion(1),
                 promptCachedTokens: perMillion(0.1),
                 completionTextTokens: perMillion(2.7),
             },
@@ -238,6 +239,7 @@ export const TEXT_FALLBACKS = {
             provider: "vercel",
             cost: {
                 promptTextTokens: perMillion(0.2),
+                promptImageTokens: perMillion(0.2),
                 promptCachedTokens: perMillion(0.04),
                 completionTextTokens: perMillion(1.15),
             },
@@ -862,6 +864,7 @@ export const TEXT_FALLBACKS = {
             // https://deepinfra.com/tencent/Hy4-flash/api
             cost: {
                 promptTextTokens: perMillion(0.07),
+                promptImageTokens: perMillion(0.07),
                 promptCachedTokens: perMillion(0.003),
                 completionTextTokens: perMillion(0.281),
             },
@@ -879,6 +882,7 @@ export const TEXT_FALLBACKS = {
             // without the OpenRouter credit fee in the public quote.
             cost: {
                 promptTextTokens: perMillion(0.075),
+                promptImageTokens: perMillion(0.075),
                 completionTextTokens: perMillion(0.2),
             },
         },
@@ -1459,6 +1463,7 @@ export const TEXT_FALLBACKS = {
             priceMultiplier: 1,
             cost: {
                 promptTextTokens: perMillion(0.15) * 1.055,
+                promptImageTokens: perMillion(0.15) * 1.055,
                 completionTextTokens: perMillion(0.6) * 1.055,
             },
         },

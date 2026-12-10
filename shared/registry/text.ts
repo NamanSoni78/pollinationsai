@@ -995,6 +995,7 @@ const TEXT_BASE_SERVICES = {
         cost: {
             // Cohere's OpenRouter route, including the 5.5% credit-purchase fee.
             promptTextTokens: perMillion(0.3) * 1.055,
+            promptImageTokens: perMillion(0.3) * 1.055,
             promptCachedTokens: perMillion(0.15) * 1.055,
             completionTextTokens: perMillion(1.5) * 1.055,
         },
@@ -1049,6 +1050,7 @@ const TEXT_BASE_SERVICES = {
         priceMultiplier: 1,
         cost: {
             promptTextTokens: perMillion(0.075) * 1.055,
+            promptImageTokens: perMillion(0.075) * 1.055,
             completionTextTokens: perMillion(0.2) * 1.055,
         },
         title: "Mistral Small 3.2",
@@ -3108,6 +3110,9 @@ const TEXT_BASE_SERVICES = {
         // 5-minute cache writes in cache_creation_input_tokens at the input rate.
         cost: {
             promptTextTokens: perMillion(4),
+            // Vercel reports image input as its own usage line; bill
+            // it at the Vercel input rate (the Kimi K3 convention).
+            promptImageTokens: perMillion(4),
             promptCachedTokens: perMillion(0.2),
             promptCacheWriteTokens: perMillion(4),
             completionTextTokens: perMillion(20),
@@ -3166,6 +3171,7 @@ const TEXT_BASE_SERVICES = {
         cost: {
             // Fireworks list rates, checked 2026-11-25.
             promptTextTokens: perMillion(0.07),
+            promptImageTokens: perMillion(0.07),
             promptCachedTokens: perMillion(0.003),
             completionTextTokens: perMillion(0.281),
         },
@@ -3433,6 +3439,7 @@ const TEXT_BASE_SERVICES = {
         // Use the upstream cost receipt for the actual serving route.
         cost: {
             promptTextTokens: perMillion(0.075) * 1.055,
+            promptImageTokens: perMillion(0.075) * 1.055,
             promptCachedTokens: perMillion(0.015) * 1.055,
             completionTextTokens: perMillion(0.3) * 1.055,
         },
@@ -3460,6 +3467,7 @@ const TEXT_BASE_SERVICES = {
         // Use the upstream cost receipt for the actual serving route.
         cost: {
             promptTextTokens: perMillion(0.15) * 1.055,
+            promptImageTokens: perMillion(0.15) * 1.055,
             promptCachedTokens: perMillion(0.03) * 1.055,
             completionTextTokens: perMillion(0.5) * 1.055,
         },
@@ -3573,6 +3581,7 @@ const TEXT_BASE_SERVICES = {
         cost: {
             // DeepInfra direct fp4 list rates (2026-10-23). No gateway fee.
             promptTextTokens: perMillion(0.15),
+            promptImageTokens: perMillion(0.15),
             promptCachedTokens: perMillion(0.02),
             completionTextTokens: perMillion(0.5),
         },
@@ -3599,6 +3608,7 @@ const TEXT_BASE_SERVICES = {
         priceMultiplier: 1,
         cost: {
             promptTextTokens: perMillion(0.14) * 1.055,
+            promptImageTokens: perMillion(0.14) * 1.055,
             promptCachedTokens: perMillion(0.0028) * 1.055,
             completionTextTokens: perMillion(0.28) * 1.055,
         },
@@ -4945,6 +4955,7 @@ const TEXT_BASE_SERVICES = {
         priceMultiplier: 1,
         cost: {
             promptTextTokens: perMillion(0.15),
+            promptImageTokens: perMillion(0.15),
             completionTextTokens: perMillion(0.6),
         },
         title: "Qwen3 VL 30B A3B Instruct",
@@ -5032,6 +5043,7 @@ const TEXT_BASE_SERVICES = {
             // $1.00/M, cache read $0.10/M, completion $2.70/M, plus
             // OpenRouter's 5.5% credit fee.
             promptTextTokens: perMillion(1) * 1.055,
+            promptImageTokens: perMillion(1) * 1.055,
             promptCachedTokens: perMillion(0.1) * 1.055,
             completionTextTokens: perMillion(2.7) * 1.055,
         },
@@ -5064,6 +5076,7 @@ const TEXT_BASE_SERVICES = {
             // Novita stepfun/step-3.7-flash posted rates (2026-10-23):
             // prompt $0.20/M, completion $1.15/M, cache read $0.04/M
             promptTextTokens: perMillion(0.2),
+            promptImageTokens: perMillion(0.2),
             promptCachedTokens: perMillion(0.04),
             completionTextTokens: perMillion(1.15),
         },
