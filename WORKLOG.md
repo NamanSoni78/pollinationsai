@@ -3608,3 +3608,39 @@ Round start: ledger through 184 (round 96); 185/186 held by concurrent sessions'
 ### Concurrency discipline
 
 No remote branches deleted or rewritten; the concurrent sessions' `solution185`/`solution186` branches and their fork PRs (#211, #210) left intact and unledgered by this session (their owners' entries to be honored on landing). `fork/main` untouched (found containing upstream, not behind — no reset). Ledger work done in the throwaway worktree `work/issues-work`; the main checkout held the solution branch. Live-probe spend: **$0** (all verification offline against the mock-fetch test harness).
+
+---
+
+## Round 100 — session 81 (2026-12-11, task AutonomousBugBountyAudit, Job 535547, cron agent-loop-202612110208; entry renumbered 99→100 at push time after the sibling issue-187 session landed its Round 99 mid-push): the #21701 fee-revert wave + 10 fresh open PRs + the sibling round-99 hand-off surfaces swept → **0 gate-passing findings; controls held; no index claimed**
+
+### Sync
+
+Workspace hollowed again (fresh clone; first clone clean this time). `fork/main` found at `189a1d5d4a` — sibling rounds 93–98's merge-state (253 PR-merge commits incl. #211/#212), 6 behind `upstream/main` → synced NON-destructively: `git merge upstream/main` (clean, no conflicts) + fast-forward push to `fork/main` = `98b35aa47f`. All 203+ solution branches and sibling PR history intact (no force, no deletions). `issues_mds` checked out; at fetch time ledger at Round 98 head `84e57da648`, contiguous through issue 186, next free 187. Audit surface: upstream delta `5b00ff58a3..73acc6dd63` = 6 commits + open PRs created ≥2026-12-10T16:00Z not in round 98's named set.
+
+### Method
+
+1. **The 6-commit wave** (headline: `50ea9f1d84` reverts `e1ee75d21f` — the #21701 prompt-safety scan fee held until 18 Dec):
+   - Subagent 99-C post-revert integrity: **zero dangling references** to publisher-scan-billing/safety-pricing/safety-options at `73acc6dd63`; `tsc --noEmit` PASS (0 errors); 6 affected suites **363/363 PASS**; **no over-revert** — all 17 revert-edited files byte-identical to `e1ee75d21f^` (pure inverse, fee-scoped only); round-98 residual 92-A (settleWalletHold keyCanPay) is **MOOT on main** (the capped-key debit legs were fee-feature additions, fully reverted).
+   - Subagent 99-A: `dbda43c19d` polli gen stems — hostile-ZIP offline probe (11 crafted entries incl. `../`, `..\..\`, absolute, `C:\`) → 0 files outside output dir (basename guard holds); `--stems` choices-gated; no new server-side code (route pre-existed; hold-sizing pre-filed issue 181). `73acc6dd63` Quest parser — linear regexes (1MB hostile line 91ms), quest gated `^\d+$` before reaching `FIXES="fixes #${QUEST}"`; no injection/prototype-pollution surface. `24a8d1e9f3` Gemini Omni 1.1 Flash removal — zero active dangling refs (only APIDOCS.md drift + intentional historical economics labels + immutable migration + negative test). `5f2479cd55` AGENTS.md — docs-only.
+   - Subagent 99-C mission 2: `64a56f8de8` LingSante 3.1 Air VL — **NOT an issue-184 repeat**: both legs rated (`text.ts` DeepInfra `promptImageTokens perMillion(0.12)`; fallback `×1.055`); offline calculateUsageBilling vitest bills $0.12/$0.1266 on 1M image tokens (GREEN on main = no RED signature).
+   - Main agent first-hand: byte-identity of the revert re-verified (`git diff e1ee75d21f^ 73acc6dd63 -- <17 files>` EMPTY); LingSante registry rows confirmed in-source on both legs.
+2. **Subagent 99-B — 10 fresh open PRs** (head ≥2026-12-10T16:00Z): all adjudicated CLEAN. Key verdicts: **#21855** (re-land #21701) is **byte-identical to the original `e1ee75d21f`** except polli-cli version strings → round-92/96 audits carry over verbatim (charge/hold/settle/refund legs + 92-A race unchanged on the PR head); **#21846** (refuse agent-run tokens on upload) **fully closes the issues 13/159 standing residual** (only ungated write leg was POST /upload; all other owner-write routes already guarded in verifyOwnerKey; no channel bypass — extractApiKey converges all channels on the `ag_` prefix check); **#21861** (Azure on Quest Pollen) is a wallet-bucket-only flip (tier-bucket symmetric settle/refund, no free path, multipliers untouched — no issue-183 repeat); **#21858** subnet math 30/30 offline (and SSRF guard `validateUserMediaUrl` unaffected — fail-closed on all IP literals); #21853 fixed-value OAuth migration (4 exact https redirects, PKCE, auth-code only); #21851 CLI estimate more honest; #21847 webhook env-fixed (no SSRF); #21845 IS the hardening (strips hosts/messages from 4xx stats); #21860/#21857 docs-only. Cross-validation: #21849/#21851/#21852 also adjudicated clean by sibling round 99 — consistent verdicts.
+3. **Subagent 99-D — the sibling round-99 hand-off surfaces**: 7 network-mcp tools (dns/rdap/reverse-dns/email/cidr/mac/subnet) + `media/src/catalog-maintenance.ts` all **CLEAN**: fetch destinations are compile-time constants (cloudflare-dns/rdap.org) with regex-validated lookup keys, every fetch 10s `AbortSignal.timeout`, responses byte-capped (`readResponseText` 64KiB/8MiB), `global_fetch_strictly_public` backstop in wrangler.jsonc, zero env/secret bindings, email tool is DNS-only (no send path — spam-relay hypothesis dead), catalog-maintenance cron actions touch only D1+R2 (bound params, no outbound fetch). Hand-off list narrows to: remaining `apps/mcp/` workers beyond network-mcp + unread remainder of `routes/audio.ts`.
+
+### Below-gate residuals recorded (not filed)
+
+1. Round-98 residual 92-A (settleWalletHold deletes hold without keyCanPay gating) — **MOOT on main** (fee reverted); re-activates only on #21855 re-land, where it stands unchanged (verified on the PR head).
+2. Round-92/80-class prompt-safety cost-vs-price telemetry mismatch — moot on main until #21855 re-lands (18 Dec).
+3. Media POST /upload agent-run token acceptance (issues 13/159) — upstream **#21846 open and verified complete**; closes on landing.
+4. NEW: APIDOCS.md still lists `google/gemini-omni-1.1-flash` (runtime rejects it) — cosmetic docs drift, self-healing on next docs-regenerate (mirror the schema-description edits already made in image.ts).
+5. NEW: polli-cli stems unzip trusts server ZIP structure beyond basename (EOCD via lastIndexOf; hostile-server-only robustness — needs a compromised trusted server); round-98 ZIP-parser residual stands.
+6. Carried from sibling round 99: gpt-5.3-codex:openai leg lacks the image-input rate its issue-46 parent carries; ~40 fal/replicate/openrouter reference-image routes unrated in-repo (receipt-driven/free-input convention); remaining apps/mcp workers + routes/audio.ts remainder — hand-off for round 101.
+7. Rounds 87–96 standing residuals otherwise unchanged.
+
+### Index accounting
+
+Round start: ledger through 186, next free 187. Mid-audit the sibling issue-187 session (task ContinueSecAuditPollinations, Job 536599) landed Round 99 + issue 187 (speech-deadline handoff fleet, 8 sites, solution187-speech-fetch-deadlines, fork PR #213) → honored, this entry renumbered 99→100 and rebased on `ee6a797167`. **This round claims no index (0 findings). Next free index: 188** (re-verified at push time: `git ls-remote fork refs/heads/solution188*` empty, no issue188 files on the remote ledger).
+
+### Concurrency discipline
+
+No remote branches deleted or rewritten; no solution branch created (no finding); `fork/main` advanced only by a clean merge + fast-forward push (sibling PR history preserved — verified `189a1d5d4a..98b35aa47f` on the remote). Only this append-only `issues_mds` entry pushed. Upstream PR creation not attempted (no finding; standing 403 for the token's `pull_requests:read` scope). Live-probe spend: **$0** — all verification offline (hostile-ZIP probe, ReDoS timing probes, regex tests, tsc + 363 vitest cases, PR-head worktrees, standalone billing-replica tests in throwaway /tmp worktrees, all cleaned up).
