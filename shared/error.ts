@@ -80,6 +80,8 @@ type UpstreamErrorOptions = {
      * validation failure (e.g., Vercel AI Gateway cost). Tracking charges it.
      */
     providerBilling?: PricingInput["providerBilling"];
+    /** The provider's pricing facts for `billedUsage`, such as the resolution it rendered. */
+    billedPricingInput?: PricingInput;
 };
 
 /** A trusted provider receipt: billable units and the per-unit provider cost. */
@@ -101,6 +103,7 @@ export class UpstreamError extends HTTPException {
     public readonly redactUpstream?: boolean;
     public readonly billedProviderBilling?: ProviderBillingReceipt;
     public readonly providerBilling?: PricingInput["providerBilling"];
+    public readonly billedPricingInput?: PricingInput;
 
     constructor(status: ContentfulStatusCode, options?: UpstreamErrorOptions) {
         super(status, options);
@@ -114,6 +117,7 @@ export class UpstreamError extends HTTPException {
         this.redactUpstream = options?.redactUpstream;
         this.billedProviderBilling = options?.billedProviderBilling;
         this.providerBilling = options?.providerBilling;
+        this.billedPricingInput = options?.billedPricingInput;
     }
 
     /** Keep the provider status for diagnostics and retries; expose gateway failures as 5xx. */

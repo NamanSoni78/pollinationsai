@@ -13,11 +13,26 @@ import {
     getPreselectedConsentPermissions,
     MAX_LINK_CONSENT_BUDGET,
     MAX_LINK_CONSENT_EXPIRY_DAYS,
+    parseScopeList,
     sanitizeAuthorizeAccountPermissions,
 } from "@shared/auth/authorize-config.ts";
 import { parseAuthorizeRedirectUrl } from "@shared/auth/redirect-uri.ts";
 import { MODEL_CATEGORIES } from "@shared/registry/registry.ts";
 import { describe, expect, it } from "vitest";
+
+describe("parseScopeList", () => {
+    it("reads space or comma separated strings", () => {
+        expect(parseScopeList("usage keys")).toEqual(["usage", "keys"]);
+        expect(parseScopeList("usage,keys")).toEqual(["usage", "keys"]);
+        expect(parseScopeList("")).toBeNull();
+    });
+
+    it("reads the array the router decodes from a navigate() search", () => {
+        expect(parseScopeList(["usage", "keys"])).toEqual(["usage", "keys"]);
+        expect(parseScopeList([1, "usage"])).toEqual(["usage"]);
+        expect(parseScopeList([])).toBeNull();
+    });
+});
 
 describe("getConsentPermissionChoices", () => {
     // A website never gets account admin; polli's device login and local MCP

@@ -258,11 +258,6 @@ const OPENROUTER_ROUTES = [
         "coreweave/int4",
     ],
     [
-        "deepseek/deepseek-v4-pro:openrouter:streamlake",
-        "deepseek/deepseek-v4-pro-0813",
-        "streamlake",
-    ],
-    [
         "nvidia/nemotron-3.5-super-vl:openrouter:together",
         "nvidia/nemotron-3.5-super-vl",
         "together",
@@ -316,11 +311,6 @@ const OPENROUTER_ROUTES = [
         "qwen/qwen3-vl-235b-a22b-thinking:openrouter:novita-bf16",
         "qwen/qwen3-vl-235b-a22b-thinking",
         "novita/bf16",
-    ],
-    [
-        "qwen/qwen3-coder-next:openrouter:streamlake",
-        "qwen/qwen3-coder-next",
-        "parasail/bf16",
     ],
 ] as const;
 
@@ -1094,8 +1084,8 @@ describe("static provider fallbacks", () => {
         });
         expect(fallback.priceMultiplier).toBe(1);
         expect(primary.priceMultiplier).toBe(0.75);
-        expect(billed.cost.totalCost).toBeCloseTo(0.000529, 12);
-        expect(billed.price.totalPrice).toBe(0.00039675);
+        expect(billed.cost.totalCost).toBeCloseTo(0.000527, 12);
+        expect(billed.price.totalPrice).toBe(0.00039525);
     });
 
     it("keeps d1.2 paid-only and charges its public quote on OpenRouter fallback", () => {
@@ -1236,8 +1226,8 @@ describe("static provider fallbacks", () => {
         });
         expect(fallback.priceMultiplier).toBe(1);
         expect(primary.priceMultiplier).toBe(1);
-        expect(billed.cost.totalCost).toBeCloseTo(0.001058, 12);
-        expect(billed.price.totalPrice).toBe(0.001058);
+        expect(billed.cost.totalCost).toBeCloseTo(0.001054, 12);
+        expect(billed.price.totalPrice).toBe(0.001054);
     });
 
     it("quotes OpenAI's context tiers while accounting for OpenRouter's flat fallback cost", () => {
@@ -1756,23 +1746,6 @@ describe("static provider fallbacks", () => {
         });
         expect(billing.cost.totalCost).toBeCloseTo(0.000546, 12);
         expect(billing.price.totalPrice).toBeCloseTo(0.000273, 8);
-    });
-
-    it("updates StreamLake's DeepSeek Pro cost without changing the caller's quote", () => {
-        const billing = calculateUsageBilling({
-            model: "deepseek/deepseek-v4-pro",
-            servedBy:
-                TEXT_SERVICES["deepseek/deepseek-v4-pro:openrouter:streamlake"],
-            quotedBy: TEXT_SERVICES["deepseek/deepseek-v4-pro"],
-            usage: {
-                promptTextTokens: 1000,
-                promptCachedTokens: 1000,
-                completionTextTokens: 100,
-                completionReasoningTokens: 100,
-            },
-        });
-        expect(billing.cost.totalCost).toBeCloseTo(0.00113729, 12);
-        expect(billing.price.totalPrice).toBeCloseTo(0.00201231, 8);
     });
 
     it("keeps the Azure gpt-5.4-mini quote when OpenAI serves it", () => {

@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
 import { IMAGE_SERVICES } from "@shared/registry/image.ts";
 import type { ModelDefinition } from "@shared/registry/registry.ts";
+import { describe, expect, it } from "vitest";
 import { ImageParamsSchema } from "../../src/image/params.ts";
 
 // Issue 162: google/gemini-nano-banana-3 shipped without maxReferenceImages —
@@ -13,7 +13,9 @@ import { ImageParamsSchema } from "../../src/image/params.ts";
 
 describe("nano-banana-3 reference image cap", () => {
     it("declares maxReferenceImages like every other image-input model", () => {
-        const definition = IMAGE_SERVICES["google/gemini-nano-banana-3"] as ModelDefinition;
+        const definition = IMAGE_SERVICES[
+            "google/gemini-nano-banana-3"
+        ] as ModelDefinition;
         expect(definition.maxReferenceImages).toBe(14);
     });
 

@@ -99,7 +99,7 @@ const TEXT_BASE_SERVICES = {
         category: "text",
         addedDate: new Date("2026-07-18").getTime(),
         priceMultiplier: 1,
-        paidOnly: false,
+        paidOnly: true,
         cost: {
             promptTextTokens: perMillion(0.03),
             promptCachedTokens: perMillion(0.015),
@@ -1597,19 +1597,11 @@ const TEXT_BASE_SERVICES = {
         paidOnly: true,
         priceMultiplier: 1,
         cost: {
-            // OpenRouter published rates for google/gemma-4-26b-a4b-it
-            // (openrouter.ai/api/v1/models, verified 2026-11-18): prompt
-            // $0.09, cache read $0.05, completion $0.30 per 1M tokens, plus
-            // the 5.5% credit-purchase fee. The previous sheet (verified
-            // 2026-10-22 at $0.07/$0.34) carried no cache-read line, so
-            // cached input tokens billed $0 — the registry's convertUsage
-            // bills a usage type with no rate as zero — while OpenRouter
-            // metered them at input_cache_read.
-            promptTextTokens: perMillion(0.09) * 1.055,
-            promptCachedTokens: perMillion(0.05) * 1.055,
-            promptImageTokens: perMillion(0.09) * 1.055,
-            completionTextTokens: perMillion(0.3) * 1.055,
-        },
+            // OpenRouter DeepInfra FP8; rates verified 2026-10-22.
+            promptTextTokens: perMillion(0.07) * 1.055,
+            promptImageTokens: perMillion(0.07) * 1.055,
+            completionTextTokens: perMillion(0.34) * 1.055,
+            },
         title: "Gemma 4 26B A4B",
         description:
             "Chat about text and images with a compact model whose weights are publicly available.",
@@ -2138,9 +2130,6 @@ const TEXT_BASE_SERVICES = {
         priceMultiplier: 1,
         paidOnly: true,
         cost: {
-            // Liquid publishes the same $0.02/M ordinary and cached input
-            // price through Vercel, without a gateway fee (2026-10-24; the
-            // d1 sheet pins the same pair).
             promptTextTokens: perMillion(0.02),
             promptCachedTokens: perMillion(0.02),
             completionTextTokens: perMillion(0),
@@ -2155,6 +2144,110 @@ const TEXT_BASE_SERVICES = {
         reasoning: false,
         contextLength: 65536,
         isSpecialized: true,
+    },
+    "inferenceport-ai/ipai-3-flash": {
+        supportedParameters: CHAT_PARAMETERS.inferenceportLightning,
+        aliases: [],
+        provider: "inferenceport",
+        publisher: "InferencePort",
+        category: "text",
+        addedDate: new Date("2026-12-10").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        cost: {
+            // InferencePort /v1/models list price (2026-11-01): $0.40 per
+            // million input and $1.60 per million output tokens.
+            promptTextTokens: perMillion(0.4),
+            completionTextTokens: perMillion(1.6),
+        },
+        billing: { resolveTotalCost: reportedInferencePortCost },
+        title: "IPAI-3 Flash",
+        description:
+            "Fast, cost-efficient routing that escalates hard prompts to a verification pass",
+        inputModalities: ["text", "image"],
+        outputModalities: ["text"],
+        tools: true,
+        reasoning: false,
+        contextLength: 256000,
+        isSpecialized: false,
+    },
+    "inferenceport-ai/ipai-3-pro": {
+        supportedParameters: CHAT_PARAMETERS.inferenceportLightning,
+        aliases: [],
+        provider: "inferenceport",
+        publisher: "InferencePort",
+        category: "text",
+        addedDate: new Date("2026-12-10").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        cost: {
+            // InferencePort /v1/models list price (2026-11-01): $2.00 per
+            // million input and $5.50 per million output tokens.
+            promptTextTokens: perMillion(2),
+            completionTextTokens: perMillion(5.5),
+        },
+        billing: { resolveTotalCost: reportedInferencePortCost },
+        title: "IPAI-3 Pro",
+        description:
+            "Balanced specialist routing with cross-checked answers and weighted voting on maths",
+        inputModalities: ["text", "image"],
+        outputModalities: ["text"],
+        tools: true,
+        reasoning: false,
+        contextLength: 256000,
+        isSpecialized: false,
+    },
+    "inferenceport-ai/ipai-3-max": {
+        supportedParameters: CHAT_PARAMETERS.inferenceportLightning,
+        aliases: [],
+        provider: "inferenceport",
+        publisher: "InferencePort",
+        category: "text",
+        addedDate: new Date("2026-12-10").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        cost: {
+            // InferencePort /v1/models list price (2026-11-01): $3.60 per
+            // million input and $12.00 per million output tokens.
+            promptTextTokens: perMillion(3.6),
+            completionTextTokens: perMillion(12),
+        },
+        billing: { resolveTotalCost: reportedInferencePortCost },
+        title: "IPAI-3 Max",
+        description:
+            "Multi-step coding and technical analysis with specialist cross-checking",
+        inputModalities: ["text", "image"],
+        outputModalities: ["text"],
+        tools: true,
+        reasoning: false,
+        contextLength: 256000,
+        isSpecialized: false,
+    },
+    "inferenceport-ai/ipai-3-ultra": {
+        supportedParameters: CHAT_PARAMETERS.inferenceportLightning,
+        aliases: [],
+        provider: "inferenceport",
+        publisher: "InferencePort",
+        category: "text",
+        addedDate: new Date("2026-12-10").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        cost: {
+            // InferencePort /v1/models list price (2026-11-01): $5.50 per
+            // million input and $20.00 per million output tokens.
+            promptTextTokens: perMillion(5.5),
+            completionTextTokens: perMillion(20),
+        },
+        billing: { resolveTotalCost: reportedInferencePortCost },
+        title: "IPAI-3 Ultra",
+        description:
+            "Complex research and programming with multi-model evaluation and critical review",
+        inputModalities: ["text", "image"],
+        outputModalities: ["text"],
+        tools: true,
+        reasoning: false,
+        contextLength: 256000,
+        isSpecialized: false,
     },
     "inferenceport-ai/lightning-text-v2.1": {
         supportedParameters: CHAT_PARAMETERS.inferenceportLightning,
@@ -2248,10 +2341,10 @@ const TEXT_BASE_SERVICES = {
         cost: {
             // Fee-inclusive list rate. The receipt captures the actual route cost.
             promptTextTokens: perMillion(0.14) * 1.055,
+            completionTextTokens: perMillion(0),
             promptImageTokens: perMillion(0.14) * 1.055,
             promptAudioTokens: perMillion(0.14) * 1.055,
             promptVideoTokens: perMillion(0.14) * 1.055,
-            completionTextTokens: perMillion(0),
         },
         billing: { resolveTotalCost: reportedTextCost(1.055) },
         title: "HeyGen Decision 1",
@@ -2604,11 +2697,9 @@ const TEXT_BASE_SERVICES = {
         paidOnly: true,
         priceMultiplier: 0.75,
         cost: {
-            // Anthropic global standard rates; 5-minute cache writes. Cache
-            // hits bill at 10% of the input rate (APIDOCS prompt-caching
-            // table; every Claude sibling incl. same-generation haiku-5.5).
+            // Anthropic global standard rates; 5-minute cache writes.
             promptTextTokens: perMillion(2),
-            promptCachedTokens: perMillion(0.2),
+            promptCachedTokens: perMillion(0.1),
             promptCacheWriteTokens: perMillion(2.5),
             completionTextTokens: perMillion(10),
         },
@@ -2715,12 +2806,10 @@ const TEXT_BASE_SERVICES = {
         addedDate: new Date("2026-09-22").getTime(),
         paidOnly: true,
         priceMultiplier: 1,
-        // Anthropic global standard rates; 5-minute cache writes. Cache
-        // hits bill at 10% of the input rate (APIDOCS prompt-caching table;
-        // every Claude sibling incl. same-generation haiku-5.5 prices 10%).
+        // Anthropic global standard rates; 5-minute cache writes.
         cost: {
             promptTextTokens: perMillion(4),
-            promptCachedTokens: perMillion(0.4),
+            promptCachedTokens: perMillion(0.2),
             promptCacheWriteTokens: perMillion(5),
             completionTextTokens: perMillion(20),
         },
@@ -2745,11 +2834,10 @@ const TEXT_BASE_SERVICES = {
         priceMultiplier: 1,
         // Research preview: Anthropic's fast mode for Opus 5.5 at 2x standard
         // rates, served by Vercel's anthropic/claude-opus-5.5-fast pinned to
-        // Anthropic (2026-10-24). Cache writes use the 5-minute rate; cache
-        // hits at 2x the standard 10%-of-input read rate.
+        // Anthropic (2026-10-24). Cache writes use the 5-minute rate.
         cost: {
             promptTextTokens: perMillion(8),
-            promptCachedTokens: perMillion(0.8),
+            promptCachedTokens: perMillion(0.4),
             promptCacheWriteTokens: perMillion(10),
             completionTextTokens: perMillion(40),
         },
@@ -3054,6 +3142,8 @@ const TEXT_BASE_SERVICES = {
             "poolside-laguna-s-2.1",
             "laguna",
         ],
+        // Retired upstream (#21180): hidden from discovery, still callable.
+        hidden: true,
         provider: "openrouter",
         publisher: "Poolside",
         category: "text",
@@ -3265,6 +3355,8 @@ const TEXT_BASE_SERVICES = {
     "meituan/longcat-2.0": {
         supportedParameters: CHAT_PARAMETERS.longcat,
         aliases: ["longcat-2.0", "longcat-2", "longcat"],
+        // Retired upstream (#21180): hidden from discovery, still callable.
+        hidden: true,
         provider: "openrouter",
         publisher: "Meituan",
         category: "text",
@@ -3486,6 +3578,8 @@ const TEXT_BASE_SERVICES = {
     "xiaomi/mimo-v2.5": {
         supportedParameters: CHAT_PARAMETERS.mimo,
         aliases: ["mimo", "mimo-2.5", "mimo-v2.5"],
+        // Retired upstream (#21180): hidden from discovery, still callable.
+        hidden: true,
         provider: "openrouter",
         publisher: "Xiaomi",
         category: "text",
@@ -3757,11 +3851,7 @@ const TEXT_BASE_SERVICES = {
             "Analyze long documents at low cost or ask questions about images and videos.",
         inputModalities: ["text", "image", "video"],
         outputModalities: ["text"],
-        // AWS Nova 2 Developer Guide, multimodal-input limits: images embedded
-        // in the request are capped at 5 objects (25 MB total). The previous
-        // value (20) was Claude-on-Bedrock's limit; every 6-20 image request
-        // downloaded all sources and then deterministically 400'd at AWS.
-        maxReferenceImages: 5,
+        maxReferenceImages: 5, // Nova 2 Converse accepts at most 5 inline images per request (AWS Nova 2 user guide, multimodal limits).
         tools: true,
         reasoning: true,
         contextLength: 1048576,
@@ -3967,7 +4057,7 @@ const TEXT_BASE_SERVICES = {
         tools: true,
         contextLength: 1048576,
         isSpecialized: false,
-        paidOnly: true,
+        paidOnly: false,
     },
     "meta/llama-4-scout": {
         supportedParameters: CHAT_PARAMETERS.llamaScout,
@@ -4093,7 +4183,7 @@ const TEXT_BASE_SERVICES = {
         category: "text",
         addedDate: new Date("2026-10-23").getTime(),
         priceMultiplier: 1,
-        paidOnly: false,
+        paidOnly: true,
         // Fireworks standard serverless rates (2026-10-23).
         cost: {
             promptTextTokens: perMillion(0.15),
@@ -4289,11 +4379,6 @@ const TEXT_BASE_SERVICES = {
             promptTextTokens: perMillion(0.7),
             promptImageTokens: perMillion(0.7),
             promptCachedTokens: perMillion(0.07),
-            // Image input bills at the text rate, the convention of every
-            // priced vision sibling on this provider (mistral-small-4,
-            // verified 2026-09-20). Split-reporting routes (the :vercel
-            // gateway fallback) put image tokens on their own usage line, so
-            // a missing rate here billed them at $0.
             completionTextTokens: perMillion(2.1),
         },
         title: "Mistral Large 4",
@@ -4319,9 +4404,6 @@ const TEXT_BASE_SERVICES = {
             promptTextTokens: perMillion(0.5),
             promptCachedTokens: perMillion(0.05),
             completionTextTokens: perMillion(1.5),
-            // Gen inlines remote images for this deployment (it cannot fetch
-            // URLs), and Azure reports the image tokens as an inclusive
-            // prompt_tokens_details detail, so they land on this line.
             promptImageTokens: perMillion(0.5),
         },
         title: "Mistral Large 3",
@@ -4462,14 +4544,10 @@ const TEXT_BASE_SERVICES = {
         paidOnly: true,
         priceMultiplier: 1,
         cost: {
-            // Alibaba Model Studio Singapore rates. Explicit context-cache
-            // writes bill at 125% of the input rate — the same sibling
-            // convention as qwen3.8-max (2 -> 2.5), qwen4-max (1.5 -> 1.875)
-            // and qwen3.7-flash (0.1 -> 0.125); hits bill at the per-model
-            // published rate.
+            // Alibaba Model Studio Singapore rates.
             promptTextTokens: perMillion(2),
-            promptCachedTokens: perMillion(0.25),
             promptCacheWriteTokens: perMillion(2.5),
+            promptCachedTokens: perMillion(0.25),
             completionTextTokens: perMillion(6),
         },
         cacheVersion: "2026-11-12-a95b-checkpoint",
@@ -4885,6 +4963,8 @@ const TEXT_BASE_SERVICES = {
             "qwen-vl-pro",
             "qwen-vision-pro",
         ],
+        // Retired upstream (#21180): hidden from discovery, still callable.
+        hidden: true,
         provider: "alibaba",
         publisher: "Qwen",
         addedDate: new Date("2026-05-15").getTime(),
@@ -5000,6 +5080,8 @@ const TEXT_BASE_SERVICES = {
     "stepfun/step-3.5-flash": {
         supportedParameters: CHAT_PARAMETERS.step35,
         aliases: ["stepfun-3.5-flash", "step-flash-3.5", "step-3.5-flash"],
+        // Retired upstream (#21180): hidden from discovery, still callable.
+        hidden: true,
         provider: "openrouter",
         publisher: "StepFun",
         category: "text",

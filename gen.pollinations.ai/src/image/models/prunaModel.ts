@@ -1,4 +1,5 @@
 import { UpstreamError } from "@shared/error.ts";
+import type { PricingInput } from "@shared/registry/cost-variants.ts";
 import { IMAGE_SERVICES } from "@shared/registry/image.ts";
 import { validateUserMediaUrl } from "@shared/user-media-url.ts";
 
@@ -137,20 +138,10 @@ async function generateDeepInfraImage(
         });
     }
     const image = result.images?.[0];
-    if (!image) {
-        const cost = result.inference_status?.cost;
-        // DeepInfra bills inference execution; the receipt in the same
-        // response is the verifiable evidence, so settle only when it is
-        // present (issue 82's AI3-style discriminator).
-        const billedUsage =
-            typeof cost === "number" && Number.isFinite(cost) && cost >= 0
-                ? { completionImageTokens: 1 }
-                : undefined;
+    if (!image)
         throw UpstreamError.fromProvider(502, {
             message: `${displayName} returned no image`,
-            ...(billedUsage ? { billedUsage } : {}),
         });
-    }
 
     const buffer = base64ToBuffer(image);
     const providerCost = result.inference_status?.cost;
@@ -250,18 +241,32 @@ async function downloadOutput(
     url: string,
     displayName: string,
     signal?: AbortSignal,
-    billedUsage?: { completionVideoSeconds: number },
 ): Promise<Buffer> {
     const response = await fetchUpstream(url, {
         errorLabel: `Failed to download ${displayName} output`,
         signal,
-    }).catch((error: unknown) => {
-        // The prediction already succeeded, so Replicate billed its output
-        // seconds; a failed download still settles them (issue 154).
-        if (!billedUsage) throw error;
-        throw Object.assign(error as object, { billedUsage });
     });
     return Buffer.from(await response.arrayBuffer());
+}
+
+/**
+ * Pruna's providers bill a prediction once it succeeds, so a later download
+ * or output check that fails still charges the reported video seconds.
+ */
+async function chargedAfterGeneration<T>(
+    seconds: number,
+    step: () => Promise<T>,
+    pricingInput?: PricingInput,
+): Promise<T> {
+    try {
+        return await step();
+    } catch (error) {
+        throw UpstreamError.fromProvider(502, {
+            message: `${(error as Error).message} The video was generated, so this request was charged.`,
+            billedUsage: { completionVideoSeconds: seconds },
+            billedPricingInput: pricingInput,
+        });
+    }
 }
 
 // =============================================================================
@@ -416,22 +421,15 @@ async function generatePrunaVideo(
             ? await runPrunaPrediction("prunaai/p-video", input, displayName)
             : await runDeepInfraVideo(input);
 
-    const buffer = await downloadOutput(
-        output,
-        displayName,
-        undefined,
-        {
-            // The prediction succeeded, so Replicate billed its output
-            // seconds; a failed download still settles them.
-            completionVideoSeconds: videoOutputDurationSeconds ?? duration,
-        },
+    // Replicate can omit the measured duration. DeepInfra always supplies it.
+    const billedDuration = videoOutputDurationSeconds ?? duration;
+
+    const buffer = await chargedAfterGeneration(billedDuration, () =>
+        downloadOutput(output, displayName),
     );
     logOps(
         `Video downloaded, size: ${(buffer.length / 1024 / 1024).toFixed(2)} MB`,
     );
-
-    // Replicate can omit the measured duration. DeepInfra always supplies it.
-    const billedDuration = videoOutputDurationSeconds ?? duration;
 
     return {
         buffer,
@@ -643,42 +641,35 @@ export async function callPrunaUpscaleTurboAPI(
         !Number.isFinite(seconds) ||
         seconds < 0
     ) {
-        // The prediction already succeeded, so Replicate billed its output
-        // seconds; settle the reported duration when the guard fires on the
-        // resolution leg, and the registry's minDuration floor when the
-        // duration metric itself is missing or invalid (issue 154).
         throw UpstreamError.fromProvider(502, {
             message:
                 "Replicate returned no valid billable video resolution or duration.",
-            billedUsage: {
-                completionVideoSeconds:
-                    seconds && Number.isFinite(seconds) && seconds > 0
-                        ? seconds
-                        : (IMAGE_SERVICES[model].minDuration ?? 1),
-            },
         });
     }
-    const response = await fetchUpstream(output, {
-        errorLabel: "Failed to download Pruna video upscale output",
-        signal: deadline,
-    }).catch((error: unknown) => {
-        // The succeeded prediction's output seconds are already billed;
-        // a failed download still settles them (issue 154).
-        throw Object.assign(error as object, {
-            billedUsage: { completionVideoSeconds: seconds },
-        });
-    });
-    const length = Number(response.headers.get("content-length"));
-    if (!response.body || !Number.isSafeInteger(length) || length <= 0) {
-        await response.body?.cancel();
-        throw UpstreamError.fromProvider(502, {
-            message:
-                "Replicate returned a video without a valid content length.",
-            billedUsage: { completionVideoSeconds: seconds },
-        });
-    }
+    const { stream, length } = await chargedAfterGeneration(
+        seconds,
+        async () => {
+            const response = await fetchUpstream(output, {
+                errorLabel: "Failed to download Pruna video upscale output",
+                signal: deadline,
+            });
+            const length = Number(response.headers.get("content-length"));
+            if (
+                !response.body ||
+                !Number.isSafeInteger(length) ||
+                length <= 0
+            ) {
+                await response.body?.cancel();
+                throw new Error(
+                    "Replicate returned a video without a valid content length.",
+                );
+            }
+            return { stream: response.body, length };
+        },
+        { resolution },
+    );
     return {
-        stream: response.body,
+        stream,
         length,
         mimeType: "video/mp4",
         durationSeconds: seconds,
@@ -700,26 +691,14 @@ async function generatePrunaVideoFromMedia<TInput>(
         await runPrunaPrediction(model, input, displayName, 4.75, deadline);
 
     if (!seconds || !Number.isFinite(seconds) || seconds < 0) {
-        // The prediction already succeeded, so Replicate billed at least the
-        // model's minimum output seconds; the missing metric settles the
-        // registry's minDuration floor (issue 154).
         throw UpstreamError.fromProvider(502, {
             message: "Replicate returned no valid billable video duration.",
-            billedUsage: {
-                completionVideoSeconds:
-                    (
-                        IMAGE_SERVICES as Record<
-                            string,
-                            { minDuration?: number }
-                        >
-                    )[model]?.minDuration ?? 1,
-            },
         });
     }
     return {
-        buffer: await downloadOutput(output, displayName, deadline, {
-            completionVideoSeconds: seconds,
-        }),
+        buffer: await chargedAfterGeneration(seconds, () =>
+            downloadOutput(output, displayName, deadline),
+        ),
         mimeType: "video/mp4",
         durationSeconds: seconds,
         trackingData: {

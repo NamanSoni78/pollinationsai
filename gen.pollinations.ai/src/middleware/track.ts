@@ -930,14 +930,10 @@ export async function trackResponse(
         // handler reports on the error (an xAI video rejected after generation,
         // or a paid generation whose receipt survived the failure, or a
         // post-charge transcription metering/receipt failure).
-        const usage =
-            error instanceof UpstreamError ? error.billedUsage : undefined;
-        const billedProviderBilling =
-            error instanceof UpstreamError
-                ? error.billedProviderBilling
-                : undefined;
-        const providerBilling =
-            error instanceof UpstreamError ? error.providerBilling : undefined;
+        const billed = error instanceof UpstreamError ? error : undefined;
+        const usage = billed?.billedUsage;
+        const billedProviderBilling = billed?.billedProviderBilling;
+        const providerBilling = billed?.providerBilling;
         const receipt = billedProviderBilling ?? providerBilling;
         if (
             (!usage && !receipt) ||
@@ -960,9 +956,11 @@ export async function trackResponse(
         // success path uses; token usage stays empty when only the receipt
         // proves the charge.
         const effectiveUsage = usage ?? {};
-        const effectiveInput = receipt
-            ? { ...pricingInput, providerBilling: receipt }
-            : pricingInput;
+        const effectiveInput = {
+            ...pricingInput,
+            ...billed?.billedPricingInput,
+            ...(receipt ? { providerBilling: receipt } : {}),
+        };
         return {
             responseStatus: response.status,
             cacheHit,

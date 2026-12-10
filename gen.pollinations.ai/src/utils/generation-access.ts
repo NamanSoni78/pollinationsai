@@ -43,9 +43,9 @@ type GenerationAccessEnv = {
 };
 
 /**
- * The Quest balance pays only where money is set aside before the provider
- * runs, which every route does except live voice. Admission and settlement
- * must use the same policy.
+ * The Quest balance pays only where each attempt's cost is set aside before
+ * the provider runs. Live voice holds a running amount instead and stays
+ * paid-only. Admission and settlement must use the same policy.
  */
 export function requiresPaidBalance(
     modelPaidOnly = false,
@@ -91,8 +91,7 @@ export async function checkBalance(
     }
     // A route that sets each attempt's cost aside checks the same estimate
     // here, so a refusal comes before the request joins a shared run; the
-    // hold still decides. Live voice holds nothing and checks the model's
-    // usual price instead.
+    // hold still decides. Live voice checks the model's usual price instead.
     const estimate = reservesAttempts
         ? vars.attemptCost?.({
               id: model.resolved,
@@ -124,6 +123,7 @@ export async function checkBalance(
         async () => loadedBalance ?? balance.getBalance(user.id),
         {
             paidOnly: isPaidOnly,
+            reservesFunds: reservesAttempts,
             free: isFreeModel(model.definition),
             realtimeMedian:
                 model.definition.category === "realtime" &&
@@ -195,6 +195,7 @@ export async function reserveApiKeyBudget(
 export async function requireModelAttemptAccess(
     c: Context<Env>,
     candidate: FallbackCandidate,
+    beforeHold?: () => Promise<void>,
 ): Promise<void> {
     const model = c.var.model;
     const callerList = model?.requested.includes(",");
@@ -208,6 +209,7 @@ export async function requireModelAttemptAccess(
         await reserveApiKeyBudget(c.var, c.env);
     }
     await enforceModelRateLimit(c, candidate, callerList);
+    if (beforeHold) await beforeHold();
     // A provider switch serves the same purchase. Its hold stays in place,
     // including the concurrency slot and the key budget already reserved.
     if (!callerList && c.var.walletHold) return;

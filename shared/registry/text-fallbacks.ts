@@ -521,9 +521,6 @@ export const TEXT_FALLBACKS = {
         // Last resort: direct xAI is paid in cash, not Azure credits.
         "x-ai/grok-4.7:xai": {
             provider: "xai",
-            // Cash list rates: no Azure-credit discount rides along with the
-            // 0.75 parent (the gpt-5.3-codex:openai convention).
-            priceMultiplier: 1,
             addedDate: new Date("2026-10-12").getTime(),
             // Direct xAI retains its own 200K+ provider cost tier.
             cost: {
@@ -584,7 +581,6 @@ export const TEXT_FALLBACKS = {
         "deepseek/deepseek-v4-flash:deepinfra": {
             supportedParameters: CHAT_PARAMETERS.deepinfraReasoning,
             provider: "deepinfra",
-            priceMultiplier: 1,
             addedDate: new Date("2026-09-01").getTime(),
             cost: {
                 // DeepInfra standard-tier rates (2026-09-21).
@@ -608,7 +604,6 @@ export const TEXT_FALLBACKS = {
         "deepseek/deepseek-v4.1-flash:fireworks": {
             supportedParameters: CHAT_PARAMETERS.fireworksReasoning,
             provider: "fireworks",
-            priceMultiplier: 1,
             addedDate: new Date("2026-10-12").getTime(),
             cost: {
                 // Fireworks Standard rates (2026-10-12).
@@ -624,7 +619,6 @@ export const TEXT_FALLBACKS = {
         "deepseek/deepseek-v4.1-flash-1017:fireworks": {
             supportedParameters: CHAT_PARAMETERS.fireworksReasoning,
             provider: "fireworks",
-            priceMultiplier: 1,
             addedDate: new Date("2026-11-16").getTime(),
             cost: {
                 promptTextTokens: perMillion(0.3),
@@ -811,7 +805,6 @@ export const TEXT_FALLBACKS = {
         "meta/llama-3.3-70b-instruct:deepinfra": {
             supportedParameters: CHAT_PARAMETERS.deepinfra,
             provider: "deepinfra",
-            priceMultiplier: 1,
             addedDate: new Date("2026-09-01").getTime(),
             cost: {
                 promptTextTokens: perMillion(0.1),
@@ -822,10 +815,8 @@ export const TEXT_FALLBACKS = {
     "mistralai/mistral-large-4": {
         "mistralai/mistral-large-4:mistral": {
             provider: "mistral",
-            priceMultiplier: 1,
             addedDate: new Date("2026-11-12").getTime(),
-            // Mistral direct API standard rates. Image input bills at the
-            // text rate (the convention of every priced vision sibling).
+            // Mistral direct API standard rates.
             cost: {
                 promptTextTokens: perMillion(0.7),
                 promptImageTokens: perMillion(0.7),
@@ -838,7 +829,7 @@ export const TEXT_FALLBACKS = {
         "mistralai/mistral-large-3:aws": {
             supportedParameters: CHAT_PARAMETERS.mistralLarge,
             provider: "aws",
-            priceMultiplier: 1,
+            // Bedrock US Standard reports image input in the prompt total.
             cost: {
                 promptTextTokens: perMillion(0.5),
                 completionTextTokens: perMillion(1.5),
@@ -849,7 +840,6 @@ export const TEXT_FALLBACKS = {
         "moonshotai/kimi-k3.1-pro:vercel": {
             supportedParameters: CHAT_PARAMETERS.vercelKimiK31,
             provider: "vercel",
-            priceMultiplier: 1,
             addedDate: new Date("2026-11-06").getTime(),
             // Vercel AI Gateway list rates (2026-11-03), no gateway fee; cache
             // writes bill at the input rate (Moonshot 5-minute TTL).
@@ -946,7 +936,6 @@ export const TEXT_FALLBACKS = {
         "x-ai/grok-4.20:openrouter:xai-zdr": {
             supportedParameters: CHAT_PARAMETERS.openRouterGrok420,
             provider: "openrouter",
-            priceMultiplier: 1,
             addedDate: new Date("2026-09-01").getTime(),
             cost: {
                 promptTextTokens: perMillion(1.25) * 1.055,
@@ -1060,10 +1049,9 @@ export const TEXT_FALLBACKS = {
             provider: "openrouter",
             addedDate: new Date("2026-10-24").getTime(),
             // OpenRouter's anthropic/fast endpoint, plus the 5.5% credit fee.
-            // Cache hits at 2x the standard 10%-of-input read rate.
             cost: {
                 promptTextTokens: perMillion(8) * 1.055,
-                promptCachedTokens: perMillion(0.8) * 1.055,
+                promptCachedTokens: perMillion(0.4) * 1.055,
                 promptCacheWriteTokens: perMillion(10) * 1.055,
                 completionTextTokens: perMillion(40) * 1.055,
             },
@@ -1133,7 +1121,6 @@ export const TEXT_FALLBACKS = {
         "nvidia/nemotron-3.5-lightning:deepinfra": {
             supportedParameters: CHAT_PARAMETERS.deepinfraNemotron,
             provider: "deepinfra",
-            priceMultiplier: 1,
             addedDate: new Date("2026-11-09").getTime(),
             cost: {
                 // DeepInfra BF16 rates (2026-10-24): $0.06/$0.03/$0.16 per million.
@@ -1161,7 +1148,6 @@ export const TEXT_FALLBACKS = {
         "nvidia/nemotron-3-ultra:deepinfra": {
             supportedParameters: CHAT_PARAMETERS.deepinfraNemotron,
             provider: "deepinfra",
-            priceMultiplier: 1,
             addedDate: new Date("2026-11-09").getTime(),
             // DeepInfra NVFP4 standard-tier rates (2026-10-24).
             cost: {
@@ -1541,39 +1527,6 @@ export const TEXT_FALLBACKS = {
                 promptCacheWriteTokens: perMillion(0.6) * 1.055,
                 promptImageTokens: perMillion(0.6) * 1.055,
                 completionTextTokens: perMillion(3) * 1.055,
-            },
-        },
-    },
-    "qwen/qwen3-coder-next": {
-        "qwen/qwen3-coder-next:openrouter:streamlake": {
-            supportedParameters: CHAT_PARAMETERS.openRouterQwenCoderNext,
-            provider: "openrouter",
-            addedDate: new Date("2026-09-01").getTime(),
-            cost: {
-                // OpenRouter Parasail BF16 rates (2026-11-19), including the
-                // account's 5.5% credit-purchase fee. The StreamLake
-                // endpoint this fallback was pinned to is delisted;
-                // parasail/bf16 is the only live endpoint serving
-                // qwen3-coder-next - the primary sheet already carries these
-                // rates.
-                promptTextTokens: perMillion(0.12) * 1.055,
-                promptCachedTokens: perMillion(0.07) * 1.055,
-                completionTextTokens: perMillion(0.8) * 1.055,
-            },
-        },
-    },
-    "deepseek/deepseek-v4-pro": {
-        "deepseek/deepseek-v4-pro:openrouter:streamlake": {
-            supportedParameters: CHAT_PARAMETERS.openRouterStreamLakeReasoning,
-            provider: "openrouter",
-            addedDate: new Date("2026-09-23").getTime(),
-            cost: {
-                // OpenRouter StreamLake 50% promo rates (2026-10-12; list
-                // $1.32/$0.044/$3.96, no published end date), including the
-                // account's 5.5% credit-purchase fee.
-                promptTextTokens: perMillion(0.66) * 1.055,
-                promptCachedTokens: perMillion(0.022) * 1.055,
-                completionTextTokens: perMillion(1.98) * 1.055,
             },
         },
     },

@@ -14,9 +14,11 @@ import { describe, expect, it } from "vitest";
  *    cached rate), so the merged registry keeps the newer upstream pin and
  *    this regression test asserts the sheet still matches the endpoint the
  *    route is pinned to.
- *  - qwen/qwen3-coder-next: the streamlake endpoint is delisted; the only
- *    live endpoint is parasail/bf16 at $0.12/$0.07/$0.80 per 1M — the rates
- *    the primary qwen sheet already carries.
+ *  - qwen/qwen3-coder-next: the streamlake endpoint is delisted; the fork
+ *    originally repinned the fallback route to parasail/bf16, and upstream
+ *    later resolved the dead pin by deleting the whole streamlake fallback
+ *    entry (2026-12 window) — the merged registry keeps upstream's removal,
+ *    so the route no longer exists and this regression test asserts absence.
  * Settlement bills the registry sheet against the endpoint that actually
  * serves the pinned route, so the sheets must describe live endpoints.
  */
@@ -29,22 +31,16 @@ describe("OpenRouter endpoint pin refresh (2026-11-19)", () => {
         expect(cost?.promptTextTokens).toBeCloseTo(perToken(0.6), 15);
         expect(cost?.completionTextTokens).toBeCloseTo(perToken(1.8), 15);
     });
-    it("the qwen3-coder streamlake fallback bills parasail/bf16, the only live endpoint", () => {
-        const fallback =
-            TEXT_FALLBACKS["qwen/qwen3-coder-next"]?.[
-                "qwen/qwen3-coder-next:openrouter:streamlake"
-            ];
-        expect(fallback?.cost?.promptTextTokens).toBeCloseTo(
-            perToken(0.12),
-            15,
-        );
-        expect(fallback?.cost?.promptCachedTokens).toBeCloseTo(
-            perToken(0.07),
-            15,
-        );
-        expect(fallback?.cost?.completionTextTokens).toBeCloseTo(
-            perToken(0.8),
-            15,
-        );
+    it("the qwen3-coder streamlake fallback is gone (upstream deleted the dead pin)", () => {
+        // Cast: the key is intentionally absent from the typed registry —
+        // the regression is its removal, not its shape.
+        const fallbacks = TEXT_FALLBACKS as Record<
+            string,
+            Record<string, unknown> | undefined
+        >;
+        const fallback = fallbacks["qwen/qwen3-coder-next"]?.[
+            "qwen/qwen3-coder-next:openrouter:streamlake"
+        ];
+        expect(fallback).toBeUndefined();
     });
 });

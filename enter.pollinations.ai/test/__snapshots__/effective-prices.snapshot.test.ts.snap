@@ -406,13 +406,13 @@ exports[`effective cost and price per model — snapshot 1`] = `
     "cost": {
       "completionTextTokens": 0.00002,
       "promptCacheWriteTokens": 0.000005,
-      "promptCachedTokens": 0.0000004,
+      "promptCachedTokens": 0.0000002,
       "promptTextTokens": 0.000004,
     },
     "price": {
       "completionTextTokens": 0.00002,
       "promptCacheWriteTokens": 0.000005,
-      "promptCachedTokens": 0.0000004,
+      "promptCachedTokens": 0.0000002,
       "promptTextTokens": 0.000004,
     },
   },
@@ -420,13 +420,13 @@ exports[`effective cost and price per model — snapshot 1`] = `
     "cost": {
       "completionTextTokens": 0.00002,
       "promptCacheWriteTokens": 0.000005,
-      "promptCachedTokens": 0.0000004,
+      "promptCachedTokens": 0.0000002,
       "promptTextTokens": 0.000004,
     },
     "price": {
       "completionTextTokens": 0.00002,
       "promptCacheWriteTokens": 0.000005,
-      "promptCachedTokens": 0.0000004,
+      "promptCachedTokens": 0.0000002,
       "promptTextTokens": 0.000004,
     },
   },
@@ -434,13 +434,13 @@ exports[`effective cost and price per model — snapshot 1`] = `
     "cost": {
       "completionTextTokens": 0.00004,
       "promptCacheWriteTokens": 0.00001,
-      "promptCachedTokens": 0.0000008,
+      "promptCachedTokens": 0.0000004,
       "promptTextTokens": 0.000008,
     },
     "price": {
       "completionTextTokens": 0.00004,
       "promptCacheWriteTokens": 0.00001,
-      "promptCachedTokens": 0.0000008,
+      "promptCachedTokens": 0.0000004,
       "promptTextTokens": 0.000008,
     },
   },
@@ -448,13 +448,13 @@ exports[`effective cost and price per model — snapshot 1`] = `
     "cost": {
       "completionTextTokens": 0.0000422,
       "promptCacheWriteTokens": 0.00001055,
-      "promptCachedTokens": 0.000000844,
+      "promptCachedTokens": 0.000000422,
       "promptTextTokens": 0.00000844,
     },
     "price": {
       "completionTextTokens": 0.0000422,
       "promptCacheWriteTokens": 0.00001055,
-      "promptCachedTokens": 0.000000844,
+      "promptCachedTokens": 0.000000422,
       "promptTextTokens": 0.00000844,
     },
   },
@@ -518,13 +518,13 @@ exports[`effective cost and price per model — snapshot 1`] = `
     "cost": {
       "completionTextTokens": 0.00001,
       "promptCacheWriteTokens": 0.0000025,
-      "promptCachedTokens": 0.0000002,
+      "promptCachedTokens": 0.0000001,
       "promptTextTokens": 0.000002,
     },
     "price": {
       "completionTextTokens": 0.0000075,
       "promptCacheWriteTokens": 0.000001875,
-      "promptCachedTokens": 0.00000015,
+      "promptCachedTokens": 0.000000075,
       "promptTextTokens": 0.0000015,
     },
   },
@@ -532,13 +532,13 @@ exports[`effective cost and price per model — snapshot 1`] = `
     "cost": {
       "completionTextTokens": 0.00001,
       "promptCacheWriteTokens": 0.0000025,
-      "promptCachedTokens": 0.0000002,
+      "promptCachedTokens": 0.0000001,
       "promptTextTokens": 0.000002,
     },
     "price": {
       "completionTextTokens": 0.00001,
       "promptCacheWriteTokens": 0.0000025,
-      "promptCachedTokens": 0.0000002,
+      "promptCachedTokens": 0.0000001,
       "promptTextTokens": 0.000002,
     },
   },
@@ -700,6 +700,44 @@ exports[`effective cost and price per model — snapshot 1`] = `
     },
     "price": {
       "completionVideoSeconds": 0.17,
+    },
+  },
+  "black-forest-labs/flux-3.1-video": {
+    "cost": {
+      "completionVideoSeconds": 0.06,
+    },
+    "costVariants": {
+      "1080p": {
+        "completionVideoSeconds": 0.11,
+      },
+      "1080p_reference": {
+        "completionVideoSeconds": 0.1192,
+      },
+      "reference": {
+        "completionVideoSeconds": 0.065,
+      },
+    },
+    "price": {
+      "completionVideoSeconds": 0.06,
+    },
+  },
+  "black-forest-labs/flux-3.1-video:openrouter": {
+    "cost": {
+      "completionVideoSeconds": 0.0633,
+    },
+    "costVariants": {
+      "1080p": {
+        "completionVideoSeconds": 0.11605,
+      },
+      "1080p_reference": {
+        "completionVideoSeconds": 0.121325,
+      },
+      "reference": {
+        "completionVideoSeconds": 0.068575,
+      },
+    },
+    "price": {
+      "completionVideoSeconds": 0.0633,
     },
   },
   "black-forest-labs/flux.1-kontext-pro": {
@@ -1107,9 +1145,9 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.00000006,
     },
     "price": {
-      "completionTextTokens": 0.00000018,
-      "promptCachedTokens": 0.000000015,
-      "promptTextTokens": 0.00000006,
+      "completionTextTokens": 0.000000135,
+      "promptCachedTokens": 0.00000001125,
+      "promptTextTokens": 0.000000045,
     },
   },
   "deepseek/deepseek-v4-pro": {
@@ -1122,18 +1160,6 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionTextTokens": 0.00000355113,
       "promptCachedTokens": 0.000000118371,
       "promptTextTokens": 0.00000118371,
-    },
-  },
-  "deepseek/deepseek-v4-pro:openrouter:streamlake": {
-    "cost": {
-      "completionTextTokens": 0.0000020889,
-      "promptCachedTokens": 0.00000002321,
-      "promptTextTokens": 0.0000006963,
-    },
-    "price": {
-      "completionTextTokens": 0.0000020889,
-      "promptCachedTokens": 0.00000002321,
-      "promptTextTokens": 0.0000006963,
     },
   },
   "deepseek/deepseek-v4.1-flash": {
@@ -1172,10 +1198,10 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.0000003,
     },
     "price": {
-      "completionTextTokens": 0.0000012,
-      "promptCachedTokens": 0.000000006,
-      "promptImageTokens": 0.0000003,
-      "promptTextTokens": 0.0000003,
+      "completionTextTokens": 0.0000006,
+      "promptCachedTokens": 0.000000003,
+      "promptImageTokens": 0.00000015,
+      "promptTextTokens": 0.00000015,
     },
   },
   "deepseek/deepseek-v4.1-flash:fireworks": {
@@ -1186,10 +1212,10 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.0000003,
     },
     "price": {
-      "completionTextTokens": 0.0000012,
-      "promptCachedTokens": 0.000000006,
-      "promptImageTokens": 0.0000003,
-      "promptTextTokens": 0.0000003,
+      "completionTextTokens": 0.0000006,
+      "promptCachedTokens": 0.000000003,
+      "promptImageTokens": 0.00000015,
+      "promptTextTokens": 0.00000015,
     },
   },
   "elevenlabs/eleven-flash-v2.5": {
@@ -2183,16 +2209,14 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "google/gemma-4-26b-a4b-it": {
     "cost": {
-      "completionTextTokens": 0.0000003165,
-      "promptCachedTokens": 0.00000005275,
-      "promptImageTokens": 0.00000009495,
-      "promptTextTokens": 0.00000009495,
+      "completionTextTokens": 0.0000003587,
+      "promptImageTokens": 0.00000007385,
+      "promptTextTokens": 0.00000007385,
     },
     "price": {
-      "completionTextTokens": 0.0000003165,
-      "promptCachedTokens": 0.00000005275,
-      "promptImageTokens": 0.00000009495,
-      "promptTextTokens": 0.00000009495,
+      "completionTextTokens": 0.0000003587,
+      "promptImageTokens": 0.00000007385,
+      "promptTextTokens": 0.00000007385,
     },
   },
   "google/gemma-4-26b-a4b-it:deepinfra": {
@@ -2557,6 +2581,46 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.0000003165,
     },
   },
+  "inferenceport-ai/ipai-3-flash": {
+    "cost": {
+      "completionTextTokens": 0.0000016,
+      "promptTextTokens": 0.0000004,
+    },
+    "price": {
+      "completionTextTokens": 0.0000016,
+      "promptTextTokens": 0.0000004,
+    },
+  },
+  "inferenceport-ai/ipai-3-max": {
+    "cost": {
+      "completionTextTokens": 0.000012,
+      "promptTextTokens": 0.0000036,
+    },
+    "price": {
+      "completionTextTokens": 0.000012,
+      "promptTextTokens": 0.0000036,
+    },
+  },
+  "inferenceport-ai/ipai-3-pro": {
+    "cost": {
+      "completionTextTokens": 0.0000055,
+      "promptTextTokens": 0.000002,
+    },
+    "price": {
+      "completionTextTokens": 0.0000055,
+      "promptTextTokens": 0.000002,
+    },
+  },
+  "inferenceport-ai/ipai-3-ultra": {
+    "cost": {
+      "completionTextTokens": 0.00002,
+      "promptTextTokens": 0.0000055,
+    },
+    "price": {
+      "completionTextTokens": 0.00002,
+      "promptTextTokens": 0.0000055,
+    },
+  },
   "inferenceport-ai/lightning-image-turbo": {
     "cost": {
       "completionImageTokens": 0.02,
@@ -2818,8 +2882,8 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.0000001,
     },
     "price": {
-      "completionTextTokens": 0.00000032,
-      "promptTextTokens": 0.0000001,
+      "completionTextTokens": 0.00000024,
+      "promptTextTokens": 0.000000075,
     },
   },
   "meta/llama-4-maverick": {
@@ -3406,8 +3470,8 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.0000005,
     },
     "price": {
-      "completionTextTokens": 0.0000015,
-      "promptTextTokens": 0.0000005,
+      "completionTextTokens": 0.000001125,
+      "promptTextTokens": 0.000000375,
     },
   },
   "mistralai/mistral-large-4": {
@@ -3432,10 +3496,10 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.0000007,
     },
     "price": {
-      "completionTextTokens": 0.0000021,
-      "promptCachedTokens": 0.00000007,
-      "promptImageTokens": 0.0000007,
-      "promptTextTokens": 0.0000007,
+      "completionTextTokens": 0.000001575,
+      "promptCachedTokens": 0.0000000525,
+      "promptImageTokens": 0.000000525,
+      "promptTextTokens": 0.000000525,
     },
   },
   "mistralai/mistral-small-3.2": {
@@ -3599,11 +3663,11 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.000002,
     },
     "price": {
-      "completionTextTokens": 0.00001,
-      "promptCacheWriteTokens": 0.000002,
-      "promptCachedTokens": 0.0000002,
-      "promptImageTokens": 0.000002,
-      "promptTextTokens": 0.000002,
+      "completionTextTokens": 0.0000075,
+      "promptCacheWriteTokens": 0.0000015,
+      "promptCachedTokens": 0.00000015,
+      "promptImageTokens": 0.0000015,
+      "promptTextTokens": 0.0000015,
     },
   },
   "moonshotai/kimi-k3:azure:fireworks": {
@@ -3647,9 +3711,9 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.0000005,
     },
     "price": {
-      "completionTextTokens": 0.0000022,
-      "promptCachedTokens": 0.0000001,
-      "promptTextTokens": 0.0000005,
+      "completionTextTokens": 0.00000165,
+      "promptCachedTokens": 0.000000075,
+      "promptTextTokens": 0.000000375,
     },
   },
   "nvidia/nemotron-3.5-lightning": {
@@ -3671,9 +3735,9 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.00000006,
     },
     "price": {
-      "completionTextTokens": 0.00000016,
-      "promptCachedTokens": 0.00000003,
-      "promptTextTokens": 0.00000006,
+      "completionTextTokens": 0.00000012,
+      "promptCachedTokens": 0.0000000225,
+      "promptTextTokens": 0.000000045,
     },
   },
   "nvidia/nemotron-3.5-super-vl": {
@@ -5427,18 +5491,6 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.0000001266,
     },
   },
-  "qwen/qwen3-coder-next:openrouter:streamlake": {
-    "cost": {
-      "completionTextTokens": 0.000000844,
-      "promptCachedTokens": 0.00000007385,
-      "promptTextTokens": 0.0000001266,
-    },
-    "price": {
-      "completionTextTokens": 0.000000844,
-      "promptCachedTokens": 0.00000007385,
-      "promptTextTokens": 0.0000001266,
-    },
-  },
   "qwen/qwen3-embedding-8b": {
     "cost": {
       "promptTextTokens": 0.00000001,
@@ -5948,6 +6000,14 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionAudioSeconds": 0.009,
     },
   },
+  "stability-ai/sf3d": {
+    "cost": {
+      "completionImageTokens": 0.07,
+    },
+    "price": {
+      "completionImageTokens": 0.07,
+    },
+  },
   "stability-ai/stable-audio-3": {
     "cost": {
       "completionAudioTokens": 0.26,
@@ -5996,6 +6056,14 @@ exports[`effective cost and price per model — snapshot 1`] = `
     },
     "price": {
       "completionImageTokens": 0.03,
+    },
+  },
+  "stability-ai/triposr": {
+    "cost": {
+      "completionImageTokens": 0.07,
+    },
+    "price": {
+      "completionImageTokens": 0.07,
     },
   },
   "stepfun/step-3.5-flash": {
@@ -6294,10 +6362,10 @@ exports[`effective cost and price per model — snapshot 1`] = `
       },
     },
     "price": {
-      "completionTextTokens": 0.0000026375,
-      "promptCachedTokens": 0.000000211,
-      "promptImageTokens": 0.00000131875,
-      "promptTextTokens": 0.00000131875,
+      "completionTextTokens": 0.000001978125,
+      "promptCachedTokens": 0.00000015825,
+      "promptImageTokens": 0.0000009890625,
+      "promptTextTokens": 0.0000009890625,
     },
   },
   "x-ai/grok-4.3": {
@@ -6424,10 +6492,10 @@ exports[`effective cost and price per model — snapshot 1`] = `
       },
     },
     "price": {
-      "completionTextTokens": 0.000006,
-      "promptCachedTokens": 0.0000005,
-      "promptImageTokens": 0.000002,
-      "promptTextTokens": 0.000002,
+      "completionTextTokens": 0.0000045,
+      "promptCachedTokens": 0.000000375,
+      "promptImageTokens": 0.0000015,
+      "promptTextTokens": 0.0000015,
     },
   },
   "x-ai/grok-imagine-image": {
