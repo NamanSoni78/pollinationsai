@@ -3394,3 +3394,38 @@ Round start: ledger through 180 (round 92's "next 181" honored). Index 181 re-ve
 ### Concurrency discipline
 
 No remote branches deleted or rewritten; this session pushed `solution181-stem-hold-xing-floor` + the fast-forward `fork/main e1ee75d21f → 5b00ff58a3` (upstream content only) + this append-only `issues_mds` entry on round 92's head. Sibling round 92's entry (pushed mid-session, 16:45 UTC) merged before this append — no collision on index 181 or any finding. Upstream PR creation not attempted for this finding beyond the standing 403 check (fork PR #203 is the review surface). Live-probe spend: **$0**.
+## Round 94 — session 78 (2026-12-11, task ContinueSecAuditPollinations, Job 536599, cron agent-loop 202612110022): 66 new upstream commits audited via 3 parallel subagents → **1 gate-passing finding (issue 182, IPAI-3 vision-input $0) — renumbered from 181 after two concurrent sessions raced the index** (the sibling 66-commit-wave round-92 entry landed with 0 findings; then the stem-hold session’s own issue 181 + fork PR #203 landed on the ledger first at `0243e6d5b0`, so this finding renumbers 181→182 per the 152→155 precedent: PR #204 closed superseded-by-rename, branch re-pushed as `solution182-ipai3-vision-input-rate`, continues at fork PR #206; this entry renumbered 93→94 to match)
+
+**Sync:** workspace recycled → fresh clone; upstream advanced `0d171a842b` → `e1ee75d21f` (**66 commits**, +7,574/−1,704; new: safety-check pricing #21701, key rotation #21412, device flow #21362, Klein truncation #21356, Nano Banana 3 cap #21802, kimi-k3 image fix #21759, Pruna download-charge #21798, IPAI-3 Pro/Max/Ultra #21811-#21813). `fork/main` verified 0-behind (already at `e1ee75d21f` — no sync push). `issues_mds` checked out at round-91 head `51658415c8`; ledger through 180, next free index 181 (re-verified: 0 `issue181*` files, 0 `solution181*` branches before this round).
+
+**Method:** the 66-commit diff was the unaudited surface. Three parallel subagents audited it in full: (A) safety-check pricing (`safety-pricing.ts`, `publisher-scan-billing.ts`, `middleware/safety.ts` reservation ordering, MV/pipes) + kimi-k3/paid-only/Pruna billing fixes; (B) auth/key management (rotation CAS + old-key cache death, device flow RFC-8628 code entropy/rate limits/CSRF, app-key budgets, Keys page, sibling-origin mapping); (C) the remaining 60+ commits (Klein truncation-before-cache, Nano Banana 3 ref cap, SDK retry/realtime, polli CLI, new 3D models, sign-in-return, infra-watch). All three returned **0 gate-passing findings** — controls held (key rotation dies on next lookup + ~10s cache; device codes 40×62 random + 1/10s poll; exact-hostname sibling origin; degenerate pricing inputs → 0; Klein IEND/FF-D9 verified before the single cache/bill path; all 94 image models have reference caps).
+
+**Accepted finding (main agent, dedup-checked):** the fleet-wide vision-input-rate gap sweep (issues 46/52/155) enumerated on the current registry showed **all** candidates already filed except the four brand-new **IPAI-3 routes** (`inferenceport-ai/ipai-3-flash/pro/max/ultra`, added 2026-12-10, zero mentions in all 180 issue files): image modality declared, `promptImageTokens` rate missing, paid-only + `priceMultiplier: 1` ⇒ split receipts zero-bill the image line to the caller while `payg_credits_charged` settles the platform cost. Filed first as issue 181, renumbered to **issue 182** with a red-to-green suite on the real merged registry (same offline verification standard as issue 155; live probe refused by quest-balance-only key, $0 spend; InferencePort split-vs-fold shape unverified — dormant-line fix safe either way, matching issue 155 row 24 posture).
+
+**Fix branch:** `solution182-ipai3-vision-input-rate` (`e92d5ef8ac`, off upstream `e1ee75d21f`): 4 rate lines at each route's own input-text rate (the kimi-k3 #21759 fix shape), new suite, vitest include, enter effective-prices snapshot (8 lines). Verification: shared **820/820** (5 new), static-provider-fallbacks **147/147**, community-model-rate-limit **7/7**, enter snapshot updated and green, `tsc --noEmit` clean. Fork PR **#206** opened against fork/main (after the renumber; PR #204 closed as superseded) (upstream PR re-verified **403** — standing token scope `pull_requests:read`).
+
+### Surfaces reviewed this round — controls held (no issue accepted beyond 181)
+
+| Surface | Evidence |
+|---|---|
+| Safety-check pricing (`safety-pricing.ts`, `publisher-scan-billing.ts`) | NaN/±Inf/negative/fractional/2^53 usage and oversized `characters` → price 0 (no charge); reservation always ≥ settlement; Bedrock error → hold released; scan charged exactly once across executor replays; `requiredSafetyFeatures` z.enum ≤5; max 0.02 pollen/request |
+| Key rotation (`account.ts` rotate) | DB compare-and-swap on old hash (stale self-rotation 409s); old key dies on next lookup (~10 s per location via valid-key cache); sibling-key rotation refused pre-permission; `ag_` tokens bounded ≤30 min by design |
+| Device flow (`device.ts` + 0098) | device_code 40×62 random; 1/10 s per-code poll; user_code 32^8 with /info pre-auth caps; 30-min expiry + cron cleanup; Better-Auth `SameSite=Lax` blocks CSRF; type-confusion inputs 400; budget clamped $10 at consent |
+| siblingOrigin (`public-origin.ts`) | Exact `hostname ===` against static PUBLIC_URLS; `evil.com`/`enter.evil.com`/`evil-enter…`/`pollinations.ai.evil.com` all → production fallback |
+| Klein truncation / Nano Banana 3 / SDK / polli / 3D / sign-in-return | Signature + IEND/FF-D9 checked before the single cache/bill path; 94/94 image models have `maxReferenceImages`; Retry-After strict; sign-in-return path-only same-origin |
+| IPAI-3 models' provider cost | `resolveTotalCost: reportedInferencePortCost` settles platform cost from the USD receipt — the leak is price-side only (fixed by 181) |
+
+### Below-gate residuals recorded (not filed)
+
+1. Device-flow consent expiry prefill inherits issue 142's unclamped `expiryDays` (fix 97e1690b52 exists unmerged upstream) — same root cause as the filed issue 142; not re-filed.
+2. New 3D models (sf3d/triposr) forward raw user URLs to Inferenceport — issue 16 class; dedup honored.
+3. Kimi/Pruna/GPT-OSS billing fixes land correct; postpaid-overdraw class covered by filed 72/82/90/91/154.
+4. Rounds 87–91's standing residuals unchanged.
+
+### Index accounting
+
+Round start: ledger through 180, next free 181. This round first claimed 181, renumbered to **182** after the stem-hold session’s issue 181 landed first (issue file + solution182 branch + fork PR #206; PR #204 closed superseded-by-rename; own superseded solution181 branch name removed — no other session’s refs touched; `solution181-cash-leg-multiplier-pins` from a third racing session left intact). **Next free index: 183** (verified: 0 `issue183*` files, 0 `fork/solution183*` branches at push time).
+
+### Concurrency discipline
+
+No remote branches deleted or rewritten; this session pushed only new refs (`solution182-ipai3-vision-input-rate` `e92d5ef8ac` + this append-only `issues_mds` entry rebased on the concurrent round-92/93 heads; the superseded `solution181-ipai3-vision-input-rate` branch name was removed after PR #204’s superseded-closure — the stem-hold session’s `solution181-stem-hold-xing-floor` and the cash-leg session’s `solution181-cash-leg-multiplier-pins` were not touched). `fork/main` not touched (0-behind verified at round start). Upstream PR creation re-verified standing **403** (token scope `pull_requests:read`); fork PR #206 is the review surface. Live-probe spend: **~$0** (one refused paid-balance probe on `gen /v1/chat/completions` and one free-tier 404 model-list check; the bounty key's Pollen balance was not drawn down).
