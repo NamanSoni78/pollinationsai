@@ -481,3 +481,85 @@ test("sizes stem-separation holds from input audio duration and variation before
             .packBalance,
     ).toBe(0);
 });
+
+test("cannot shrink the stem-separation hold with a forged Xing frame count", async () => {
+    let calls = 0;
+    const mocks = createFetchMock({
+        tinybird: createMockTinybird(),
+        elevenlabs: {
+            state: {},
+            reset() {},
+            handlerMap: {
+                "api.elevenlabs.io": async () => {
+                    calls++;
+                    return new Response(zip, {
+                        headers: { "content-type": "application/zip" },
+                    });
+                },
+            },
+        },
+    });
+    await mocks.enable("elevenlabs", "tinybird");
+    const bindings = withInlineGenerationCoordinator({
+        ...env,
+        ELEVENLABS_API_KEY: "test",
+    });
+
+    // The fixture is a 0.25 s MP3 whose first frame carries a LAME Xing
+    // header claiming its own frame count. Concatenating 1 500 copies keeps
+    // that first header (still claiming 0.25 s) while the bytes themselves
+    // decode to over six minutes — the same shape an attacker crafts to
+    // shrink the reservation. The hold must be sized for the bytes: 1 500 x
+    // 1 375 B over the 320 kbps Layer III ceiling is >= 51 s, so at the
+    // six-stem rate the reservation is ~0.26 pollen, not the header's
+    // 0.00125.
+    const tone = Uint8Array.from(atob(fixture.mp3), (c) => c.charCodeAt(0));
+    const padded = new Uint8Array(tone.length * 1500);
+    for (let i = 0; i < 1500; i++) padded.set(tone, i * tone.length);
+    const forged = new File([padded], "tone.mp3", { type: "audio/mpeg" });
+
+    // Covers the forged header's claim but not the size-implied floor.
+    const smallBalance = await createTestApiKey({
+        user: { packBalance: 0.01 },
+        allowedModels: ["elevenlabs/stem-separation"],
+    });
+    const smallForm = new FormData();
+    smallForm.set("file", forged);
+    const refusal = await worker.fetch(
+        new Request("https://gen.pollinations.ai/alpha/audio/stem-separation", {
+            method: "POST",
+            headers: { Authorization: `Bearer ${smallBalance.key}` },
+            body: smallForm,
+        }),
+        bindings,
+        createExecutionContext(),
+    );
+    expect(refusal.status).toBe(402);
+    expect(calls).toBe(0);
+
+    // A balance that covers the floored hold goes through, and the
+    // settlement still never bills less than the metadata duration.
+    const funded = await createTestApiKey({
+        user: { packBalance: 0.3 },
+        allowedModels: ["elevenlabs/stem-separation"],
+    });
+    const fundedForm = new FormData();
+    fundedForm.set("file", forged);
+    const ctx = createExecutionContext();
+    const allowed = await worker.fetch(
+        new Request("https://gen.pollinations.ai/alpha/audio/stem-separation", {
+            method: "POST",
+            headers: { Authorization: `Bearer ${funded.key}` },
+            body: fundedForm,
+        }),
+        bindings,
+        ctx,
+    );
+    expect(allowed.status).toBe(200);
+    await allowed.arrayBuffer();
+    await waitOnExecutionContext(ctx);
+    expect(calls).toBe(1);
+    expect(
+        (await getUserBalance(drizzle(env.DB), funded.userId)).packBalance,
+    ).toBeCloseTo(0.3 - 0.00125, 5);
+});
