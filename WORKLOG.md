@@ -3304,3 +3304,50 @@ Round start: ledger through 179 (next 180); mid-round the concurrent round-90 se
 ### Concurrency discipline
 
 No remote branches deleted or rewritten; this session pushed only this append-only `issues_mds` entry (no solution branch — no finding). `fork/main` not touched (0-behind). Upstream PR creation re-verified standing **403** (token scope `pull_requests:read`). Live-probe spend: **$0** (all verification offline; the bounty key was not used this round).
+
+---
+
+## Round 92 — session 79 (2026-12-11, task AutonomousBugBountyAudit, Job 535547, cron agent-loop-202612110008): the 24h upstream wave (`0d171a842b..e1ee75d21f`, 66 commits) audited with 3 parallel subagents + main-agent re-verification → **0 gate-passing findings; controls held across all audited commits**; 5 ledger issues confirmed fixed upstream by this wave; next index 181 (unchanged)
+
+### Sync
+
+Workspace re-cloned (recycled between sessions); `fork/main` was 66-behind with 251 accumulated solution merge commits → force-with-lease reset to upstream head `e1ee75d21f` (solution branches untouched, per protocol). `issues_mds` checked out; ledger contiguous through issue 180 (next free 181); upstream moved +66 commits in the round window.
+
+### Method
+
+Fresh-surface audit of every non-docs commit in `0d171a842b..e1ee75d21f`, split across 3 parallel read-only subagents (throwaway worktrees, offline verification, $0 live spend) with main-agent first-hand review of the highest-risk diffs and the 5 commits no agent was assigned:
+
+- **Subagent A — Aikido-fix completeness + gen cache/token family**: all five #21804 fixes verified complete (cache `requireModelAccess` before lookup on every mount site; `requireAccountPermission` 403s agent-runs fleet-wide since ag_ never carries account permissions; query-token leg removed — repo sweep finds only by-design `?key=` + documented Tinybird reads; workflows' same-repo PR filter + only-one-`pull_request_target`-base-checkout invariant). Klein truncation rejection robust (signature+trailer); Nano Banana 3/Nova 2 Lite caps = ledger issues 163/89 landed upstream, registry-wide 0-of-92 violators verified. Probes green: gen 86 + enter 27 + own 8.
+- **Subagent B — billing cluster**: #21701 pricing (byte-identical to round-81/91-audited head; no pre-auth trigger, settle ≤ hold, replay-flag no-double-charge); **7ee7e5f05f = issue 101 fixed** (reserve-before-connect all three adapters, release-on-catch); **f4facd9b84 = issue 165 fixed** (measured 0.0045/0.0018 image-leg on both routes); ce4c2edad1 = issue 36 hold-sizing fix (settle-side floor); Pruna #21798 charge-on-download-failure verified correct-direction merge, remaining legs all pre-filed (95/96/154); paid-only flips single-sourced from registry (128 tests); media D1 telemetry opt-in, bounded buffer, sops-encrypted token. ~660 tests green.
+- **Subagent C — enter/registry/CLI cluster**: catalog filters in-memory enum/coerce-bounded (pre-auth exclusion runs before catalog); keys-page search/sort client-only over account-scoped list; delisting is static `hidden:` flags, no runtime scan; min-5-requests fail-open (below-gate by design); polli CLI local-only config paths; SDK Retry-After `/^\d+$/`+finite, never slept-on; Polli context labels from platform author objects only, deploy-failure issue body static; crawlers change robots.txt-only (no UA gating anywhere in enter); six model adds all paid-only with positive costs. ~200 tests green.
+- **Main agent (9 commits first-hand)**: siblingOrigin profile-table lookup with production fallback (no injection); device-flow key defaults fully validated (models pattern/cap-50, finite ≥0 budget, schema-checked expiry; defaults advisory pre-fill only); key rotation hardened (self-rotation-only, hash-CAS possession proof, ownership+permission+type+rate gates, one-time secret); app-key budget parity + non-strict only for catalog-removed stored models; FLUX 3.1 video invalid-cost guards + declared-duration settlement = platform convention; Aikido quick-wins #21782 (sha256-pinned mcp-publisher, prompt-injection hardening); Seedream 1024–4096 custom-size gate; coordinator rejoin guarded by `ranFor !== job.requestId` identity check (join-only, never starts a run).
+
+### Ledger bookkeeping — issues fixed upstream by this wave
+
+- **Issue 101** (realtime budget reserve leak) → fixed by 7ee7e5f05f (#21330).
+- **Issue 165** (Kimi K3 image input tokens) → fixed by f4facd9b84 (#21759), measured.
+- **Issue 36** (stem/3D hold sizing) → fixed by ce4c2edad1 (#21005) with settle-side floor.
+- **Issue 163** (Nano Banana 3 reference cap) → landed as 112a3db663 (#21802).
+- **Issue 89** (Nova 2 Lite reference cap) → landed as 89ccc3b09c (#20406).
+
+### Below-gate residuals recorded (not filed)
+
+1. Execution-cache (`createGenerationExecutionCache`) skips `requireModelAccess` — seconds-to-minutes revocation race, self-limited to already-gated joiners (agent A, probe-pinned).
+2. `ag_` token reaches `GET /api/device/userinfo` GitHub identity (`{sub, picture, preferred_username}`) — adjacent to issue 159's documented disclosure.
+3. Media `POST /upload` still accepts agent-run tokens (issues 13/159 — pre-filed, fork PRs #16/#181 pending).
+4. HotshotXL/passthrough/provider-download truncation checks are signature-only or absent — issue-28 family, provider-fault (no attacker control).
+5. 115 text-fleet image-modality models without `promptImageTokens` leg (issue-165 standing class, invariant covers fallback-bearing models only).
+6. Stem hold trusts container metadata (lying frame counts) → one bounded overdraft render; settle still charges truth.
+7. Realtime: settle double-failure leaks hold to 1h TTL; `raiseWalletHold` can resurrect a stale >1h hold without own-TTL check (≤1 usage-report window).
+8. Pruna pre-success guards still settle $0 on some paid renders — issues 154/96 filed.
+9. SDK `retryAfter` unbounded digit-string passthrough to consumers (never slept-on internally).
+10. Community reliability min-5-requests fail-open lets a failing model stay listed below 5 measured requests.
+11. `/v1/jobs/:id/result` serves cached generation on job ownership alone (no model-access re-check; by-design).
+
+### Index accounting
+
+Ledger through issue 180 at round start and end (0 findings → no file added). **Next free index: 181** (verified live before this push: 0 `issue181*` files, 0 `fork/solution181*` branches).
+
+### Concurrency discipline
+
+No remote branches deleted or rewritten; `fork/main` reset per protocol to upstream head only (solution branches of the 251 accumulated merges untouched and still push-present); this session pushed only this append-only `issues_mds` entry (no solution branch — no finding). Upstream PR creation re-verified standing **403** (token scope `pull_requests:read`). Live-probe spend: **$0** (all verification offline in throwaway worktrees; worktrees removed after).
