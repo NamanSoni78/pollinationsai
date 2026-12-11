@@ -1396,7 +1396,6 @@ test("rootElement matches the prolog-stripping regexes it replaced", () => {
         "\uFEFF<rss></rss>",
         "<!-- lead --><rss></rss>",
         "<!-- a --> <!-- b --><feed></feed>",
-        "<!DOCTYPE rss [ <!ENTITY x 'y'> ]><rss></rss>",
         "<!DOCTYPE unclosed forever",
         "<?xml unclosed",
         "x <rss>",
@@ -1416,6 +1415,10 @@ test("rootElement matches the prolog-stripping regexes it replaced", () => {
     // declaration with no bracket after it swallows the root element
     // itself, so the old chain lost the feed. The walker keeps it.
     assert.equal(rootElement("<!DOCTYPE rss><rss></rss>"), "rss");
+    // Upstream's #21674 test pins the same expectation a real prolog with
+    // a bracketed internal subset carries: the declaration is skipped
+    // whole, entity > included, so the root element underneath survives.
+    assert.equal(rootElement("<!DOCTYPE rss [ <!ENTITY x 'y'> ]><rss></rss>"), "rss");
     assert.equal(rootElement("<!DOCTYPE html><rss></rss>"), "rss");
     assert.equal(
         rootElement(

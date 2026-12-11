@@ -26,24 +26,47 @@ const CONVENTIONAL_PATHS = [
 // The page fetch plus this many candidate reads is the whole cost of one call.
 const MAX_CANDIDATES = 6;
 
-// A name starts only where no name character precedes it, so a giant tag of
-// name characters is read once instead of once per character.
+// A tag longer than this is not a tag, and a page with more than this many
+// of them is not a page but a flood: both bounds keep one marker from
+// turning every scan into a scan of the whole input, which is quadratic.
+// A real <link> tag fits comfortably: the hrefs it carries are URLs, and
+// this tool already bounds the URL it is given at 2048 characters.
+const MAX_TAG_LENGTH = 2048;
+const MAX_TAGS = 200;
+
 function attributes(tag) {
     const found = {};
     for (const match of tag.matchAll(
-        /(?<![-a-zA-Z0-9_:.])([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/g,
+        /([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/g,
     ))
         found[match[1].toLowerCase()] = match[2] ?? match[3] ?? match[4] ?? "";
     return found;
 }
 
+// Return whole tags by scanning, not by one regex pass: a page that never
+// closes its tags makes /<link[^>]*>/ scan the whole input once per match,
+// which is quadratic. The scan ends at the first > as before, a match that
+// lies inside the tag before it is part of that tag, as before, and floods
+// are cut at the bounds above.
+export function findTags(html, name) {
+    const tags = [];
+    const lastClose = html.lastIndexOf(">");
+    let inside = -1;
+    for (const match of html.matchAll(new RegExp(`<${name}\\b`, "gi"))) {
+        if (match.index > lastClose || tags.length >= MAX_TAGS) break;
+        if (match.index <= inside) continue;
+        const end = html.indexOf(">", match.index + match[0].length);
+        if (end < 0 || end - match.index >= MAX_TAG_LENGTH) continue;
+        tags.push(html.slice(match.index, end + 1));
+        inside = end;
+    }
+    return tags;
+}
+
 function declaredFeeds(html, base) {
     const feeds = [];
-    // An unclosed "<link" runs to the end of the page and ends the scan, so a
-    // page of unclosed markers is read once instead of once per marker.
-    for (const match of html.matchAll(/<link\b[^>]*(>|$)/gi)) {
-        if (!match[1]) break;
-        const found = attributes(match[0]);
+    for (const tag of findTags(html, "link")) {
+        const found = attributes(tag);
         const rel = (found.rel ?? "").toLowerCase().split(/\s+/);
         // A media type can carry parameters; only the type itself decides.
         const type = (found.type ?? "").toLowerCase().split(";")[0].trim();
@@ -76,19 +99,56 @@ function withoutComments(text) {
     }
 }
 
-// Whitespace (including a BOM), processing instructions and a document type
-// declaration, whose quoted identifiers may hold "[" or ">". Anchored, and no
-// two neighbouring parts can match the same character, so a page built to
-// make it backtrack is still read once.
-const PROLOG =
-    /^\s*(?:(?:<\?[\s\S]*?\?>|<!DOCTYPE(?:[^>"'[]|"[^"]*"|'[^']*')*(?:\[[^\]]*\]\s*)?>)\s*)*/i;
-
-// The root element, with comments and the prolog removed first.
-function rootElement(xml) {
-    const body = withoutComments(xml).replace(PROLOG, "");
-    if (/^<rss\b/i.test(body)) return "rss";
-    if (/^<feed\b/i.test(body)) return "atom";
-    if (/^<rdf:RDF\b/i.test(body)) return "rdf";
+// The root element, with the XML declaration, comments, whitespace and a
+// possible document type declaration removed first. Each item is skipped
+// by scanning, because a page that never closes one of them would turn
+// every marker into a scan of the whole input, which one regex backtracker
+// does catastrophically.
+export function rootElement(xml) {
+    const text = withoutComments(xml);
+    let index = text.charCodeAt(0) === 0xfeff ? 1 : 0;
+    for (;;) {
+        while (index < text.length && /\s/.test(text[index])) index += 1;
+        if (!text.startsWith("<", index)) break;
+        if (text.startsWith("<?xml", index)) {
+            // An XML declaration ends at its first ?>.
+            const end = text.indexOf("?>", index + 5);
+            if (end < 0) return null;
+            index = end + 2;
+            continue;
+        }
+        if (/^<!doctype/i.test(text.slice(index, index + 9))) {
+            // A document type declaration ends at the first > that is
+            // outside the quoted strings and the bracketed internal
+            // subset; a > inside either (an ENTITY's own >) is not the
+            // declaration's end.
+            let scan = index + 9;
+            let depth = 0;
+            let quote = null;
+            while (scan < text.length) {
+                const ch = text[scan];
+                if (quote) {
+                    if (ch === quote) quote = null;
+                } else if (ch === '"' || ch === "'") {
+                    quote = ch;
+                } else if (ch === "[") {
+                    depth += 1;
+                } else if (ch === "]") {
+                    depth -= 1;
+                } else if (ch === ">" && depth <= 0) {
+                    break;
+                }
+                scan += 1;
+            }
+            if (scan >= text.length) return null;
+            index = scan + 1;
+            continue;
+        }
+        break;
+    }
+    if (/^<rss\b/i.test(text.slice(index))) return "rss";
+    if (/^<feed\b/i.test(text.slice(index))) return "atom";
+    if (/^<rdf:RDF\b/i.test(text.slice(index))) return "rdf";
     return null;
 }
 

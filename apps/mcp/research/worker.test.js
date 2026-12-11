@@ -1427,7 +1427,9 @@ test("hostile unclosed-markup metadata strips in bounded time, not quadratically
 
     const c = await client(t);
     let t0 = process.hrtime.bigint();
-    const cross = value(await call(c, "crossref_work", { doi: "10.1000/hostile" }));
+    const cross = value(
+        await call(c, "crossref_work", { doi: "10.1000/hostile" }),
+    );
     let t1 = process.hrtime.bigint();
     const crossMs = Number(t1 - t0) / 1e6;
     assert.equal(cross.work.doi, "10.1000/hostile");
