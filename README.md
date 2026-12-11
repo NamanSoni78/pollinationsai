@@ -21,6 +21,9 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🎮 Model Arena](https://benjaminkincses.github.io/model-arena-game) | A game AI models play themselves: four Pollinations models play a rock-paper-scissors league, every move a real model call with the full game state, champion crowned live. | [@benjaminkincses](https://github.com/benjaminkincses) |
+| [🎮 Machine Mind](https://benjaminkincses.github.io/machine-mind) | A fake retro terminal where a Pollinations model plays the machine. Type shell commands, the model answers as the OS with a consistent state, and three quests hide inside. | [@benjaminkincses](https://github.com/benjaminkincses) |
+| [🎬 Voice Character Studio](https://rekty1988-voice-character-studio.static.hf.space) | Talk to AI characters with your own Pollen: hold the mic, Whisper transcribes, GPT-5.4-nano answers in persona, MAI-Voice-2.1 speaks it back. Duplicate the Space and go. | [@rekty](https://github.com/rekty) |
 | [💼 Pollen Towers](https://scalyxapp-jpg.github.io/pollen-towers) | A 3D tower of twelve companies, each run by one person and a Pollinations agent. Rent a floor, describe the business, and watch its agent do the daily work. | [@scalyxapp-jpg](https://github.com/scalyxapp-jpg) |
 | [🎮 The Tower](https://benjaminkincses.github.io/towers) | A tower of AI-run companies. Each floor is one business, run by one person and four agents. Step into an office, read the day's work log, and give the team a job. | [@benjaminkincses](https://github.com/benjaminkincses) |
 | [🎮 Rulebook Arcade](https://rulebook-arcade.jm716111.chatgpt.site) | Describe a puzzle and play the map Pollinations generates around your rules. Share a verified game with sliding, vaulting, or walking, and a win condition drawn from your idea. | [@ismailbanouigu](https://github.com/ismailbanouigu) |
@@ -28,9 +31,6 @@
 | [📚 FieldLens](https://marcus-mok-gh.github.io/fieldlens) | Point your phone at a plant, rock or bird: a Pollinations vision model identifies it, then image and speech models draw and read the answer. You pay from your own balance. | [@Marcus-Mok-GH](https://github.com/Marcus-Mok-GH) |
 | [🖼️ Pollinations Postcard](https://github.com/rekty/pollinations-postcard) | An agent skill that turns a one-line brief into four captioned images and a spoken line, then assembles one self-contained postcard. | [@rekty](https://github.com/rekty) |
 | [💼 HiveRise](https://pollen-hiverise-tower.jm716111.chatgpt.site) | Run projects across five AI company floors. Pollinations agents prepare deliverables, and a decision queue lets you approve, hold, or request revisions using your own balance. | [@ismailbanouigu](https://github.com/ismailbanouigu) |
-| [🎬 idea-to-video](https://github.com/isalpeyem98-ux/idea-to-video) | An Agent Skill that turns one idea into a short narrated video with subtitles. Free-tier image and speech models by default; paid video and music are optional. Sign in with polli auth login . | [@isalpeyem98-ux](https://github.com/isalpeyem98-ux) |
-| [📚 VoiceCraft Coach](https://ericbatistasilva.github.io/voicecraft-coach) | Frontend-only vocal and public speaking coach with real-time Web Audio pitch tracking, reference piano tones, WPM & filler metrics, and AI coaching via Pollinations Pay. | [@ericbatistasilva](https://github.com/ericbatistasilva) |
-| [📚 Pitch Ladder](https://pitch-ladder.app.workbuddy.host/?sharecode=4YUTI22PSV) | Read a line and spot the exact word the model missed; sing a note and watch a needle measure your cents. Speech scored by transcript alignment, pitch by live autocorrelation on your own balance. | [@baimoyan2005](https://github.com/baimoyan2005) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->
