@@ -84,7 +84,7 @@ test("the per-address cap refuses before the route total is consulted", async ()
     expect(response.status).toBe(429);
     expect(response.headers.get("Retry-After")).toBe("60");
     expect(perAddress.limit).toHaveBeenCalledWith({
-        key: "/api/auth/sign-in/social|ip:203.0.113.7",
+        key: "/api/auth/sign-in/social:ip:203.0.113.7",
     });
     expect(routeTotalSpy).not.toHaveBeenCalled();
     expect(prepare).not.toHaveBeenCalled();

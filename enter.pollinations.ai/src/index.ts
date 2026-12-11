@@ -1,3 +1,4 @@
+import { rateLimitAddress } from "@shared/client-ip.ts";
 import { nameD1Caller, withD1Calls } from "@shared/d1-calls.ts";
 import { handleError } from "@shared/error.ts";
 import { ensureConfigured } from "@shared/logger.ts";
@@ -20,6 +21,7 @@ import { createDocsRoutes } from "./routes/docs.ts";
 import { refreshQuestBoards } from "./routes/quest-leaderboard.ts";
 import { getCurrentGenOrigin, wellKnownRoutes } from "./routes/well-known.ts";
 import { handleCodeAgentOutbound } from "./services/code-agent-outbound.ts";
+import { enforceCommunityModelHealth } from "./services/community-model-health.ts";
 
 export { LibraryReceipts } from "./services/media-library-receipts.ts";
 
@@ -46,7 +48,8 @@ function redirectLegacyDocs(c: Context<Env>): Response {
  * Routes anyone can call that reach D1 on every request. A per-IP limit does
  * not stop a flood spread over many addresses, so each is also capped in
  * total at one location, far above its real traffic (a few requests a minute
- * across the platform), before any D1 call.
+ * across the platform), before any D1 call. Each address is counted first, so
+ * one visitor cannot use up a route's total for everyone at its location.
  */
 const PUBLIC_D1_ROUTES = [
     "/api/device/code",
@@ -113,18 +116,13 @@ const app = new Hono<Env>()
             c.req.path.startsWith(prefix),
         );
         if (route) {
-            // A route-wide total alone lets one address lock every user out of
-            // sign-in, OAuth callbacks and CLI login: the per-address edge
-            // limit allows far more per address than the route's total. Cap
-            // each address well below that total first, so the total remains a
-            // backstop against floods spread over many addresses rather than a
-            // single-address lockout.
-            const ip = getRealClientIp(c);
-            if (ip !== "unknown")
+            // Gen's internal calls carry no client address, only the total.
+            const ip = c.req.header("cf-connecting-ip");
+            if (ip)
                 await limit(
                     c,
                     "PUBLIC_ROUTE_IP_RATE_LIMITER",
-                    `${route}|ip:${ip}`,
+                    `${route}:ip:${rateLimitAddress(ip)}`,
                     60,
                     route,
                 );
@@ -212,6 +210,16 @@ export default {
                         .bind(Date.now())
                         .run(),
                 );
+                // The no-success rule counts days and scans the shared D1:
+                // once a day, on the first tick after 00:00 UTC.
+                const tick = new Date(controller.scheduledTime);
+                if (tick.getUTCHours() === 0 && tick.getUTCMinutes() < 15)
+                    ctx.waitUntil(
+                        enforceCommunityModelHealth(
+                            env,
+                            controller.scheduledTime,
+                        ),
+                    );
                 await refreshQuestBoards(env);
             },
         ),
