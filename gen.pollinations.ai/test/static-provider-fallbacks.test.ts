@@ -618,6 +618,98 @@ describe("static provider fallbacks", () => {
         },
     );
 
+    it("bills the direct Alibaba fallback for qwen3.7-plus at the primary's current provider rates", () => {
+        const model = "qwen/qwen3.7-plus";
+        const primary = TEXT_SERVICES[model];
+        const fallback = TEXT_SERVICES[`${model}:alibaba`];
+        expect(fallback.provider).toBe("alibaba");
+        expect(primary.fallbacks).toContain(`${model}:alibaba`);
+        const usage = {
+            promptTextTokens: 100,
+            promptCachedTokens: 20,
+            promptImageTokens: 10,
+            completionTextTokens: 30,
+        };
+        const billed = calculateUsageBilling({
+            model,
+            usage,
+            servedBy: fallback,
+            quotedBy: primary,
+        });
+        // The caller pays the OpenRouter quote, whose sheet carries
+        // OpenRouter's 5.5% margin over the provider's list rates.
+        const openrouter = (rate: number) => rate * 1.055;
+        expect(billed.price.promptTextTokens).toBeCloseTo(
+            (openrouter(0.2208) * 100) / 1e6,
+            15,
+        );
+        expect(billed.price.totalPrice).toBeCloseTo(
+            (openrouter(0.2208) * 110 +
+                openrouter(0.0448) * 20 +
+                openrouter(0.8808) * 30) /
+                1e6,
+            8,
+        );
+        // The direct route's cost sheet carries the same provider list
+        // rates without the margin: the primary documents that the direct
+        // Alibaba fallback reports image tokens "separately at the same
+        // rate", and #21645 re-rated those list rates (verified 2026-12-08).
+        // The pre-re-rate sheet carried exactly the old OpenRouter base
+        // rates, so the direct leg must track the re-rated base.
+        expect(billed.cost.promptTextTokens).toBeCloseTo(
+            (0.2208 * 100) / 1e6,
+            15,
+        );
+        expect(billed.cost.promptCachedTokens).toBeCloseTo(
+            (0.0448 * 20) / 1e6,
+            15,
+        );
+        expect(billed.cost.promptImageTokens).toBeCloseTo(
+            (0.2208 * 10) / 1e6,
+            15,
+        );
+        expect(billed.cost.completionTextTokens).toBeCloseTo(
+            (0.8808 * 30) / 1e6,
+            15,
+        );
+        expect(billed.cost.totalCost).toBeCloseTo(
+            (0.2208 * 110 + 0.0448 * 20 + 0.8808 * 30) / 1e6,
+            15,
+        );
+    });
+
+    it("keeps the Alibaba fallback's long-context sheet for qwen3.7-plus at the re-rated base rates", () => {
+        const model = "qwen/qwen3.7-plus";
+        const primary = TEXT_SERVICES[model];
+        const fallback = TEXT_SERVICES[`${model}:alibaba`];
+        const billed = calculateUsageBilling({
+            model,
+            usage: { promptTextTokens: 300_000, completionTextTokens: 30 },
+            servedBy: fallback,
+            quotedBy: primary,
+        });
+        // Both routes raise all token rates above 256K prompt tokens; the
+        // long-context tier on the direct leg mirrors the primary's
+        // re-rated base rates without OpenRouter's margin.
+        expect(billed.costVariant).toBe("long_context");
+        expect(billed.cost.promptTextTokens).toBeCloseTo(
+            (0.6608 * 300_000) / 1e6,
+            15,
+        );
+        expect(billed.cost.completionTextTokens).toBeCloseTo(
+            (2.6408 * 30) / 1e6,
+            15,
+        );
+        expect(billed.cost.totalCost).toBeCloseTo(
+            (0.6608 * 300_000 + 2.6408 * 30) / 1e6,
+            8,
+        );
+        expect(billed.price.totalPrice).toBeCloseTo(
+            (0.6608 * 1.055 * 300_000 + 2.6408 * 1.055 * 30) / 1e6,
+            8,
+        );
+    });
+
     it("keeps the Azure Kimi K2.6 quote on direct DeepInfra recovery", () => {
         const model = "moonshotai/kimi-k2.6";
         const primary = TEXT_SERVICES[model];

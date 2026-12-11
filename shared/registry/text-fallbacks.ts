@@ -675,23 +675,26 @@ export const TEXT_FALLBACKS = {
             provider: "alibaba",
             supportedParameters: CHAT_PARAMETERS.alibabaQwen,
             addedDate: new Date("2026-10-24").getTime(),
-            // Direct Alibaba (International), limited-time 20% off list.
+            // Direct Alibaba (International) at the provider list rates the
+            // OpenRouter primary re-rated to on 2026-12-08 (#21645); the
+            // primary carries them plus OpenRouter's 5.5% margin, this direct
+            // route bills them flat, as the primary's comment documents.
             // Explicit-cache reads cost 10% of input; recorded at the implicit 20%.
             cost: {
-                promptTextTokens: perMillion(0.32),
-                promptCachedTokens: perMillion(0.064),
-                promptCacheWriteTokens: perMillion(0.4),
-                promptImageTokens: perMillion(0.32),
-                completionTextTokens: perMillion(1.28),
+                promptTextTokens: perMillion(0.2208),
+                promptCachedTokens: perMillion(0.0448),
+                promptCacheWriteTokens: perMillion(0.2752),
+                promptImageTokens: perMillion(0.2208),
+                completionTextTokens: perMillion(0.8808),
             },
             ...defineCostVariants(
                 {
                     long_context: {
-                        promptTextTokens: perMillion(0.96),
-                        promptCachedTokens: perMillion(0.192),
-                        promptCacheWriteTokens: perMillion(1.2),
-                        promptImageTokens: perMillion(0.96),
-                        completionTextTokens: perMillion(3.84),
+                        promptTextTokens: perMillion(0.6608),
+                        promptCachedTokens: perMillion(0.1328),
+                        promptCacheWriteTokens: perMillion(0.8256),
+                        promptImageTokens: perMillion(0.6608),
+                        completionTextTokens: perMillion(2.6408),
                     },
                 },
                 longContextAbove(256_000),
