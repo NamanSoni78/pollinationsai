@@ -134,14 +134,10 @@ const hostedResult = (output: unknown) => {
 const outputText = (output: unknown): string => {
     if (typeof output === "string") return output;
     if (Array.isArray(output))
-        return output
-            .map((part) =>
-                part?.text !== undefined ? String(part.text) : "",
-            )
-            .join("");
-    if (output !== null && typeof output === "object")
-        return JSON.stringify(output);
-    return output === null || output === undefined ? "" : String(output);
+        return output.map((part) => String(part?.text ?? "")).join("");
+    return output === undefined || output === null
+        ? ""
+        : JSON.stringify(output);
 };
 
 const resultText = (result: Partial<CallToolResult>) => {
@@ -456,6 +452,7 @@ const replayItems = (items: Item[]) =>
             };
         return { ...item, output: outputText(output) };
     });
+
 
 /** Drops function calls without a result; gen rejects them in history. */
 const answered = (items: Item[]) => {
