@@ -1297,18 +1297,24 @@ it.each([
         const attempts = events.filter(
             (event) => event.eventType === "generate.text",
         );
+        // The fork settles paid failures (issues 72/88/91, PRs #105/#108):
+        // a failed attempt whose error carries provider-reported usage bills
+        // it — the provider ran the tokens — so the empty-completion
+        // attempts bill alongside the final one. Upstream's tree answers
+        // false for the failed legs; this tree's rescued-attempt settlement
+        // is the filed, test-pinned convention.
         expect(attempts).toMatchObject([
             {
                 modelProviderUsed: "azure",
                 isFinal: false,
                 responseStatus: 502,
-                isBilledUsage: false,
+                isBilledUsage: true,
             },
             {
                 modelProviderUsed: "aws",
                 isFinal: false,
                 responseStatus: 502,
-                isBilledUsage: false,
+                isBilledUsage: true,
             },
             {
                 modelProviderUsed: "openai",
@@ -1317,10 +1323,14 @@ it.each([
                 isBilledUsage: true,
             },
         ]);
-        // Only the final attempt charges its provider-reported usage.
+        // Every attempt that reported usage charges it.
         expect(attempts[2].totalPrice).toBeGreaterThan(0);
         expect(balance?.packBalance).toBeCloseTo(
-            100 - attempts[2].totalPrice,
+            100 -
+                attempts.reduce(
+                    (total, attempt) => total + (attempt.totalPrice ?? 0),
+                    0,
+                ),
             8,
         );
     },

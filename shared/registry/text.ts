@@ -1597,10 +1597,15 @@ const TEXT_BASE_SERVICES = {
         paidOnly: true,
         priceMultiplier: 1,
         cost: {
-            // OpenRouter DeepInfra FP8; rates verified 2026-10-22.
-            promptTextTokens: perMillion(0.07) * 1.055,
-            promptImageTokens: perMillion(0.07) * 1.055,
-            completionTextTokens: perMillion(0.34) * 1.055,
+            // OpenRouter published rates for google/gemma-4-26b-a4b-it
+            // (openrouter.ai/api/v1/models, verified 2026-11-18), plus the
+            // 5.5% credit-purchase fee. Cached input meters separately
+            // (input_cache_read $0.05/M) — issue 70: the missing line billed
+            // every cache-read token at $0.
+            promptTextTokens: perMillion(0.09) * 1.055,
+            promptCachedTokens: perMillion(0.05) * 1.055,
+            promptImageTokens: perMillion(0.09) * 1.055,
+            completionTextTokens: perMillion(0.3) * 1.055,
             },
         title: "Gemma 4 26B A4B",
         description:
@@ -2701,9 +2706,11 @@ const TEXT_BASE_SERVICES = {
         paidOnly: true,
         priceMultiplier: 0.75,
         cost: {
-            // Anthropic global standard rates; 5-minute cache writes.
+            // Anthropic global standard rates; 5-minute cache writes. Cache
+            // hits bill at 10% of the input rate (APIDOCS prompt-caching
+            // table; every Claude sibling incl. same-generation haiku-5.5).
             promptTextTokens: perMillion(2),
-            promptCachedTokens: perMillion(0.1),
+            promptCachedTokens: perMillion(0.2),
             promptCacheWriteTokens: perMillion(2.5),
             completionTextTokens: perMillion(10),
         },
@@ -2810,10 +2817,13 @@ const TEXT_BASE_SERVICES = {
         addedDate: new Date("2026-09-22").getTime(),
         paidOnly: true,
         priceMultiplier: 1,
-        // Anthropic global standard rates; 5-minute cache writes.
+        // Anthropic global standard rates; 5-minute cache writes. Cache
+        // hits bill at 10% of the input rate (APIDOCS prompt-caching table;
+        // issue 62: the 5% decimal was a write-rate authoring error
+        // mirrored into the read line).
         cost: {
             promptTextTokens: perMillion(4),
-            promptCachedTokens: perMillion(0.2),
+            promptCachedTokens: perMillion(0.4),
             promptCacheWriteTokens: perMillion(5),
             completionTextTokens: perMillion(20),
         },
@@ -2838,10 +2848,11 @@ const TEXT_BASE_SERVICES = {
         priceMultiplier: 1,
         // Research preview: Anthropic's fast mode for Opus 5.5 at 2x standard
         // rates, served by Vercel's anthropic/claude-opus-5.5-fast pinned to
-        // Anthropic (2026-10-24). Cache writes use the 5-minute rate.
+        // Anthropic (2026-10-24). Cache writes use the 5-minute rate; reads
+        // bill at 10% of input (issue 62: 0.4 -> 0.8).
         cost: {
             promptTextTokens: perMillion(8),
-            promptCachedTokens: perMillion(0.4),
+            promptCachedTokens: perMillion(0.8),
             promptCacheWriteTokens: perMillion(10),
             completionTextTokens: perMillion(40),
         },
