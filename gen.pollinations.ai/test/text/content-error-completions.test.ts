@@ -45,9 +45,19 @@ async function callRoute(
     init: RequestInit,
 ) {
     let calls = 0;
+    const tinybirdRows: Record<string, unknown>[] = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, initArg) => {
         const request = new Request(input, initArg);
         if (new URL(request.url).hostname === "tinybird.test") {
+            try {
+                const body = await request.text();
+                for (const line of body.split("\n")) {
+                    const trimmed = line.trim();
+                    if (trimmed) tinybirdRows.push(JSON.parse(trimmed));
+                }
+            } catch {
+                // The row's shape is not this test's concern on parse failure.
+            }
             return Response.json({});
         }
         const azureResource = request.headers.get(
@@ -86,7 +96,7 @@ async function callRoute(
     );
     const text = await response.text();
     await waitOnExecutionContext(context);
-    return { response, text, calls };
+    return { response, text, calls, tinybirdRows };
 }
 
 describe("content routes reject completions that finish in error", () => {
@@ -148,5 +158,32 @@ describe("content routes reject completions that finish in error", () => {
         // in-attempt gate (contentResponse) as defense-in-depth.
         expect(response.status, text).toBe(502);
         expect(text).toContain("Provider failed mid-generation");
+    });
+
+    it("the rejected error completion still settles its billed usage (issue 189)", async () => {
+        const { key } = await createTestApiKey({
+            expiresIn: 600,
+            user: { packBalance: 100 },
+        });
+        const { response, text, tinybirdRows } = await callRoute(
+            errorWire,
+            `/text/${encodeURIComponent("finish error settle probe")}?model=${encodeURIComponent(model)}`,
+            key,
+            { method: "GET" },
+        );
+        expect(response.status, text).toBe(502);
+        // The provider reported paid usage (12 prompt / 5 completion tokens)
+        // on the wire. The fail-fast gate rejects the answer, but the
+        // generation happened and was paid upstream: the settlement row
+        // must carry the usage and isBilledUsage=true — not waive it.
+        const settled = tinybirdRows.find(
+            (row) => row.isBilledUsage === true,
+        );
+        expect(settled, JSON.stringify(tinybirdRows)).toBeDefined();
+        expect(
+            settled?.tokenCountPromptText,
+            JSON.stringify(tinybirdRows),
+        ).toBe(12);
+        expect(settled?.tokenCountCompletionText).toBe(5);
     });
 });

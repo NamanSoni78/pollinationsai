@@ -176,12 +176,21 @@ export async function generateChatAttempt(
                 const message = (
                     choice as { error?: { message?: unknown } }
                 ).error?.message;
+                // The provider finished this generation (requireChatCompletionUsage
+                // validated its usage above): a rejected answer is still a
+                // paid generation, so the failure must carry the usage for
+                // settlement — exactly like the empty_response throw below.
                 throw new UpstreamError(502, {
                     message:
                         typeof message === "string" && message
                             ? message
                             : "Upstream ended generation with finish_reason=error",
                     requestUrl: result.upstreamRequestUrl,
+                    billedUsage: openaiUsageToUsage(
+                        result.usage as Parameters<
+                            typeof openaiUsageToUsage
+                        >[0],
+                    ),
                 });
             }
         }
