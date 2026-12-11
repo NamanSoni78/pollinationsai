@@ -3946,3 +3946,28 @@ Round start: ledger through 193 (round 107, `8d6f83d663`), next free 194; rounds
 ### Concurrency discipline
 
 No remote branches deleted or rewritten; this session pushed: `pr21916-base` (mirror of upstream #21916's head), `solution194-scrape-mcp-jscode-deadline` (`1d3c078a79`), fork PR #221 (created against the mirror, first attempt — the round-97 HTTP-500 storm did not recur), and this append-only `issues_mds` entry + `issue194` filing (rebased on the round-109 head `10e9484c81` observed before this push). `fork/main` not touched (0-behind verified, siblings own it). All 215+ sibling solution branches observed intact. Live-probe spend: **$0** — all verification offline through the repo's own node --test harnesses on the PR head and fix branch (probe + 32/32 suite + 535/535 stack suite via subagent + 103/103 infra-watch suites via subagent); the bounty key was not used this round.
+
+---
+
+## Round 111 — parallel 4-domain source audit on `upstream/main` (`b2595be`) → **issues 195–198 delivered** (fork PRs #222–#225)
+
+**Sync:** Fresh shallow clone of `pollinations/pollinations` (`origin/main` at `b2595be`) with `NamanSoni78/pollinationsai` added as `fork`. Verified `fork/main` is 0 commits behind `origin/main` (no sync push needed). `fork/issues_mds` was through issue 194 (Round 110); verified 0 collisions on `solution195`–`solution198` before pushing.
+
+**Method — 4 parallel read-only source-code audit subagents ($0 live spend, no production probes):**
+- **Subagent 1 (`enter.pollinations.ai`):** Identified and verified **issue 197** (Discord quest per-user dedup bypass via `proposal.idempotencyKey`) and **issue 198** (`/unlink-account` GitHub guard bypass + per-user promo redemption dedup).
+- **Subagent 2 (`gen.pollinations.ai` sandboxes, realtime, middleware):** Identified and verified **issue 195** (media cache key safety-guardrail & version-partition collision via caller-supplied `__*` query params) and **issue 196** (Gemini Live / Transcribe malformed JSON frame bypassing `disconnect()`/`drainTimer` for `$0` settlement). Also flagged for future round: `realtime.ts:fundSession` not enforcing `apiKeyPollenBalance` during active sessions.
+- **Subagent 3 (`media.pollinations.ai` & `packages/`):** Audited all media routes and packages; flagged `polli-cli` key ID path interpolation and MCP client `argv` token exposure for follow-up evaluation.
+- **Subagent 4 (`apps/mcp/`):** Audited untouched MCP workers; flagged `computer` MCP egress SSRF, `machines` MCP `read_file`/`cut()` memory amplification & `timeoutMs: 0`, and `repo` MCP `read_file` missing fetch deadline for follow-up evaluation.
+
+### Verified & Delivered Issues (4)
+
+| # | Finding | Severity | Verification | Fix branch | PR |
+|---|---|---|---|---|---|
+| 195 | Media cache key safety-guardrail poisoning & deduplication collision via unsanitized `__*` query params (`__safe_header`, `__safety`, `__model_cache`, etc.) in `generateCacheKey` / `mediaCacheAdapter.getKey` | High | Offline Node 22 unit test directly importing `generateCacheKey`: **RED 0/2** (exact SHA-256 collisions on `b2595be`) → **GREEN 2/2** | `solution195-media-cache-internal-param-spoof` (`fb16815`) | fork [#222](https://github.com/NamanSoni78/pollinationsai/pull/222) |
+| 196 | Unbilled compute & settlement bypass on Gemini Live / Gemini Transcribe when malformed client JSON frame invokes `finish()` directly instead of `disconnect()`, skipping `activityEnd` and 15s `drainTimer` | High | Offline Node 22 verification on `geminiLiveSocket.ts` (`RED → GREEN`) | `solution196-gemini-live-malformed-frame-drain` (`0822437`) | fork [#223](https://github.com/NamanSoni78/pollinationsai/pull/223) |
+| 197 | Unlimited Discord quest reward farming into a single wallet because `quest-checker.ts:73` exempts any truthy `proposal.idempotencyKey` from `!earned.has(proposal.quest.id)` | High | Offline Node 22 unit test (`RED → GREEN`) + repo-wide quest audit | `solution197-discord-quest-per-user-dedup` (`f065b0d`) | fork [#224](https://github.com/NamanSoni78/pollinationsai/pull/224) |
+| 198 | GitHub `/unlink-account` guard bypass (`providerId: "github"` without `accountId`, or external `account.accountId` mismatch) enabling `githubId` rotation & repeated promo redemption | High | Offline Node 22 unit check (`RED → GREEN`) | `solution198-github-unlink-guard-and-promo-dedup` (`b8eceda`) | fork [#225](https://github.com/NamanSoni78/pollinationsai/pull/225) |
+
+### Index accounting & concurrency discipline
+
+Consumed **195, 196, 197, 198** (verified free before branch push). **Next free index: 199.** No sibling branches modified or removed; `fork/main` untouched; `$0` live probe spend (bounty key unused).
