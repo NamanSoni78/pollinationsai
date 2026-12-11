@@ -75,3 +75,7 @@ plus a `PUBLIC_ROUTE_IP_RATE_LIMITER` binding (`120 / 60 s`, namespaces 1060/106
 - The **route total is unchanged**: it remains the backstop against floods spread over many addresses, exactly as the original comment intends.
 - Requests **without a client address** (gen's internal calls) skip the per-address cap; the route total still applies.
 - The device-code app cap is unchanged: its 10/min per-address `ACTION_RATE_LIMITER` already sits below the 30/min app total, so one address cannot fill it.
+
+---
+
+**Fixed upstream (2026-12-11):** `aef5f1774` "count each address before a public route's shared total" (#21796) adds `PUBLIC_ROUTE_IP_RATE_LIMITER` at 30/min per address (`rateLimitAddress`, IPv6 /64) before the 300/min route total — the same design as this issue with a stricter limit. Fork PR #165 is superseded (closed).
