@@ -2097,6 +2097,28 @@ export const accountRoutes = new Hono<Env>()
                 consent,
             } = c.req.valid("json");
 
+            // The consent object and publishable app keys belong to the
+            // owner's browser session: the consent screen binds a key to an
+            // app only after the user approves it (and sees the earnings
+            // disclosure), and an app key's redirect URLs decide where
+            // sign-ins send users. PATCH already refuses delegated
+            // redirect-URL changes for the same reason. A delegated key
+            // bearer never went through any consent screen, so it must not
+            // be able to attribute minted keys to any app (skimming its
+            // developer earnings) or register an app in the owner's name.
+            if (c.var.auth.apiKey && consent) {
+                throw new HTTPException(400, {
+                    message:
+                        "An API key can't bind a new key to an app. Authorize the app in a browser session instead.",
+                });
+            }
+            if (c.var.auth.apiKey && type === "publishable") {
+                throw new HTTPException(400, {
+                    message:
+                        "An API key can't create app keys. Sign in to create an app key.",
+                });
+            }
+
             // createApiKeyForUser keeps redirectUris and earningsEnabled only
             // on publishable keys.
             const metadata = {
