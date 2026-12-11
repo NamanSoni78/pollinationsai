@@ -134,10 +134,14 @@ const hostedResult = (output: unknown) => {
 const outputText = (output: unknown): string => {
     if (typeof output === "string") return output;
     if (Array.isArray(output))
-        return output.map((part) => String(part?.text ?? "")).join("");
-    return output === undefined || output === null
-        ? ""
-        : JSON.stringify(output);
+        return output
+            .map((part) =>
+                part?.text !== undefined ? String(part.text) : "",
+            )
+            .join("");
+    if (output !== null && typeof output === "object")
+        return JSON.stringify(output);
+    return output === null || output === undefined ? "" : String(output);
 };
 
 const resultText = (result: Partial<CallToolResult>) => {
@@ -499,10 +503,14 @@ const prompt = async (
             // code agent's own tool shares an editor tool's name. Calls to
             // editor tools come back without one.
             const done = resultIds(output);
+            // A hostile agent can repeat an answered call_id to poison the
+            // replayed history, so never rerun one either.
+            const answeredIds = resultIds(input);
             const calls = output.filter(
                 (item): item is Item & FunctionCall =>
                     item.type === "function_call" &&
                     !done.has(item.call_id) &&
+                    !answeredIds.has(item.call_id) &&
                     session.tools.has(String(item.name)),
             );
             if (stop || !calls.length) {

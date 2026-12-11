@@ -222,10 +222,19 @@ export function textCapabilityError(
         if (estimateRequestPromptTokens(request) > MAX_COMMUNITY_PROMPT_TOKENS)
             return `Community text models accept at most ${MAX_COMMUNITY_PROMPT_TOKENS} prompt tokens per request`;
     }
-    const referenceImages = countRequestParts(request, ["image_url", "input_image"]);
+    const referenceImages = countRequestParts(request, [
+        "image_url",
+        "input_image",
+    ]);
     // OpenRouter Responses and Fireworks-style Chat use other part names.
-    const referenceVideos = countRequestParts(request, ["video_url", "input_video"]);
-    const referenceAudios = countRequestParts(request, ["input_audio", "audio_url"]);
+    const referenceVideos = countRequestParts(request, [
+        "video_url",
+        "input_video",
+    ]);
+    const referenceAudios = countRequestParts(request, [
+        "input_audio",
+        "audio_url",
+    ]);
     // Agents hand media to their own base model or code, which decides.
     const agent = communityEndpoint && usesAgentRunToken(communityEndpoint);
     const textOnly = definition.inputModalities?.includes("image") === false;
