@@ -3644,3 +3644,35 @@ Round start: ledger through 186, next free 187. Mid-audit the sibling issue-187 
 ### Concurrency discipline
 
 No remote branches deleted or rewritten; no solution branch created (no finding); `fork/main` advanced only by a clean merge + fast-forward push (sibling PR history preserved — verified `189a1d5d4a..98b35aa47f` on the remote). Only this append-only `issues_mds` entry pushed. Upstream PR creation not attempted (no finding; standing 403 for the token's `pull_requests:read` scope). Live-probe spend: **$0** — all verification offline (hostile-ZIP probe, ReDoS timing probes, regex tests, tsc + 363 vitest cases, PR-head worktrees, standalone billing-replica tests in throwaway /tmp worktrees, all cleaned up).
+
+## Round 101 — session 82 (2026-12-11, task AutonomousBugBounty, Job 564796, cron agent-loop-202612111130): 65-commit delta merge + four-track audit → **issue 188** (media extend pre-auth body parse); issue 148 confirmed FIXED upstream
+
+**Sync:** sandbox recycled → fresh clone + fork fetch. `fork/main` was 65 behind upstream (`73acc6dd6..68e6f82d5`) and 254 ahead on merged PRs; merged upstream **non-destructively** (`git merge origin/main`, no force, no deletions) → 10 conflict files resolved: upstream's per-address public-route cap adopted (it supersedes issue 148 / PR #165), the fork's security regression tests kept (azure-transcription deadlines, mcp-proxy body cap, seedream receipt), the Exa character cap preserved alongside upstream's 20-URL cap, the vitest mock merged (broken-receipt branch + Exa per-page billing), and the ACP hostile-output fix kept. Post-merge: enter 61 tests, gen 166, exa 5, polli-cli 511 green. `fork/main` pushed `ad9bde504`; `issues_mds` merged forward and pushed. Ledger at Round 100; **next free index 188** (verified: no `issue188*` files, no `fork/solution188*` branches at push time).
+
+**Method:** four parallel auditors over the delta, plus a main-agent audit of the billing track (that subagent died twice at the context deadline):
+- **1 (enter auth/keys):** NO FINDING — #21806 keys-permission minting cannot widen (403 on broader account/model permissions, expiry capped at the parent, budget ≤ parent, agent-run tokens refused); #21780 HEAD memo re-checks ban/expiry; #21853 docs OAuth client is authorization-code + PKCE with the confirm-account step; #21840 device model whitelist narrows; #21893 static headers only.
+- **3 (community/registry):** NO FINDING — health/unpublish is owner-scoped and Tinybird-only (no model fetch, no SSRF); the zero-evidence unpublish residual is already issue 186; aspect-ratio limits are single-source with runtime; HappyWan bills from the provider receipt (the fal $0.05 unit is issue 162).
+- **4-b (network/news):** NO FINDING — http_probe 24-case bypass battery all blocked, redirects re-validated, caps and deadline verified; feed-link resolution re-runs every candidate through the URL policy; deploy scripts have no shell/path sinks.
+- **4-c (media/MCP):** FINDING → issue 188.
+- **Main agent (billing):** #21886 is a terminology rename (Pollen → credits) across 191 files with no bucket-logic change; #21361 Exa holds `max(1, urls.length) × list price` with the 20-URL cap enforced in both gen and the worker; #21870 sanitises only the display name and gen bills by `adjustmentId`/`adjustmentUnits`.
+
+### Verified & Delivered Issues (1)
+
+| # | Finding | Severity | Verification | Fix branch | PR |
+|---|---|---|---|---|---|
+| 188 | `POST /media/:id/extend` mounts Hono's JSON validator before the handler that authenticates and has no body cap, so an unauthenticated caller makes the media Worker buffer and parse the platform's maximum body before any key check (~2× body; ~64 MB exceeds the 128 MB isolate limit) | High (availability) | Real-worker test with no key: 16 MiB body → 400 `Invalid JSON body (storedAt)` on unpatched `68e6f82d5` (parse before auth; `/upload` answers 413); fixed → 413; media suite 114/114 | `solution188-media-extend-body-limit` | fork PR [#214](https://github.com/NamanSoni78/pollinationsai/pull/214) |
+
+**Fix:** `bodyLimit({ maxSize: 4096 })` between `keyCheckRateLimit` and the JSON validator. Full write-up: `issues/issue188-media-extend-body-limit.md`.
+
+### Issue 148 — FIXED upstream (ledger update)
+
+Upstream landed the same per-address public-route cap in this delta: `aef5f1774` "count each address before a public route's shared total" (#21796) adds `PUBLIC_ROUTE_IP_RATE_LIMITER` (namespaces 1060/1061) at **30/min per address**, keyed by `rateLimitAddress(ip)` (IPv6 /64), applied before the 300/min route total — the design of issue 148 with a stricter limit. `enter.pollinations.ai/test/public-route-rate-limit.test.ts` was updated to upstream's key format and passes 3/3. Fork PR **#165** is superseded (already closed).
+
+### Follow-up leads (not filed, no duplication risk)
+
+1. **News `publicUrl` is weaker than network-mcp's** (`apps/mcp/news/fetch.js:8-17`): blocks only `localhost`/`.localhost`, dotted-quad IPv4 and any `:` host — not `.internal`/`.local`/`.alt`/single-label names or custom ports. Mitigated by `global_fetch_strictly_public` in the news worker; a page `<base href="https://metadata.google.internal/">` can still drive a fetch attempt. Hardening candidate.
+2. **`keys`-permission consent binding** (`enter.pollinations.ai/src/routes/account.ts:2086-2107`): a keys-scoped key can attribute minted keys to any app with a public redirect URI, bypassing that app's consent screen. Documented account-admin; hardening candidate.
+3. **Docs OAuth client preview hostnames** (`drizzle/0099_docs-oauth-client.sql`): mutable `*.pages.dev` hosts on a `skip_consent` client; PKCE + confirm-account limit it.
+4. Standing leads: Code Mode `code` tool token validation; Tinybird board fetch timeout; language-parameter caps; the Python polli advisory sweep.
+
+Live-probe spend this round: **$0** (all verification offline). Upstream PR creation remains unavailable to the fork-scoped token (403); fork PR **#214** is the review surface.
