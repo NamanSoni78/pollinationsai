@@ -143,3 +143,12 @@
 | W52-B | Polli Beta Discord bot, sandbox deploy script + workflow, weaver workflow/`run.sh`, hosted-agent invocation | clean (0 gated); below-gate: attachment byte cap on model-emitted `media.pollinations.ai` URLs (probabilistic trigger), ungated run count = issue-18 class |
 | W52-C | GitHub workflows (`!askpolli`, production/staging/apps deploys, submissions, news, sync), `actions.lock`, CODEOWNERS, `discover.cjs`, `deploy_posts.py`, data-sync, economics dashboard | clean (0 gated); below-gate: `matrix.app.path` in `run:`, `workflow_dispatch` ref pinning, staging token scope, lock coverage |
 | W52-D | Gen direct-OpenAI fallbacks, Portkey pin, audio/realtime/registry, shared `decision-model`/`product-pages`, Enter `auth.ts`/prompt-agent/quests/frontend auth, `art.ts` | clean (0 gated); below-gate: `deploy-portkey.sh` git option injection (maintainer-only), dead `gpt-live-transcribe:openai` intent route (fail-closed), fallback margin note |
+
+## Wave 100 — round 100 (session web-9efb568f, 2026-12-12, task AutoSecAudit_Pollinations, Job 536170)
+
+| Agent | Scope | Status |
+|---|---|---|
+| Main (post-recycle re-sync) | re-clone + fetch + state alignment; baseline re-verify (fleet 195/195 after workspace-install retry) | complete; round-92 work ledgered (consolidation merge + F2 38-leg restore) |
+| Main (round-90 handoff lead 86-A) | error-completion gate billedUsage — RED→GREEN worker-level | 1 gated finding delivered → issue 189 (fork PR #215) |
+| Main (recovery-queue item 1) | ffmpeg-mcp args guard port to apps/mcp/ffmpeg (original fix 602e5ea80a dropped in #19962's review) | re-landed — RED 18/1 → GREEN 19/19 (fork PR #216, branch reland6-ffmpeg-args-guard) |
+| Main (recovery-queue item 12) | issue 141 media chat pricing re-land | closed OBSOLETE — the original fix's own test passes on unpatched fork/main (getDefinedRequestEstimate prices the gate); agent's "estimates 0" claim corrected |
