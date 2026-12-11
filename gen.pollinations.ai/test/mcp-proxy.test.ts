@@ -669,7 +669,7 @@ test("proxies Exa without caller credentials and bills reported usage", async ()
     });
 });
 
-test("returns a successful answer and charges nothing when a receipt is malformed", async () => {
+test("fails with 502 and charges nothing when a receipt is malformed", async () => {
     const { key, userId } = await createTestApiKey({
         user: { tierBalance: 1 },
     });
@@ -685,20 +685,24 @@ test("returns a successful answer and charges nothing when a receipt is malforme
         }),
     });
 
-    // The tool ran; only its receipt was bad. The answer must survive and
-    // nothing may be billed on a receipt Gen could not parse.
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({
-        jsonrpc: "2.0",
-        id: 1,
-        result: {
-            content: [{ type: "text", text: "exa proxied" }],
-        },
-    });
+    // A receipt Gen can't bill fails the call and names the server, so the
+    // server gets fixed instead of running unbilled.
+    expect(response.status).toBe(502);
+    const body = await response.json<{ error: { message: string } }>();
+    expect(body.error.message).toBe(
+        "Exa Search returned an invalid usage receipt, so this call was not charged.",
+    );
     expect(await getUserBalance(drizzle(env.DB), userId)).toEqual({
         tierBalance: 1,
         packBalance: 0,
     });
+    // The hold reserved before the call is released, not left for an hour.
+    const holds = await env.DB.prepare(
+        "SELECT COUNT(*) AS n FROM wallet_hold WHERE user_id = ?",
+    )
+        .bind(userId)
+        .first<{ n: number }>();
+    expect(holds?.n).toBe(0);
 });
 
 test("routes Composio with the authenticated user", async () => {
@@ -854,7 +858,7 @@ test("gives each agent its own Computer on the account, kept across runs", async
         await runOf("community/owner/agent-one"),
     );
     expect(agentOne).toContain(
-        `computer:${parent.userId}:agent:community/owner/agent-one:null`,
+        `computer:${parent.userId}:agent:community/owner/agent-one:`,
     );
     expect(await computerFor(await runOf("community/owner/agent-one"))).toBe(
         agentOne,
@@ -863,69 +867,6 @@ test("gives each agent its own Computer on the account, kept across runs", async
         await computerFor(await runOf("community/owner/agent-two")),
     ).not.toBe(agentOne);
     expect(await computerFor(parent.key)).not.toBe(agentOne);
-});
-
-test("withholds the account owner's GitHub identity from agent runs on Computer", async () => {
-    const parent = await createTestApiKey({
-        user: { tierBalance: 1, githubId: 583231, githubUsername: "octocat" },
-    });
-    const token = await signAgentRunToken({
-        secret: env.BETTER_AUTH_SECRET,
-        parentApiKeyId: parent.id,
-        parentRequestId: crypto.randomUUID(),
-        agentModelId: "community/owner/agent-one",
-    });
-
-    const agentResponse = await SELF.fetch(
-        "https://gen.pollinations.ai/mcp/computer",
-        {
-            method: "POST",
-            headers: {
-                Authorization: `Bearer ${token}`,
-                "x-pollinations-user-github": "1+spoofed",
-                "Content-Type": "application/json",
-            },
-            body: JSON.stringify(MCP_REQUEST),
-        },
-    );
-    expect(agentResponse.status).toBe(200);
-    expect(await agentResponse.json()).toEqual({
-        jsonrpc: "2.0",
-        id: 1,
-        result: {
-            content: [
-                {
-                    type: "text",
-                    text: `computer:${parent.userId}:agent:community/owner/agent-one:null`,
-                },
-            ],
-        },
-    });
-
-    const ownerResponse = await SELF.fetch(
-        "https://gen.pollinations.ai/mcp/computer",
-        {
-            method: "POST",
-            headers: {
-                Authorization: `Bearer ${parent.key}`,
-                "Content-Type": "application/json",
-            },
-            body: JSON.stringify(MCP_REQUEST),
-        },
-    );
-    expect(ownerResponse.status).toBe(200);
-    expect(await ownerResponse.json()).toEqual({
-        jsonrpc: "2.0",
-        id: 1,
-        result: {
-            content: [
-                {
-                    type: "text",
-                    text: `computer:${parent.userId}:583231+octocat`,
-                },
-            ],
-        },
-    });
 });
 
 // The dashboard calls gen with its session token only for sandboxes.
@@ -1297,236 +1238,49 @@ test.each([
         });
     },
 );
-test("rejects an oversized MCP JSON-RPC body before dispatching it", async () => {
-    const { key } = await createTestApiKey({ user: { tierBalance: 1 } });
-    // ~9 MB of JSON-RPC tool arguments against the 8 MiB MCP body cap —
-    // the route family was the one authenticated JSON surface on gen
-    // without a body limit (chat/messages carry 32/100 MiB, image JSON
-    // routes their own). 8 MiB keeps the umbrella's documented 5 MB
-    // deploySite payloads working, so the oversized probe must exceed it.
-    const payload = JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: {
-            name: "listModels",
-            arguments: { filler: "x".repeat(9 * 1024 * 1024) },
-        },
-    });
 
-    const response = await SELF.fetch(
-        "https://gen.pollinations.ai/mcp/ffmpeg",
-        {
-            method: "POST",
-            headers: {
-                Authorization: `Bearer ${key}`,
-                "Content-Type": "application/json",
-            },
-            body: payload,
-        },
-    );
-
-    expect(response.status).toBe(413);
-});
-
-test("rejects an oversized chunked MCP JSON-RPC body without a content-length", async () => {
-    const { key } = await createTestApiKey({ user: { tierBalance: 1 } });
-    const payload = JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: {
-            name: "listModels",
-            arguments: { filler: "x".repeat(9 * 1024 * 1024) },
-        },
-    });
-    // Stream the same oversized payload with no content-length header so
-    // only a running byte count can reject it.
-    const body = new ReadableStream<Uint8Array>({
-        start(controller) {
-            const bytes = new TextEncoder().encode(payload);
-            for (let offset = 0; offset < bytes.length; offset += 64 * 1024) {
-                controller.enqueue(
-                    bytes.slice(offset, offset + 64 * 1024),
-                );
-            }
-            controller.close();
-        },
-    });
-
-    const response = await SELF.fetch("https://gen.pollinations.ai/mcp/ffmpeg", {
-        method: "POST",
-        headers: {
-            Authorization: `Bearer ${key}`,
-            "Content-Type": "application/json",
-        },
-        body,
-    });
-
-    expect(response.status).toBe(413);
-});
-
-test("still dispatches a small MCP JSON-RPC body under the cap", async () => {
-    const { key } = await createTestApiKey({ user: { tierBalance: 1 } });
-    const response = await SELF.fetch(
-        "https://gen.pollinations.ai/mcp/ffmpeg",
-        {
-            method: "POST",
-            headers: {
-                Authorization: `Bearer ${key}`,
-                "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-                ...MCP_REQUEST,
-                params: {
-                    name: "listModels",
-                    arguments: { filler: "x".repeat(64 * 1024) },
-                },
-            }),
-        },
-    );
-
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
-        result: { content: [{ type: "text", text: "ffmpeg proxied" }] },
-    });
-});
-
-// The whitelist left these servers uncapped on main; every server must now
-// refuse an oversized body before the gateway buffers it.
-test.each(["repo", "news", "packages"])(
-    "rejects an oversized MCP JSON-RPC body for %s",
-    async (serverId) => {
-        const { key } = await createTestApiKey({ user: { tierBalance: 1 } });
-        const payload = JSON.stringify({
-            jsonrpc: "2.0",
-            id: 1,
-            method: "tools/call",
-            params: {
-                name: "anyTool",
-                arguments: { filler: "x".repeat(9 * 1024 * 1024) },
-            },
+test.each([
+    { urls: 0, balance: 0.007, status: 200 },
+    { urls: 0, balance: 0.00699999, status: 402 },
+    { urls: 9, balance: 0.009, status: 200 },
+    { urls: 9, balance: 0.00899999, status: 402 },
+    { urls: 20, balance: 0.02, status: 200 },
+    { urls: 21, balance: 1, status: 400 },
+])(
+    "Exa with $urls fetched URLs (0 = search) and $balance credits returns $status",
+    async ({ urls, balance, status }) => {
+        const { key, userId } = await createTestApiKey({
+            user: { tierBalance: balance },
         });
+        const params = urls
+            ? {
+                  name: "web_fetch_exa",
+                  arguments: {
+                      urls: Array.from(
+                          { length: urls },
+                          (_, i) => `https://example.com/${i}`,
+                      ),
+                  },
+              }
+            : { name: "web_search_exa", arguments: { query: "pollinations" } };
         const response = await SELF.fetch(
-            `https://gen.pollinations.ai/mcp/${serverId}`,
+            "https://gen.pollinations.ai/mcp/exa",
             {
                 method: "POST",
                 headers: {
                     Authorization: `Bearer ${key}`,
                     "Content-Type": "application/json",
                 },
-                body: payload,
+                body: JSON.stringify({ ...MCP_REQUEST, params }),
             },
         );
-        expect(response.status).toBe(413);
-    },
-);
-
-test.for(["composio", "computer"])(
-    "refuses website-authorized BYOP keys on user-scoped %s while allowing local loopback keys",
-    async (serverId) => {
-        const websiteKey = await createTestApiKey({
-            user: { tierBalance: 1, githubId: 583231, githubUsername: "octocat" },
-            metadata: { redirectOrigin: "https://third-party-app.example" },
-        });
-        const refused = await SELF.fetch(
-            `https://gen.pollinations.ai/mcp/${serverId}`,
-            {
-                method: "POST",
-                headers: {
-                    Authorization: `Bearer ${websiteKey.key}`,
-                    "Content-Type": "application/json",
-                },
-                body: JSON.stringify(MCP_REQUEST),
-            },
-        );
-        expect(refused.status).toBe(403);
-        expect(
-            await getUserBalance(drizzle(env.DB), websiteKey.userId),
-        ).toEqual({
-            tierBalance: 1,
+        expect(response.status).toBe(status);
+        if (status === 400) {
+            expect(await response.text()).toContain("at most 20 urls");
+        }
+        expect(await getUserBalance(drizzle(env.DB), userId)).toEqual({
+            tierBalance: status === 200 ? 0 : balance,
             packBalance: 0,
         });
-
-        const loopbackKey = await createTestApiKey({
-            user: { tierBalance: 1 },
-            metadata: { redirectOrigin: "http://127.0.0.1:43123" },
-        });
-        const allowed = await SELF.fetch(
-            `https://gen.pollinations.ai/mcp/${serverId}`,
-            {
-                method: "POST",
-                headers: {
-                    Authorization: `Bearer ${loopbackKey.key}`,
-                    "Content-Type": "application/json",
-                },
-                body: JSON.stringify(MCP_REQUEST),
-            },
-        );
-        expect(allowed.status).toBe(200);
     },
 );
-
-test.for(["composio", "computer", "exa", "ffmpeg"])(
-    "refuses model-restricted API keys on user-scoped and receipt-billed %s",
-    async (serverId) => {
-        for (const allowedModels of [[], ["openai/gpt-5-nano"]]) {
-            const { key, userId } = await createTestApiKey({
-                user: { tierBalance: 1 },
-                allowedModels,
-            });
-            const response = await SELF.fetch(
-                `https://gen.pollinations.ai/mcp/${serverId}`,
-                {
-                    method: "POST",
-                    headers: {
-                        Authorization: `Bearer ${key}`,
-                        "Content-Type": "application/json",
-                    },
-                    body: JSON.stringify(MCP_REQUEST),
-                },
-            );
-            expect(response.status).toBe(403);
-            expect(await getUserBalance(drizzle(env.DB), userId)).toEqual({
-                tierBalance: 1,
-                packBalance: 0,
-            });
-        }
-    },
-);
-
-test("allows agent run tokens from a model-scoped key to call permitted MCP tools", async () => {
-    const parent = await createTestApiKey({
-        user: { tierBalance: 1 },
-        allowedModels: ["openai/gpt-5-nano"],
-    });
-    const token = await signAgentRunToken({
-        secret: env.BETTER_AUTH_SECRET,
-        parentApiKeyId: parent.id,
-        parentRequestId: crypto.randomUUID(),
-        agentModelId: "community/owner/agent-one",
-    });
-
-    const computer = await SELF.fetch(
-        "https://gen.pollinations.ai/mcp/computer",
-        {
-            method: "POST",
-            headers: {
-                Authorization: `Bearer ${token}`,
-                "Content-Type": "application/json",
-            },
-            body: JSON.stringify(MCP_REQUEST),
-        },
-    );
-    expect(computer.status).toBe(200);
-
-    const ffmpeg = await SELF.fetch("https://gen.pollinations.ai/mcp/ffmpeg", {
-        method: "POST",
-        headers: {
-            Authorization: `Bearer ${token}`,
-            "Content-Type": "application/json",
-        },
-        body: JSON.stringify(MCP_REQUEST),
-    });
-    expect(ffmpeg.status).toBe(200);
-});

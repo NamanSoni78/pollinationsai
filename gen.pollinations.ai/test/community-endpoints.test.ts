@@ -6104,6 +6104,14 @@ fixtureTest(
             categoryRichModels.find((m) => m.name === textModelId),
         ).toBeUndefined();
 
+        // `type` is an alias for `category`, not a silently ignored parameter.
+        const typeRichModels = (await (
+            await SELF.fetch("https://gen.pollinations.ai/models?type=video")
+        ).json()) as RichModel[];
+        expect(typeRichModels.map((m) => m.name)).toEqual(
+            categoryRichModels.map((m) => m.name),
+        );
+
         const invalidResponses = await Promise.all([
             SELF.fetch("https://gen.pollinations.ai/models?community=tru"),
             SELF.fetch("https://gen.pollinations.ai/models?community=yes"),
@@ -6113,6 +6121,7 @@ fixtureTest(
             ),
             SELF.fetch("https://gen.pollinations.ai/v1/models?category=bad"),
             SELF.fetch("https://gen.pollinations.ai/models?category=bad"),
+            SELF.fetch("https://gen.pollinations.ai/models?type=bad"),
         ]);
         for (const r of invalidResponses) {
             expect(r.status).toBe(400);

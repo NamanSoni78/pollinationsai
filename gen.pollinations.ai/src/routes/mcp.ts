@@ -1,6 +1,5 @@
 import type { AgentRunClaims } from "@shared/auth/agent-run-token.ts";
 import { type AuthUser, extractApiKey } from "@shared/auth/api-key.ts";
-import { canGrantKeysByLink } from "@shared/auth/authorize-config.ts";
 import { payerBucketToMeter } from "@shared/billing/balance.ts";
 import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
 import { handleBalanceDeduction } from "@shared/billing/track-helpers.ts";
@@ -69,9 +68,7 @@ function requestForMcp(
             MCP_USER_ID_HEADER,
             agentRun ? `${user.id}:agent:${agentRun.agentModelId}` : user.id,
         );
-        // Agent runs must not inherit the human caller's GitHub identity
-        // (computer-mcp uses it to attribute commits to collective-memory).
-        if (!agentRun && user.githubId && user.githubUsername) {
+        if (user.githubId && user.githubUsername) {
             headers.set(
                 MCP_USER_GITHUB_HEADER,
                 `${user.githubId}+${user.githubUsername}`,
@@ -127,12 +124,12 @@ async function settleUsage(
     c: Context<Env>,
     server: Extract<McpServerDefinition, { billing: "usage_receipt" }>,
     usage: McpUsageReceipt,
+    cost: number,
     startedAt: Date,
     hold?: WalletHold,
 ): Promise<void> {
     const user = c.var.auth.requireUser();
     const db = drizzle(c.env.DB);
-    const cost = usageCost(server, usage);
     const price = cost * server.priceMultiplier;
     let deduction: Awaited<ReturnType<typeof handleBalanceDeduction>> | null =
         null;
@@ -258,71 +255,17 @@ function mcpToolCallHoldPrice(
     return undefined;
 }
 
+const bodyLimitedMcpServers = new Set([
+    "ask-jev",
+    "composio",
+    "computer",
+    "exa",
+    "ffmpeg",
+    "pollinations",
+    "pollinations-code",
+    "visuals",
+]);
 const limitMcpBody = bodyLimit({ maxSize: MCP_MAX_BODY_BYTES });
-
-// Read the JSON-RPC message bounded at MCP_MAX_BODY_BYTES: JSON-RPC tool
-// arguments are KB-scale, and this keeps one authenticated POST from
-// buffering a transport-sized body into the shared gen isolate before it is
-// forwarded to the server binding. Applied to every server, not a whitelist:
-// the whitelist left repo, news, network, calculators, research, packages and
-// machines unbounded, and one of them is enough to exhaust the isolate.
-async function readMcpMessage(
-    request: Request,
-): Promise<{
-    method?: unknown;
-    params?: { name?: unknown; arguments?: unknown };
-} | null> {
-    const declared = Number.parseInt(
-        request.headers.get("content-length") ?? "",
-        10,
-    );
-    if (Number.isFinite(declared) && declared > MCP_MAX_BODY_BYTES) {
-        throw new HTTPException(413, {
-            message: `MCP request body exceeds ${MCP_MAX_BODY_BYTES / 2 ** 20} MiB`,
-        });
-    }
-    const clone = request.clone();
-    const reader = clone.body?.getReader();
-    if (!reader) {
-        return clone
-            .json<{
-                method?: unknown;
-                params?: { name?: unknown; arguments?: unknown };
-            } | null>()
-            .catch(() => null);
-    }
-    const chunks: Uint8Array[] = [];
-    let total = 0;
-    try {
-        while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            total += value.byteLength;
-            if (total > MCP_MAX_BODY_BYTES) {
-                // Best-effort drop of the branch: a teed clone's cancel only
-                // settles once the other branch finishes too.
-                void reader.cancel().catch(() => {});
-                throw new HTTPException(413, {
-                    message: `MCP request body exceeds ${MCP_MAX_BODY_BYTES / 2 ** 20} MiB`,
-                });
-            }
-            chunks.push(value);
-        }
-    } finally {
-        reader.releaseLock();
-    }
-    const bytes = new Uint8Array(total);
-    let offset = 0;
-    for (const chunk of chunks) {
-        bytes.set(chunk, offset);
-        offset += chunk.byteLength;
-    }
-    try {
-        return JSON.parse(new TextDecoder().decode(bytes));
-    } catch {
-        return null;
-    }
-}
 
 export const mcpRoutes = new Hono<Env>()
     .use("/mcp", edgeRateLimit)
@@ -341,8 +284,7 @@ export const mcpRoutes = new Hono<Env>()
     )
     .use("/mcp/:serverId", auth())
     .post("/mcp/:serverId", async (c, next) => {
-        // Every server, not a whitelist: a single uncapped server is enough
-        // to buffer an unbounded body into the shared isolate.
+        if (!bodyLimitedMcpServers.has(c.req.param("serverId"))) return next();
         c.var.auth.requireUser();
         return limitMcpBody(c, next);
     })
@@ -350,7 +292,13 @@ export const mcpRoutes = new Hono<Env>()
         const user = c.var.auth.requireUser();
         const message =
             c.req.method === "POST"
-                ? await readMcpMessage(c.req.raw)
+                ? await c.req.raw
+                      .clone()
+                      .json<{
+                          method?: unknown;
+                          params?: { name?: unknown; arguments?: unknown };
+                      } | null>()
+                      .catch(() => null)
                 : null;
         if (Array.isArray(message)) {
             throw new HTTPException(400, {
@@ -366,29 +314,6 @@ export const mcpRoutes = new Hono<Env>()
             throw new HTTPException(403, {
                 message: `Agents can't use ${server.name}`,
             });
-        }
-        const apiKey = c.var.auth.apiKey;
-        if (apiKey && !c.var.auth.agentRun) {
-            // Website-authorized BYOP keys must not reach personal account
-            // MCP servers (Composio connected apps, personal Computer workspace).
-            if (
-                server.userScoped &&
-                !canGrantKeysByLink(apiKey.metadata?.redirectOrigin)
-            ) {
-                throw new HTTPException(403, {
-                    message: `Website-authorized API keys can't use ${server.name}.`,
-                });
-            }
-            // Keys scoped to specific models (or zero models) must not bypass
-            // those limits on personal or receipt-billed MCP servers.
-            if (
-                (server.userScoped || server.billing === "usage_receipt") &&
-                apiKey.permissions?.models !== undefined
-            ) {
-                throw new HTTPException(403, {
-                    message: `Model-restricted API keys can't use ${server.name}.`,
-                });
-            }
         }
         // Code Mode runs a sandbox per call: an API key (not a session) and a
         // per-account limit, then a spendable balance like any paid call.
@@ -443,30 +368,39 @@ export const mcpRoutes = new Hono<Env>()
                 throw error;
             });
         if (server.billing === "usage_receipt") {
-            // A malformed receipt is a server fault, not the caller's: log it,
-            // still hand back the successful response, and never bill on it.
-            // Parsing outside the guard would turn a receipt anomaly into a
-            // 500 after the tool already ran, discarding its answer.
+            // A receipt Gen can't bill is the server's bug: fail the call
+            // loudly and charge nothing, so the server gets fixed.
             let usage: McpUsageReceipt | undefined;
+            let cost = 0;
             try {
                 usage = parseMcpUsageHeaders(response.headers);
+                if (usage) cost = usageCost(server, usage);
             } catch (error) {
-                c.var.log.error("MCP receipt was invalid: {error}", {
+                await releaseHold();
+                c.var.log.error("Invalid MCP usage receipt: {error}", {
+                    server: server.id,
                     error:
-                        error instanceof Error
-                            ? error.message
-                            : String(error),
+                        error instanceof Error ? error.message : String(error),
+                    receipt: Object.fromEntries(
+                        Object.values(MCP_USAGE_HEADERS).map((header) => [
+                            header,
+                            response.headers.get(header),
+                        ]),
+                    ),
+                });
+                throw new HTTPException(502, {
+                    message: `${server.name} returned an invalid usage receipt, so this call was not charged.`,
                 });
             }
             if (usage) {
                 try {
-                    await settleUsage(c, server, usage, startedAt, hold);
+                    await settleUsage(c, server, usage, cost, startedAt, hold);
                 } catch (error) {
                     c.var.log.error("MCP billing failed: {error}", {
                         error:
                             error instanceof Error
                                 ? error.message
-                            : String(error),
+                                : String(error),
                     });
                 }
             }

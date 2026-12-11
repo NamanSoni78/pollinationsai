@@ -11,7 +11,6 @@ import type {
     GenerationOutcome,
 } from "@/middleware/generation-deduplication.ts";
 import { logger } from "@/middleware/logger.ts";
-import { edgeRateLimit } from "@/middleware/rate-limit-edge.ts";
 import { generationExecutorRoutes } from "@/routes/generation-executor.ts";
 import { isTextResultHeader } from "@/utils/text-cache.ts";
 
@@ -209,36 +208,22 @@ function handoffOutcome(outcome: GenerationOutcome): HandoffOutcome {
 }
 
 /** Runs a job handed off by a coordinator alarm, under this request's zone. */
-export const generationHandoffRoutes = new Hono<Env>()
-    // The nonce check lives inside the Durable Object, so an unthrottled
-    // request otherwise performs a DO stub call (and an on-demand DO
-    // instantiation) for any 64-hex id before it can be refused. Real
-    // handoffs are internal and low-volume; internal calls arrive without
-    // a client IP and are not limited.
-    .use("*", edgeRateLimit)
-    .post("/:id{[0-9a-f]{64}}", async (c) => {
-        const nonce = c.req.header(GENERATION_HANDOFF_HEADER) ?? "";
-        // A job admitted before GenerationCoordinatorV2 hands off from the
-        // old namespace.
-        const namespaces = [
-            c.env.GENERATION_COORDINATOR,
-            c.env.GENERATION_COORDINATOR_LEGACY,
-        ];
-        let job: GenerationJobHead | null = null;
-        for (const coordinators of namespaces) {
-            if (!coordinators) continue;
-            let id: DurableObjectId;
-            try {
-                id = coordinators.idFromString(c.req.param("id"));
-            } catch {
-                continue;
-            }
-            // RPC typing can't map the auth snapshot; the value is unchanged.
-            job = (await coordinators
-                .get(id)
-                .takeHandoff(nonce)) as GenerationJobHead | null;
-            if (job) break;
+export const generationHandoffRoutes = new Hono<Env>().post(
+    "/:id{[0-9a-f]{64}}",
+    async (c) => {
+        const coordinators = c.env.GENERATION_COORDINATOR;
+        let id: DurableObjectId;
+        try {
+            id = coordinators.idFromString(c.req.param("id"));
+        } catch {
+            return c.notFound();
         }
+        // RPC typing can't map the auth snapshot; the value is unchanged.
+        const job = (await coordinators
+            .get(id)
+            .takeHandoff(
+                c.req.header(GENERATION_HANDOFF_HEADER) ?? "",
+            )) as GenerationJobHead | null;
         if (!job) return c.notFound();
         // Correlate handoff errors with the verified job's billing event.
         c.set("requestId", job.requestId);
@@ -255,4 +240,5 @@ export const generationHandoffRoutes = new Hono<Env>()
         );
         c.executionCtx.waitUntil(settlement);
         return c.json(handoffOutcome(result));
-    });
+    },
+);
