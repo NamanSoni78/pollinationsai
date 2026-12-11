@@ -3058,3 +3058,90 @@ it.each([272000, 272001])(
         }
     },
 );
+
+describe("qwen/qwen3.7-plus direct-Alibaba leg rate parity", () => {
+    // Commit 70b33afd re-synced the OpenRouter primary to Alibaba's new
+    // list but left the direct leg at the old one, so the two sheets for
+    // the same model disagreed ~45% and every failover settled at a
+    // negative margin (leg-sheet cost above primary-sheet price). The
+    // primary's own comment documents the intended parity: the direct
+    // Alibaba fallback reports image tokens "at the same rate" as the
+    // OpenRouter endpoint's prompt rate — the leg is the base list and
+    // the primary adds the OpenRouter multiplier on top.
+    const primary = TEXT_SERVICES["qwen/qwen3.7-plus"];
+    const leg = TEXT_SERVICES["qwen/qwen3.7-plus:alibaba"];
+    const OPENROUTER_MULTIPLIER = 1.055;
+
+    it("the leg's base rates equal the primary's rates without the OpenRouter multiplier", () => {
+        expect(leg).toBeTruthy();
+        expect(primary).toBeTruthy();
+        for (const meter of [
+            "promptTextTokens",
+            "promptCachedTokens",
+            "promptCacheWriteTokens",
+            "promptImageTokens",
+            "completionTextTokens",
+        ] as const) {
+            expect(leg.cost?.[meter]).toBeCloseTo(
+                (primary.cost?.[meter] ?? Number.NaN) / OPENROUTER_MULTIPLIER,
+                12,
+            );
+        }
+    });
+
+    it("the long-context variant keeps the same parity and boundary", () => {
+        const legLong = leg.costVariants?.long_context;
+        const primaryLong = primary.costVariants?.long_context;
+        expect(legLong).toBeTruthy();
+        expect(primaryLong).toBeTruthy();
+        for (const meter of [
+            "promptTextTokens",
+            "promptCachedTokens",
+            "promptCacheWriteTokens",
+            "promptImageTokens",
+            "completionTextTokens",
+        ] as const) {
+            expect(legLong?.[meter]).toBeCloseTo(
+                (primaryLong?.[meter] ?? Number.NaN) / OPENROUTER_MULTIPLIER,
+                12,
+            );
+        }
+        // At exactly 256,000 prompt tokens both sides must bill the same
+        // variant: the primary bills long-context (>=), so the leg may not
+        // use a strict (>).
+        const boundaryUsage = { promptTextTokens: 256_000 };
+        expect(
+            leg.selectCostVariant?.({ usage: boundaryUsage as never }),
+        ).toBe("long_context");
+    });
+
+    it("a failover to the direct leg no longer settles at a negative margin", () => {
+        // Both the base (<256K) and long-context (>=256K) variants must
+        // keep the caller's price at or above the recorded provider cost.
+        for (const usage of [
+            { promptTextTokens: 200_000, completionTextTokens: 200_000 },
+            { promptTextTokens: 1_000_000, completionTextTokens: 1_000_000 },
+        ]) {
+            const billing = calculateUsageBilling({
+                model: "qwen/qwen3.7-plus",
+                usage,
+                servedBy: leg,
+                quotedBy: primary,
+            });
+            // Unpatched: cost 1.6 vs price ~1.162188 per 1M-in/1M-out.
+            expect(billing.price.totalPrice).toBeGreaterThanOrEqual(
+                billing.cost.totalCost,
+            );
+        }
+        // Pin the re-synced base cost per token so future drift fails.
+        const base = calculateUsageBilling({
+            model: "qwen/qwen3.7-plus",
+            usage: { promptTextTokens: 1000, completionTextTokens: 1000 },
+            servedBy: leg,
+        });
+        expect(base.cost.totalCost).toBeCloseTo(
+            (0.2208 + 0.8808) / 1000,
+            12,
+        );
+    });
+});

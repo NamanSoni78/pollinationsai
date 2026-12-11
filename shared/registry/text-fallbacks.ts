@@ -664,40 +664,46 @@ export const TEXT_FALLBACKS = {
             provider: "alibaba",
             supportedParameters: CHAT_PARAMETERS.alibabaQwen,
             addedDate: new Date("2026-10-24").getTime(),
-            // Direct Alibaba (International), limited-time 20% off list.
-            // Explicit-cache reads cost 10% of input; recorded at the implicit 20%.
+            // Direct Alibaba (International), limited-time 20% off list
+            // (re-synced 2026-12-08 with the new list the OpenRouter
+            // endpoint now charges; the primary's own comment documents the
+            // parity). Explicit-cache reads cost 10% of input; recorded at
+            // the implicit 20%.
             cost: {
-                promptTextTokens: perMillion(0.32),
-                promptCachedTokens: perMillion(0.064),
-                promptCacheWriteTokens: perMillion(0.4),
-                promptImageTokens: perMillion(0.32),
-                completionTextTokens: perMillion(1.28),
+                promptTextTokens: perMillion(0.2208),
+                promptCachedTokens: perMillion(0.0448),
+                promptCacheWriteTokens: perMillion(0.2752),
+                promptImageTokens: perMillion(0.2208),
+                completionTextTokens: perMillion(0.8808),
             },
             ...defineCostVariants(
                 {
                     long_context: {
-                        promptTextTokens: perMillion(0.96),
-                        promptCachedTokens: perMillion(0.192),
-                        promptCacheWriteTokens: perMillion(1.2),
-                        promptImageTokens: perMillion(0.96),
-                        completionTextTokens: perMillion(3.84),
+                        promptTextTokens: perMillion(0.6608),
+                        promptCachedTokens: perMillion(0.1328),
+                        promptCacheWriteTokens: perMillion(0.8256),
+                        promptImageTokens: perMillion(0.6608),
+                        completionTextTokens: perMillion(2.6408),
                     },
                 },
-                longContextAbove(256_000),
+                longContextAtLeast(256_000),
                 {
                     long_context: {
-                        label: "Long context (>256K)",
+                        label: "Long context (256K+)",
                         description:
-                            "More than 256,000 prompt tokens; the higher rates apply to the whole request.",
+                            "At least 256,000 prompt tokens; the higher rates apply to the whole request.",
                     },
                 },
-                "≤256K context",
+                "<256K context",
                 [
                     {
                         key: "context",
                         label: "Context",
                         unit: "tokens",
-                        values: { "": "≤256K", long_context: ">256K" },
+                        values: {
+                            "": "<256K",
+                            long_context: "≥256K",
+                        },
                     },
                 ],
             ),
