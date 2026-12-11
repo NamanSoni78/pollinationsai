@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { hourlyLimit } from "./rate-limit.js";
+import { hourlyLimit } from "./polli/context.js";
 
 test("caps one id at the limit inside any rolling hour", () => {
     let now = 0;

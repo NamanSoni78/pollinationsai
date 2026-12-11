@@ -118,12 +118,30 @@ export function rootElement(xml) {
             continue;
         }
         if (/^<!doctype/i.test(text.slice(index, index + 9))) {
-            // A document type declaration ends at its first >, bracketed
-            // subset included: the regex this replaced stops there too,
-            // wherever the subset would have been able to close.
-            const end = text.indexOf(">", index);
-            if (end < 0) return null;
-            index = end + 1;
+            // A document type declaration ends at the first > that is
+            // outside the quoted strings and the bracketed internal
+            // subset; a > inside either (an ENTITY's own >) is not the
+            // declaration's end.
+            let scan = index + 9;
+            let depth = 0;
+            let quote = null;
+            while (scan < text.length) {
+                const ch = text[scan];
+                if (quote) {
+                    if (ch === quote) quote = null;
+                } else if (ch === '"' || ch === "'") {
+                    quote = ch;
+                } else if (ch === "[") {
+                    depth += 1;
+                } else if (ch === "]") {
+                    depth -= 1;
+                } else if (ch === ">" && depth <= 0) {
+                    break;
+                }
+                scan += 1;
+            }
+            if (scan >= text.length) return null;
+            index = scan + 1;
             continue;
         }
         break;

@@ -392,42 +392,37 @@ export default defineConfig(async ({ mode }) => {
                                 "Content-Type": "application/json",
                             });
                             if (payload.method === "tools/call") {
+                                // Exa's list rates: a search, or a page each.
+                                const pages =
+                                    payload.params?.name === "web_fetch_exa"
+                                        ? (payload.params.arguments?.urls
+                                              ?.length ?? 0)
+                                        : 0;
+                                headers.set(
+                                    "x-pollinations-mcp-cost",
+                                    String(pages ? pages / 1000 : 0.007),
+                                );
+                                headers.set(
+                                    "x-pollinations-mcp-tool",
+                                    pages ? "web_fetch_exa" : "web_search_exa",
+                                );
+                                headers.set("x-pollinations-mcp-status", "200");
+                                headers.set(
+                                    "x-pollinations-mcp-adjustment-id",
+                                    pages
+                                        ? "exa.contents.text.v1"
+                                        : "exa.search.v1",
+                                );
+                                headers.set(
+                                    "x-pollinations-mcp-adjustment-units",
+                                    String(pages || 1),
+                                );
                                 // A malformed receipt the deployed Worker must
-                                // never send, to prove Gen survives one.
+                                // never send, to prove Gen refuses to bill it.
                                 if (payload.params?.name === "broken") {
                                     headers.set(
                                         "x-pollinations-mcp-cost",
                                         "not-a-number",
-                                    );
-                                    headers.set(
-                                        "x-pollinations-mcp-tool",
-                                        "broken",
-                                    );
-                                } else {
-                                    // Exa's list rates: a search, or a page each.
-                                    const pages =
-                                        payload.params?.name === "web_fetch_exa"
-                                            ? (payload.params.arguments?.urls
-                                                  ?.length ?? 0)
-                                            : 0;
-                                    headers.set(
-                                        "x-pollinations-mcp-cost",
-                                        String(pages ? pages / 1000 : 0.007),
-                                    );
-                                    headers.set(
-                                        "x-pollinations-mcp-tool",
-                                        pages ? "web_fetch_exa" : "web_search_exa",
-                                    );
-                                    headers.set("x-pollinations-mcp-status", "200");
-                                    headers.set(
-                                        "x-pollinations-mcp-adjustment-id",
-                                        pages
-                                            ? "exa.contents.text.v1"
-                                            : "exa.search.v1",
-                                    );
-                                    headers.set(
-                                        "x-pollinations-mcp-adjustment-units",
-                                        String(pages || 1),
                                     );
                                 }
                             }
