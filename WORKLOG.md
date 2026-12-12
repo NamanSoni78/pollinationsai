@@ -4148,3 +4148,16 @@ Consumed **204, 205, 206** (no remote branches deleted or overwritten). **Next f
 
 ### Index accounting & safety
 Consumed **214, 215** (no remote branches deleted or overwritten). **Next free index: 216** (re-verify via live PR/branch check before pushing). Live-probe spend: **$0** — strictly offline code analysis and transpile/unit verification; bounty API key unused.
+
+---
+
+## Audit Session (2026-12-12) — `packages/auth` & `apps/mama-barbara` (Issues 218–219)
+
+- **Base:** `upstream/main` @ `c936d1f` (`fix(composio): proxy only the four router meta-tools and refuse batches (#21964)`)
+- **Concurrency discipline:** Verified live `git ls-remote` immediately prior to branch creation and push; honored all concurrent `solution*` branches untouched and claimed free indices **218–219**.
+- **Verification mode:** 100% offline isolated unit tests (`$0` live spend; test API key not used).
+
+| # | Finding | Severity | Verification | Fix Branch | PR |
+|---|---|---|---|---|---|
+| 218 | `packages/auth/src/server.ts`: `pollinations_oauth_flow` cookie stored unsigned without `aud`/`exp` binding (cross-subdomain OAuth `state` CSRF bypass) + `requestFetch(tokenUrl)` missing `AbortSignal.timeout(10_000)` and error handling | High | Offline RED→GREEN unit tests against `packages/auth/src/server.ts` (3/3 green); regression tests added to `packages/auth/test/server.test.ts` | `solution218-auth-signed-oauth-flow-cookie` | fork [#253](https://github.com/NamanSoni78/pollinationsai/pull/253) |
+| 219 | `apps/mama-barbara/index.ts` & `envd.ts`: non-constant-time webhook secret check (`!==`), unbounded webhook `request.json()`, and `envd.ts` missing `sandboxID`/`domain` validation, `AbortSignal.timeout`, `redirect:"error"`, response byte caps, and Connect-RPC frame bounds check | High | Offline RED→GREEN via `apps/mama-barbara/mama.test.ts` (6/6 green) | `solution219-mama-barbara-webhook-and-envd-guards` | fork [#254](https://github.com/NamanSoni78/pollinationsai/pull/254) |
