@@ -43,7 +43,10 @@
                 "~/.claude.json",
                 "~/discord-bots",
                 "~/.ssh",
-                "~/.config/gh"
+                "~/.config/gh",
+                "~/.npmrc",
+                "~/.git-credentials",
+                "~/.claude/projects"
             ],
             "denyWrite": [
                 "./.env",
@@ -55,7 +58,10 @@
                 "./image-probe.mjs",
                 "./probe-schedule.mjs",
                 "./probe.mjs",
-                "./leaderboard"
+                "./leaderboard",
+                "./discord-relay.mjs",
+                "./CLAUDE.md",
+                "./CLAUDE.local.md"
             ]
         },
         "credentials": {

@@ -18,6 +18,12 @@ Committed (source of truth — edit here, then deploy):
   after completion. There is no persistent console: a remote-control session
   with this runtime's tokens and an unsandboxed shell is a prompt-injection path
   to every credential on the box, so none is run.
+- `discord-relay.mjs` — the pinned Discord MCP server the cycle talks to
+  (registered as `discord-relay`). Fixed channel enums, markdown text only,
+  outbound messages screened against the box's real secret values, and a hard
+  per-cycle post cap. The stock `mcp-discord` tools accept any channel id and
+  any attachment bytes, which would make them an exfil channel that bypasses
+  the sandbox network allowlist entirely — do not swap the relay back in.
 - `.claude/settings.json` — project-scoped Claude Code settings. It fixes the
   auto-compaction calculation window at 300,000 tokens for headless cycles and
   sandboxes their shell commands (see "Sandbox" below).
@@ -30,8 +36,11 @@ Committed (source of truth — edit here, then deploy):
 
 Live-only on the box, never committed:
 - `.env` — real `POLLI_TOKEN`, `TB_TOKEN`, and `DISCORD_TOKEN` secrets.
-  Configure `mcp-discord` without `--config`; it inherits `DISCORD_TOKEN` from
-  the service environment. Never place the token in MCP command-line arguments.
+  Register the relay once with `claude mcp add discord-relay -- node
+  /home/ubuntu/monitor/discord-relay.mjs` (run inside `/home/ubuntu/monitor`);
+  it inherits `DISCORD_TOKEN`, `POLLI_TOKEN` and `TB_TOKEN` from the service
+  environment — never place a token in MCP command-line arguments. Remove the
+  old `mcp-discord` registration (`claude mcp remove discord`) when migrating.
 - `state.json` — cycle-to-cycle memory (last-replied message ids, alert state,
   probe backoff and protocol alerts). Preserve it during deployments to retain cooldowns and
   prevent duplicate posts.
@@ -81,10 +90,15 @@ Bash sandbox from `.claude/settings.json`. Shell commands then:
   and still gets it).
 
 The cycle gets no Read or Write tool, because those run outside the sandbox;
-it reads and writes its state files with shell commands instead.
+it reads and writes its state files with shell commands instead. `CLAUDE.md`
+and `CLAUDE.local.md` are denied writes (and removed by the updater) so an
+injected cycle cannot plant launch instructions for later cycles.
 
 `TB_TOKEN` and `POLLI_TOKEN` stay visible to shell commands because the cycle
-uses them, so keep `POLLI_TOKEN` on a key with a pollen budget.
+uses them, so keep `POLLI_TOKEN` on a key with a pollen budget. Their values
+cannot leave through Discord either: the relay only posts to the two fixed
+monitor channels and mechanically refuses any message containing a protected
+secret value in raw or encoded form (base64, hex, percent-encoded).
 
 One-time box setup, before the change reaches `main` (the updater applies it on
 the next cycle, and `failIfUnavailable` stops a cycle whose sandbox can't
