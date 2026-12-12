@@ -4357,3 +4357,16 @@ Consumed **244–246** (no remote branches deleted or overwritten). **Next free 
 - **Delivered:**
   - **#251** (`solution251-client-metadata-pollinations-app-spoof`, `ac21a71`, PR [#269](https://github.com/NamanSoni78/pollinationsai/pull/269)): blocked `*.pollinations.app` user-deployed sites in `enter.pollinations.ai/src/services/client-metadata.ts` and cancelled non-200 `response.body` streams.
 - **Next free index:** 252. Live probe spend: $0.
+
+---
+
+## Audit Session (2026-12-12) — `operations/dashboards/economics` & `operations/dashboards/kpi` (Issues 249–250)
+
+- **Base:** `upstream/main` @ `15c191d` (`docs: update README — 2026-12-12 (#22026)`)
+- **Concurrency discipline:** Verified live `git ls-remote` immediately prior to branch push (max index 248); honored all concurrent `solution*` branches untouched and claimed free indices **249–250**.
+- **Verification mode:** 100% offline isolated unit tests (`$0` live spend; test API key not used).
+
+| # | Finding | Severity | Verification | Fix Branch | PR |
+|---|---|---|---|---|---|
+| 249 | `operations/dashboards/economics/web/worker/index.ts` & `wrangler.toml` & `economics.ts`: un-normalized `c.req.path.startsWith("/private/")` allows unauthenticated bypass of admin-only `/private/provider-registry-*.js` assets via encoded/double-slash/uppercase/dot-segment paths + `run_worker_first` gap + Tinybird pipe `fetch()` missing `AbortSignal.timeout(15_000)` | High | Offline RED→GREEN against `worker/index.ts`; regression tests added in `operations/dashboards/economics/web/worker/auth-gate.test.ts` | `solution249-economics-private-asset-auth-bypass` | fork [#267](https://github.com/NamanSoni78/pollinationsai/pull/267) |
+| 250 | `operations/dashboards/kpi/worker/kpi.ts` & `index.ts`: `parseWeeksBack()` missing lower-bound clamp (negative `weeks_back` sent to Tinybird & edge-cached), `fetchTinybird()`/`fetchPublicGithub()` missing `AbortSignal.timeout` + unbounded `res.text()`, and un-normalized auth path check | Medium-High | Offline RED→GREEN against `worker/kpi.ts`; regression tests added in `operations/dashboards/kpi/test/worker-bounds.test.ts` | `solution250-kpi-worker-weeks-bounds-and-fetch-timeouts` | fork [#268](https://github.com/NamanSoni78/pollinationsai/pull/268) |
