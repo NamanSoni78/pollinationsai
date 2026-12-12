@@ -4239,3 +4239,22 @@ Consumed **224–229** (no remote branches deleted or overwritten). **Next free 
 - **Issue 234** (`solution218-code-agent-recursion-depth-guard`, commit `c513bb176`, [PR #248](https://github.com/NamanSoni78/pollinationsai/pull/248)): **HIGH — Unbounded Recursive Self-Invocation of Delegated `code_agent` / `prompt_agent` Runs** (`shared/auth/agent-run-token.ts`, `gen.pollinations.ai/src/text/communityEndpoint.ts`, `handler.ts`, `responses/handler.ts`). Added signed `callChain` and `MAX_AGENT_CALL_DEPTH = 4` to `ag_` run tokens, propagating `parentAgentRun` from `/v1/chat/completions` and `/v1/responses` and rejecting cycles and depth >= 4 with HTTP 400. Verified offline Workers Vitest 15/15 passing, `tsc --noEmit` clean.
 - **Concurrent Complementary Fix** (`solution200-machines-mcp-bounded-output-streaming`, commit `a0c9c820a`, [PR #227](https://github.com/NamanSoni78/pollinationsai/pull/227)): Machines MCP bounded `cut()` code-point scan, streaming `read_file` with `reader.cancel()`, and `retainOutput: false` bounded `run_command` accumulators (`npm test` 12/12 passing, `wrangler deploy --dry-run` clean; complements sibling `issue202`).
 - **Live-probe spend:** `$0` (100% offline isolated unit/Workers tests; no production calls, no sibling branches modified).
+
+---
+
+## Round 121 — 2026-12-12 (3-subagent offline source audit on `upstream/main` `4090ef71`): honored sibling `solution230`–`solution237` with zero overlap → **issues 238, 239 delivered** (fork PRs #257, #258)
+
+**Sync & Concurrency Dedup:** Verified `fork/main` (`d5eab412`) was synced to `upstream/main` (`4090ef71`). Completed 3 parallel read-only offline audit subagents across `enter.pollinations.ai` secondary routes, `apps/mcp/{code-mode,network,packages}`, and `apps/{agents,npcs}` + `operations/`. Re-checked `git ls-remote --heads fork` before pushing: sibling agents landed `solution230` (`github-secret-scanning`), `solution234` (`model-proxy`), and `solution235` (`screenshot`), so our local `model-proxy` draft was dropped without pushing to guarantee zero duplicate PRs. Pushed our 2 unique, zero-overlap fixes at indices **238** and **239** and recorded them on `issues_mds`. **Next free index: 240.**
+
+### Verified & Delivered Issues (2)
+
+| # | Finding | Severity | Verification | Fix branch | PR |
+|---|---|---|---|---|---|
+| 238 | `enter.pollinations.ai/src/routes/promo-codes.ts` non-atomic `SELECT COUNT(*)` + `recordRewards()` TOCTOU allows concurrent redemptions from distinct GitHub-linked accounts to overshoot `maxRedemptions`; fixed via atomic `recordCappedReward()` in `shared/billing/rewards.ts` | High | Offline Vitest (`shared/billing/rewards-capped.test.ts` on `node:sqlite`): **2/2 PASS** + `esbuild` clean | `solution238-promo-codes-atomic-max-redemptions` (`40508693`) | fork [#257](https://github.com/NamanSoni78/pollinationsai/pull/257) |
+| 239 | `apps/mcp/network/tools/rdap.js` caches raw up-to-8 MiB parsed RDAP JSON objects in a 200-entry `Map` with no byte cap (multi-GiB V8 heap risk in 128 MiB Worker isolate); fixed by projecting summaries before caching and enforcing `2 MiB` total / `64 KiB` per-entry budgets | High | Offline Vitest (`apps/mcp/network/tools/rdap.test.js`): **2/2 PASS** + `esbuild` clean | `solution239-network-mcp-rdap-bounded-cache` (`e178c2f7`) | fork [#258](https://github.com/NamanSoni78/pollinationsai/pull/258) |
+
+### Deferred Verified Candidates for Next Round (Zero Overlap Observed at Audit Time)
+- `apps/mcp/code-mode/worker.js`: unbalanced braces in `boundedCode()` break out of the in-sandbox `try/catch` wrapper before the host-side `MAX_RESULT_CHARS` check runs (allowing oversized structured-clone RPC transfers).
+- `apps/agents/pr-review-fixer/agent.ts`: `parseRequest()` permits `.`/`..` in `owner`/`repo` interpolated into GitHub API paths, `loadText()` calls unbounded `raw.text()` before `MAX_LOAD_CHARS`, and `github()`/`loadText()` omit `AbortSignal.timeout`.
+
+**Spend:** `$0` live spend (bounty key unused; 100% offline source audit & isolated unit tests).
