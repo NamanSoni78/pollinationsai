@@ -2366,7 +2366,9 @@ export const accountRoutes = new Hono<Env>()
                             expiresAt === undefined ? key.expiresAt : expiresAt,
                         pollenBudget: updatedBudget,
                     },
-                    extendsExpiry ? (updatedBudget ?? 0) : budgetChange,
+                    extendsExpiry
+                        ? Math.max(updatedBudget ?? 0, budgetChange)
+                        : budgetChange,
                     // Models the request leaves alone may have left the
                     // catalog since; only newly granted ones must resolve.
                     { strictModels: allowedModels !== undefined },
