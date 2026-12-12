@@ -4614,6 +4614,40 @@ Consumed **244–246** (no remote branches deleted or overwritten). **Next free 
 - **Issue 284** (`solution271-large-chat-body-auth-and-mime-guards`, commit `891302c`, [PR #303](https://github.com/NamanSoni78/pollinationsai/pull/303)): **HIGH — Pre-Validation & Authorization-Bypass Persistent R2 Uploads via `largeChatBody` Middleware** (`gen.pollinations.ai/src/middleware/large-chat-body.ts`). Blocked `ag_` agent run tokens (403), empty `permissions.models` (403), exhausted `pollenBalance` / zero spendable account balance (402), and disallowed `type: "file"` MIME types (400) before `c.env.MEDIA.upload`. Verified offline RED (5 vulnerable cases uploaded 3 files each) → GREEN (0 uploads; valid funded `sk_` + PDF passed), plus added Workers Vitest regression tests.
 - **Live-probe spend:** `$0` (100% offline verification; no production calls, no sibling branches modified, `fork/main` untouched).
 
+## Round 129 — 2026-12-12 (parallel offline source audit on `upstream/main` `437840881`): **issues 278–280 (app-management, model-evals, data-sync) delivered** (fork PRs #308–#310)
+
+**Scope & Dedup:** Audited remaining untouched areas via 3 parallel read-only subagents (`operations/data-sync/`, `operations/monitoring/model-evals/`, `operations/monitoring/community-leaderboards/`, `operations/news/scripts/`, `operations/infrastructure/deployment/`, `operations/infrastructure/mcp-registry/`, `packages/ui/`, `packages/examples/`, `apps/npcs/`, and untouched `operations/app-management/` files). Verified zero duplicates against `fork/issues_mds` and live `git ls-remote` (claiming `278`–`280` after sibling `solution277`).
+
+| # | Finding | Verification | Fix branch | PR |
+|---|---|---|---|---|
+| 278 | Missing fetch timeout and unbounded `WritableStream` drain in `operations/app-management/keepalive-screenshots.js` | Offline RED→GREEN (`node --test keepalive-screenshots.test.js`, 3/3 pass) | `solution278-app-management-keepalive-timeout-and-cap` (`a52d07b3f`) | fork [#308](https://github.com/NamanSoni78/pollinationsai/pull/308) |
+| 279 | Missing `AbortSignal.timeout` in `fetchTextModels()`, unbounded `res.json()`, and uncancelled `429`/error bodies in `operations/monitoring/model-evals/lib/gen.js` | Offline RED→GREEN (`tsx --test run.test.js` 21/21, `pairs.test.js` 7/7) | `solution279-model-evals-bounded-fetch-and-body-cancel` (`7e0fd2b28`) | fork [#309](https://github.com/NamanSoni78/pollinationsai/pull/309) |
+| 280 | Missing fetch timeouts, unbounded response reads, and unbounded GSC pagination in `operations/data-sync/` | Offline RED→GREEN (`tsx --test operations/data-sync/http-utils.test.mjs`, 3/3 pass) | `solution280-data-sync-fetch-timeouts-and-bounds` (`0424a4ca7`) | fork [#310](https://github.com/NamanSoni78/pollinationsai/pull/310) |
+
+**Swept clean / excluded:** `operations/news/scripts/` (`common.py` key-in-URL already tracked in `issue102`, rest clean), `operations/infrastructure/deployment/` & `mcp-registry/`, `packages/ui/`, `packages/examples/`, `apps/npcs/`.
+
+**Spend:** `$0` live spend (offline source audit and isolated unit tests only).
+
+## Round 123 (2026-12-12, base `origin/main` `437840881`)
+- Audited 5 surfaces in parallel (Enter, Gen Text, Gen Media/Jobs, MCP/Media, SDK/CLI/Workflows) with zero duplicates against #1–#286.
+- Pushed 8 offline-verified (RED -> GREEN) defensive fix branches (`solution287`–`solution294`):
+  - `solution287-device-token-client-id-binding-and-atomic-redemption` (`2bd736596`) — High
+  - `solution288-oauth-keyless-code-redirect-uri-validation` (`02528719a`) — High
+  - `solution289-chat-safety-input-text-and-refusal-parts` (`fb097b141`) — High
+  - `solution290-responses-strip-cache-control-ttl` (`ba24b4292`) — High
+  - `solution291-video-polling-deadlines-and-kling-duration-guard` (`98822649d`) — High
+  - `solution292-rrule-skipped-dates-horizon-clamp` (`d1c12d030`) — High
+  - `solution293-mama-barbara-setbudget-arg-validation` (`9b2511b2d`) — High
+  - `solution294-media-and-ffmpeg-mime-hasown-lookup` (`7d45204ec`) — Medium
+
+---
+
+## Round 125 — upstream `4378408` audit (`community-leaderboards`) → **issue 272 delivered** (fork PR #307)
+
+- **Sync:** Re-fetched `upstream/main` (`4378408`) and `fork/issues_mds`; verified live open fork PRs up to `solution271` and claimed free index **272** without touching any sibling branches.
+- **Delivered:**
+  - **#272** (`solution272-community-leaderboards-html-escape-and-puppeteer-isolation`, `f8e9223`, PR [#307](https://github.com/NamanSoni78/pollinationsai/pull/307)): Escaped all dynamic HTML fields (`escapeHtml()`), clamped bar widths (`clampPct()`), and sanitized Discord inline-code spans (`sanitizeInlineCode()`) in `operations/monitoring/community-leaderboards/board.js`; isolated Puppeteer (`setRequestInterception(true)` aborting non-`about:blank`/`data:` URLs + `page.close()` in `finally`), added `redirect: "error"` across Tinybird/gen/Discord fetches, and bounded Discord error reads in `post.mjs`. Verified **4/4** via `node --test operations/monitoring/community-leaderboards/board.test.js` + `node --check post.mjs` (`$0` live spend).
+
 ## Round 130 — 2026-12-12 (state sync + 6-way parallel subagent audit on `upstream/main` `4378408`) → **issues 285–288 delivered** (fork PRs #313–#316)
 
 - **Sync:** fresh clone; `fork/main` force-with-lease synced to upstream `4378408810` (session instruction; all sibling solution branches and PRs preserved untouched); `issues_mds` pulled to `21766193c8` before this append.
