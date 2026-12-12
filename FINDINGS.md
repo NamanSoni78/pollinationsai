@@ -59,3 +59,13 @@ Why no PR: the fix is a product decision — raise `MIN_POLLEN_BOUGHT` above the
 - zonos settlement reads usage headers at ~header arrival for binary bodies — a destroyed mid-stream response still bills the full input text (≤$0.05, user-fairness).
 - zonos has no output-duration bound (10k chars ≈ 10-17 min audio per slot) — capacity note; the round-15 watchdog (issue 48) caps it at 20 min.
 - `tencent/hy4-flash` and `liquid/d1.2` missing image/cached rates on non-splitting routes (also flagged by session 10's round 14); `mediaToBedrock` has no fetch-count cap for `video_url` parts.
+
+## Round 127 — Verified design-gap finding (no code PR — maintainer registry action required)
+
+### R127-F1: `@pollinations/sdk@5.0.1` (`latest` dist-tag) was published from no committed repo state and ships pre-fix auth code
+
+**Severity:** High (supply-chain provenance + shipped auth regression) · **Verified:** 2026-12-12, read-only npm registry + git history analysis (tarball `sourcesContent` vs all 80 commits touching `packages/sdk/src/client.ts` and 72 touching its `package.json`).
+
+`@pollinations/sdk@5.0.1` — what every plain `npm install @pollinations/sdk` resolves to (dist-tag `latest`; prerelease alphas are excluded from `^5.0.0` ranges), ~5,362 downloads/month, plus transitive installs via `@pollinations/ui@0.0.2`'s required `@pollinations/sdk@^5.0.0` peer — matches **no commit in the repository**: version `5.0.1` was never declared by any commit, and the tarball's `client.ts` matches none of the 80 historical versions. Its `package.json` equals the 2026-06-01 state (`79ea15d038c6`) but its `client.ts` **lacks** `stripKeyFromUrl`/`buildQueryParams(params, includeKey)` which that very commit contains — i.e. the artifact is an unreproducible state, and it omits the key-stripping defense (`2ca00a5484`, "stop sending the api key as ?key= in media urls") that predates it. Consumers of 5.0.1 receive raw upstream media URLs (historically key-bearing) into app logs/state.
+
+**Why no code PR:** the defect is in the registry artifact, not the repo — remediation is maintainer-side: (a) publish a commit-backed `5.0.2`/`5.1.0` and move `latest`, (b) audit the Oct-27 publish log (CI vs local) for how an uncommitted tree was published, (c) refresh or deprecate the stale `latest`/zombie names (`@pollinations/ui@0.0.2` 56 alphas behind; `@pollinations/mcp@2.5.0` renamed-private since Sep; `@pollinations/react@2.0.7` removed from repo Jan 2026, ~657 dl/mo, no deprecation). Evidence preserved: 7 tarballs + packuments under `scratch/R127-F/`.

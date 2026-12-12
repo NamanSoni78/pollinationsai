@@ -178,3 +178,17 @@
 | W135-E | never-claimed-files sweep (2,178 files since 2026-11-20 cross-referenced vs all coordination docs) | 1 gated finding → **issue-152 reland** (quadratic live on main, widened to 3 tag families by #22022, all pending fixes stale) → PR #330; do-not-re-audit gap map recorded; 3 frontend trees re-verified zero XSS sinks |
 | W135-F (fix) | reland152: three-family linear scanner (content/summary/title, prefix, `\2` close) | delivered `031100ef66`: 7,176-case equivalence oracle + 28,768 deep-fuzz, 0 divergences; 512 KiB floods ≤11 ms; suite 50/50; biome + wrangler dry-run clean |
 | W135-G (fix) | #22013 cap amendment: serving-candidate proxy gate (mirrors the PR's own v1) | delivered `29ee7f67cd`: loss scenario -$20.75 → $0.00 (caller 4.6% → 100% of cost), proxy-served control still $1.00, PR's own tests adapted + new proxy-fallback case; biome clean |
+
+## Wave 127 — round 127 (session web-511147fe cont., 2026-12-12, task Autonomous Bug Bounty)
+
+| Agent | Scope | Status |
+|---|---|---|
+| R127-A | Full git-history credential scan | TOOL OUTAGE (context deadline) — re-queued |
+| R127-B | Third-party upstream PRs (#22045/#22048/#22050) | 0 vulns introduced; verdicts: approve 22050+22045 (XOR 22048), request-changes 22048; flagged #21996 (x402 no-floor migration), #22020, #21974 for next rounds |
+| R127-C | Pre-merge review of our 44 upstream-PR branches | 6 broken (4 compile, 1 runtime ReferenceError, 1 stacked/conflicted) + 2 sibling XOR pairs — all repaired by main agent via fast-forward appends; solution199 rebase plan documented |
+| R127-D | D1 migrations + schema integrity (sqlite/wrangler sims) | 1 gated finding → **issue 315 / PR #351** (drizzle journal resync — deploy-blocking); 5 below-gate ledger entries; money-path constraints all verified present in the chain |
+| R127-E | fork/main integration regression sweep | TOOL OUTAGE — completed by main agent directly: gen tsc 5 error sites vs baseline (solution220 + solution219-stem merges) → repaired via fork PR #344 |
+| R127-F | Published npm artifact provenance (7 tarballs) | 1 gated finding → FINDINGS.md R127-F1 (sdk@5.0.1 `latest` published from no committed state, ships pre-stripKeyFromUrl code); zero install scripts ever published; cli@0.1.108 tarball ≡ repo |
+| R127-G | Coverage-driven blind-spot inventory (1,112 files) | Inventory complete (622 uncovered, top-25 risk-ranked — bedrock/googleCloudAuth signers, invoice-verification, currency-router, computer shell/git, CommunityCatalog DO, gpu servers); deep-read cut short by tool outage — RE-QUEUED with ready scratch inventory |
+| R127-H | OAuth/device/consent cross-implementation divergence | TOOL OUTAGE (unmarshal) — re-queued |
+| Main | fork/main repair PR #344; appends to solution220/219-stem/204/203/210/211 (each offline-verified); issue 315 + solution314 + PR #351; WORKLOG/FINDINGS/AGENT_PROGRESS | delivered; $0 live spend; namespaces clarified (issues sequential on issues_mds, branches via ls-remote); next free issue 316 / branch 315 |

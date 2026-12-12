@@ -9597,3 +9597,53 @@ Issues **298–301 consumed-then-withdrawn** (branches deleted; numbers retired 
 | 275 | Unpinned credentialed Tinybird fetches (`referral.ts`, `quest-leaderboard.ts`) & internal service-binding dot-segment traversal (`integrations.ts`) | High | Offline Node 18 verification + `enter.pollinations.ai/test/tinybird-and-integrations-hardening.test.ts` ($0 live) | `solution275-enter-tinybird-and-integrations-hardening` (`c47474a`) | fork [#343](https://github.com/NamanSoni78/pollinationsai/pull/343) |
 
 **Spend:** `$0` live spend (bounty key unused; strictly offline source audit & isolated unit verification).
+
+---
+
+## Round 127 — 2026-12-12 (session web-511147fe continued, 8-subagent fresh-angle audit on `upstream/main` `4378408`): **fork/main compile repair (PR #344) + 6 broken sibling-branch appends + issue 315 delivered** (PR #351)
+
+**Sync & Concurrency Dedup:** Upstream HEAD unmoved (`4378408`, 0 new commits); `fork/main` (`24afb899`) = sibling-maintained integration branch, **left intact**. Index race extreme this round: concurrent agents claimed 269/270, then 306, then 313 mid-flight; clarified the two namespaces — **issue MDs** number sequentially on `issues_mds` (next free after this round: 316), **solution branch names** number from live `ls-remote` (next free: 315). Fleet: 8 parallel read-only subagents on **fresh angles** (git-history secret scan, third-party upstream-PR review, pre-merge review of our own upstream PRs, D1 migrations integrity, fork/main regression sweep, published-npm provenance, coverage-driven blind spots, OAuth-flow divergence); 3 (A/E/H) died to tool-infrastructure outages mid-run — their scopes are re-queued, and the fork/main sweep was completed by the main agent directly.
+
+**Audit verdict:** 0 new vulnerabilities in shipped upstream code at `4378408` (base saturated for the 5 completed angles), but the fresh angles surfaced a **broken integration state** and a **deploy-blocking landmine**:
+
+### A. fork/main was compile-broken (verified + repaired)
+
+`gen tsc --noEmit` on fork/main HEAD `24afb899` (hardlinked-deps worktree): **5 error sites vs the 2-error upstream baseline** —
+
+| Merge | Breakage | Repair |
+|---|---|---|
+| solution220 via fork PR #251 | `bodyLimit` used at `proxy.ts:1393` **without import** (TS2304 + worker-boot ReferenceError class) and inline in the `.post()` chain breaking overload inference (TS2769 vs `resolveModel`'s middleware) | import + register the limit as path-scoped `.use("/v1/images/edits", …)` (the file's own `auth()` pattern; route chain back to byte-identical with upstream) |
+| solution219-stem via fork PR #250 | `form.get("stem_variation_id")` (`FormDataEntryValue`) passed to `resolveStemResponseBilling(…, variation: string)` (TS2345) | narrow to string fields with `six_stems_v1` fallback, both derivation sites |
+
+→ **fork PR [#344](https://github.com/NamanSoni78/pollinationsai/pull/344)** (`repair-fork-main-gen-compile`): RED (5 sites) → GREEN (baseline-only). **Merge before further solution-branch merges.**
+
+### B. Six broken sibling branches — fast-forward appends (sibling commits preserved, open upstream PRs fixed in place)
+
+| Branch (upstream PR) | Breakage (verified offline) | Append |
+|---|---|---|
+| solution220-multipart-preparse (#22064) | missing import + TS2769 (above) | `20a83a8` — same proxy fix; gen tsc baseline-only |
+| solution219-stem-separation-chunked-duration-floor (#22061) | TS2345 (above) | `70cdaf3` — same narrowing; gen tsc baseline-only |
+| solution204-stripe-routes-central-auth (#22046) | `HTTPException` import removed while still thrown (TS2304 ×2); `createPackCheckoutSession` reads `c.var.auth.user` on plain `Context<Env>` (TS2339 + TS2345 cascade); hono's invariant `Set<E>` requires widening `limitStripeSession`/`walletReturnUrl` too | `f01ebc7` — import restored + `Context<Env & AuthEnv>` (the file's own `limitAccount` convention); enter tsc: zero `routes/stripe` errors (only pre-existing `@pollinations/ui` workspace artifacts, identical on main) |
+| solution203-realtime-fundsession (#22042) | regression test passes `pollenBalance:` to `createTestApiKey` — no such option (TS2353), budget never applied, budget-exhaustion assertion cannot trigger | `0c00b4e` — `pollenBudget: 0.5` (secret-key path sets `pollen_balance` via `createApiKeyForUser`); gen tsc baseline-only |
+| solution210-audio-safety (#22052) | `Parameters<typeof applySafetyToInput>[2]` — illegal tuple index on a 2-param overload (TS2493 + cascade) | `95b9e0be` — `safe?: SafeValue` via type import from `@shared/schemas/safety.ts`; gen tsc baseline-only |
+| solution211-composio-mcp | `deleteConnection` references `limits` never in scope — **ReferenceError on every `DELETE /connections/:id`** (plain JS; suite never exercised delete) | `61c83f1` — thread `limits` (default `{}`) + **2 new delete-path regression tests**; suite 13/13 |
+
+**Remaining sibling-PR notes for the maintainer (documented, not actioned):** solution199-visuals is stacked on 4 unrelated commits and textually conflicts with 4 landed upstream commits (fix = cherry-pick tip `1c684e16a0` only); **merge-order constraints**: solution200 XOR solution203 (same `realtime.ts` fix — prefer compile-clean solution200), solution218 XOR solution225 (same `packages/auth/server.ts` fix).
+
+### C. Issue 315 delivered — drizzle journal resync (deploy-blocking landmine)
+
+| # | Finding | Severity | Verification | Fix branch | PR |
+|---|---|---|---|---|---|
+| 315 | Stale drizzle journal (last journaled = 0088/21 tables vs 26 real): next `gen:migrations` emits phantom `0068_`-numbered full DDL that sorts before `0069+` → `migrate:production` + **every** production deploy job hard-fails (`needs: [changes, migrate]`); fresh-env bootstrap fails mid-chain; CI test-setup fails once committed | High | RED: repo's own drizzle-kit emits `0068_living_husk.sql` (5 CREATE TABLE + 15 ALTERs already applied); wrangler apply → `table 'media_extension' already exists`. GREEN: "No schema changes". Positive control: test column → clean `0100_` delta with only that column. $0 live | `solution314-drizzle-journal-resync` | fork [#351](https://github.com/NamanSoni78/pollinationsai/pull/351) |
+
+Fix journals the existing `0099_docs-oauth-client` migration (idx 99) with a current-schema snapshot (`prevId` chained to 0088) — **zero `.sql` changes**, receipt-gated chain byte-identical.
+
+### D. Registry/process findings recorded (FINDINGS.md)
+
+- **F-F1 (npm provenance, High):** `@pollinations/sdk@5.0.1` — the `latest` dist-tag, ~5,362 dl/mo (+ transitive via `@pollinations/ui@0.0.2`'s `^5.0.0` peer) — was published 2026-10-27 from a tree matching **no committed repo state** and ships **pre-fix auth code** (no `stripKeyFromUrl` — media URLs returned key-bearing). Maintainer action required (republish from a commit / move dist-tag); recorded as a design-gap finding with full evidence.
+- **Third-party upstream PR verdicts (R127-B):** approve #22050 (DMARC dup tags — RFC-correct, battery-verified), approve #22045 (news namespace fix — most complete; conflicts with #22048, merge one), request-changes #22048 (renames iTunes elements to never-read keys; still loses cross-namespace arrays). Neither news PR regresses the issue-152 quadratic (measured). Flagged for next rounds: **#21996** (x402 per-key accounts — migration subtracts `SUM(pollen_balance)` with **no floor**), **#22020** (new `requeue` GHA job, `actions: write`, `issues [closed]` trigger), **#21974** (revert of upload-length counting — verify it doesn't reopen the issue-12 class).
+- **Blind-spot queue (R127-G, tool outage cut the audit short — inventory complete, deep-read re-queued):** 622 of 1,112 first-party source files never path-referenced by any issue; top risk-ranked: `gen/src/text/auth/bedrock.ts` (AWS SigV4 signer), `text/auth/googleCloudAuth.ts`, `enter/src/utils/stripe-billing/invoice-verification.ts`, `stripe-card-gate.ts`, `currency-router.ts`, `shared/billing/{internal-automation,markup,bucket-selection}.ts`, `shared/registry/{realtime,inferenceport,perplexity}-billing.ts`, `apps/mcp/computer/src/{shell,git}.ts`, `shared/auth/{redirect-uri,ban,account-permissions}.ts`, `gen/durable-objects/CommunityCatalog.ts`, `operations/infrastructure/gpu/**` (network-facing Python servers). Scratch inventory: `scratch/R127-G/uncovered.txt`.
+
+**Re-queued after tool outages:** git-history secret scan (R127-A), OAuth/device/consent cross-implementation divergence (R127-H).
+
+**Spend:** `$0` live spend (bounty key unused; offline audits, sqlite/wrangler/drizzle-kit sims, npm registry read-only GETs for provenance verification). **Next free: issue 316 / branch 315** (re-verify both via live `git ls-remote` + `issues/` listing before claiming).
