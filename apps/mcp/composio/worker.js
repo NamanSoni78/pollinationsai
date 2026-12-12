@@ -4,11 +4,15 @@ import {
     MCP_USER_GITHUB_HEADER,
     MCP_USER_ID_HEADER,
 } from "../../../shared/registry/mcp.ts";
+import { readResponseText } from "../../../shared/response-bytes.ts";
 
 const COMPOSIO_API_URL = "https://backend.composio.dev/api/v3.1";
 const COMPOSIO_TOOL_CALL_RATE = "composio.tool_call.v1";
 const MAX_MANAGEMENT_BODY_BYTES = 64 * 1024;
 const TOOLKIT_SLUG_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
+const COMPOSIO_API_TIMEOUT_MS = 30_000;
+const COMPOSIO_MCP_TIMEOUT_MS = 60_000;
+const MAX_COMPOSIO_API_BYTES = 4 * 1024 * 1024;
 
 class ComposioFailure extends Error {
     constructor(status, message, cost = 0) {
@@ -24,10 +28,13 @@ function requireUserId(request) {
     return userId;
 }
 
-async function callComposio(path, env, fetchImpl, init = {}) {
+async function callComposio(path, env, fetchImpl, init = {}, limits = {}) {
     if (!env.COMPOSIO_API_KEY) {
         throw new ComposioFailure(500, "Composio API key is not configured");
     }
+    const apiTimeoutMs = limits.apiTimeoutMs ?? COMPOSIO_API_TIMEOUT_MS;
+    const maxApiResponseBytes =
+        limits.maxApiResponseBytes ?? MAX_COMPOSIO_API_BYTES;
     const headers = new Headers(init.headers);
     headers.set("x-api-key", env.COMPOSIO_API_KEY);
     if (init.body) headers.set("Content-Type", "application/json");
@@ -36,11 +43,37 @@ async function callComposio(path, env, fetchImpl, init = {}) {
         response = await fetchImpl(`${COMPOSIO_API_URL}${path}`, {
             ...init,
             headers,
+            redirect: "manual",
+            signal: init.signal ?? AbortSignal.timeout(apiTimeoutMs),
         });
     } catch {
         throw new ComposioFailure(502, "Composio request failed");
     }
-    const body = await response.json().catch(() => null);
+    let raw;
+    try {
+        raw = await readResponseText(
+            response,
+            maxApiResponseBytes,
+            () =>
+                new ComposioFailure(
+                    502,
+                    "Composio response exceeded size limit",
+                ),
+        );
+    } catch (error) {
+        if (error instanceof ComposioFailure) throw error;
+        throw new ComposioFailure(502, "Composio response read failed");
+    } finally {
+        await response.body?.cancel().catch(() => {});
+    }
+    let body = null;
+    if (raw) {
+        try {
+            body = JSON.parse(raw);
+        } catch {
+            body = null;
+        }
+    }
     if (!response.ok) {
         const error = body?.error;
         throw new ComposioFailure(
@@ -53,7 +86,7 @@ async function callComposio(path, env, fetchImpl, init = {}) {
     return body;
 }
 
-async function listConnections(userId, env, fetchImpl) {
+async function listConnections(userId, env, fetchImpl, limits = {}) {
     const params = new URLSearchParams({
         user_ids: userId,
         statuses: "ACTIVE",
@@ -63,6 +96,8 @@ async function listConnections(userId, env, fetchImpl) {
         `/connected_accounts?${params}`,
         env,
         fetchImpl,
+        {},
+        limits,
     );
     const accounts = Array.isArray(body?.items) ? body.items : [];
     const toolkitSlugs = [
@@ -171,6 +206,8 @@ async function deleteConnection(userId, connectionId, env, fetchImpl) {
         `/connected_accounts?${params}`,
         env,
         fetchImpl,
+        {},
+        limits,
     );
     if (!body?.items?.some((account) => account.id === connectionId)) {
         throw new ComposioFailure(404, "Connection not found");
@@ -258,7 +295,7 @@ const ROUTER_TOOLS = new Set([
     "COMPOSIO_MULTI_EXECUTE_TOOL",
 ]);
 
-async function proxyRouter(request, userId, payload, env, fetchImpl) {
+async function proxyRouter(request, userId, payload, env, fetchImpl, limits = {}) {
     // A POST carries one JSON-RPC message (possibly a response, which has no
     // method); GET, HEAD and DELETE carry none. Batches are refused.
     const isPost = request.method === "POST";
@@ -318,6 +355,9 @@ async function proxyRouter(request, userId, payload, env, fetchImpl) {
             // The body as sent: re-encoding would round large numbers.
             body: isPost ? request.body : undefined,
             redirect: "manual",
+            signal: AbortSignal.timeout(
+                limits.mcpTimeoutMs ?? COMPOSIO_MCP_TIMEOUT_MS,
+            ),
         });
     } catch {
         throw new ComposioFailure(502, "Composio MCP request failed");
@@ -421,10 +461,10 @@ function jsonError(error) {
     );
 }
 
-async function handleManagement(request, userId, env, fetchImpl) {
+async function handleManagement(request, userId, env, fetchImpl, limits = {}) {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/connections") {
-        const connections = await listConnections(userId, env, fetchImpl);
+        const connections = await listConnections(userId, env, fetchImpl, limits);
         // An active-account snapshot, not a count of completed auth flows.
         console.info({
             event: "composio.connections_listed",
@@ -471,7 +511,8 @@ async function handleManagement(request, userId, env, fetchImpl) {
     return new Response("Not found", { status: 404 });
 }
 
-export function createWorker({ fetchImpl }) {
+export function createWorker({ fetchImpl, apiTimeoutMs, mcpTimeoutMs, maxApiResponseBytes }) {
+    const limits = { apiTimeoutMs, mcpTimeoutMs, maxApiResponseBytes };
     return {
         async fetch(request, env) {
             const startedAt = Date.now();
@@ -487,6 +528,7 @@ export function createWorker({ fetchImpl }) {
                         userId,
                         env,
                         fetchImpl,
+                        limits,
                     );
                 }
                 payload = await request
@@ -499,6 +541,7 @@ export function createWorker({ fetchImpl }) {
                     payload,
                     env,
                     fetchImpl,
+                    limits,
                 );
             } catch (error) {
                 response = jsonError(error);
