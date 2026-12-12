@@ -21,6 +21,13 @@ const CREDENTIAL_QUERY_PARAMS = new Set([
 ]);
 const REDACTED = "[redacted]";
 
+// Error envelopes are built after a route has already failed, so nothing
+// needs the request body anymore: observability must never become the thing
+// that buffers an oversized body into the shared isolate. 64 KiB is enough
+// to identify the offending request; the truncate marker reports the true
+// size, and the unread tail of the stream is cancelled instead of read.
+const MAX_REQUEST_BODY_BYTES = 64 * 1024;
+
 export function redactCredentialQueryParams(url: URL): string {
     const redacted = new URL(url);
     for (const param of redacted.searchParams.keys()) {
@@ -75,25 +82,118 @@ async function requestBody(c: Context): Promise<unknown> {
     if (!contentType) return undefined;
 
     try {
+        if (c.req.raw.bodyUsed) {
+            // The route already read the body through Hono, which caches the
+            // parsed value: re-use that cache instead of the (now consumed)
+            // stream — no new buffering happens either way.
+            if (contentType.includes("json")) {
+                return redactBodyFields(await c.req.json());
+            }
+
+            if (
+                contentType.includes("multipart/form-data") ||
+                contentType.includes("application/x-www-form-urlencoded")
+            ) {
+                return redactBodyFields(
+                    formDataToObject(await c.req.formData()),
+                );
+            }
+
+            const text = await c.req.text();
+            return text || undefined;
+        }
+
+        const body = await readBodyBytes(c);
+        if (!body) return undefined;
+
+        if (body.truncated) {
+            return {
+                error: "request_body_truncated",
+                bytes: body.totalBytes,
+                limit: MAX_REQUEST_BODY_BYTES,
+            };
+        }
+
+        if (body.totalBytes === 0) return undefined;
+
         if (contentType.includes("json")) {
-            return redactBodyFields(await c.req.json());
+            try {
+                return redactBodyFields(JSON.parse(body.text));
+            } catch (error) {
+                return {
+                    error: "request_body_unavailable",
+                    message: error instanceof Error
+                        ? error.message
+                        : String(error),
+                };
+            }
         }
 
         if (
             contentType.includes("multipart/form-data") ||
             contentType.includes("application/x-www-form-urlencoded")
         ) {
-            return redactBodyFields(formDataToObject(await c.req.formData()));
+            // The bounded read buffers bytes, not UTF-8 text, so binary
+            // multipart parts keep surviving it intact.
+            const formData = await new Response(body.bytes, {
+                headers: { "content-type": contentType },
+            }).formData();
+            return redactBodyFields(formDataToObject(formData));
         }
 
-        const text = await c.req.text();
-        return text || undefined;
+        return body.text || undefined;
     } catch (error) {
         return {
             error: "request_body_unavailable",
             message: error instanceof Error ? error.message : String(error),
         };
     }
+}
+
+async function readBodyBytes(
+    c: Context,
+): Promise<{
+    bytes: Uint8Array<ArrayBuffer>;
+    text: string;
+    totalBytes: number;
+    truncated: boolean;
+} | null> {
+    const body = c.req.raw.body;
+    if (!body) return null;
+
+    const reader = body.getReader();
+    const chunks: Uint8Array[] = [];
+    let totalBytes = 0;
+    let truncated = false;
+
+    while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        totalBytes += value.byteLength;
+        if (totalBytes > MAX_REQUEST_BODY_BYTES) {
+            truncated = true;
+            await reader.cancel().catch(() => {});
+            break;
+        }
+        chunks.push(value);
+    }
+
+    if (truncated) {
+        return { bytes: new Uint8Array(0), text: "", totalBytes, truncated };
+    }
+
+    const buffer = new Uint8Array(totalBytes);
+    let offset = 0;
+    for (const chunk of chunks) {
+        buffer.set(chunk, offset);
+        offset += chunk.byteLength;
+    }
+    return {
+        bytes: buffer,
+        text: new TextDecoder().decode(buffer),
+        totalBytes,
+        truncated: false,
+    };
 }
 
 function queryParams(c: Context): Record<string, string | string[]> {
