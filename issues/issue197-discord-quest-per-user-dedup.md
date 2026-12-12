@@ -30,3 +30,14 @@ Verified via isolated Node 22 unit test (`test_197.ts`) against `enter.pollinati
 ## Fix
 
 In `enter.pollinations.ai/src/services/quest-checker.ts:73`, gate the per-account `earned` bypass on `proposal.quest.repeatable` instead of `proposal.idempotencyKey`.
+
+## Safe live PoC protocol (test account, $0 Tier A / $1 Tier B — added 2026-12-12)
+
+Re-verified still live on upstream HEAD `15c191d` (filter unchanged at `quest-checker.ts:67`). The full protocol ships in the bounty bundle as `issue197-safe-poc/POC-197-discord-quest-per-user-dedup-LIVE-SAFE.md` + read-only capture script `poc197_observe.sh`. Summary:
+
+- **Actors:** own test account (dashboard session), Discord D1 (guild member), second Discord D2 that joins `discord.gg/k9F7SyTgqn`. All steps on the test account only.
+- **Tier A ($0, recommended):** link D1 → open `/quests` (auto-check) → one `join_discord` reward row recorded (leave unclaimed) → Disconnect Discord → link D2 → reopen `/quests` (>60 s throttle) → **second `join_discord` reward row appears for the same account** (`GET /api/account/quests/rewards`, two rows, distinct ids/`earnedAt`, `pollenAmount: 1`). STOP. No claim = no balance movement (`claimReward` is the only crediting path).
+- **Tier B (optional, $1):** claim only the duplicate once; report its reward id for reversal.
+- **Observation endpoints:** `GET /api/account/key` (introspection, no grant needed — verified live: key valid, `questPollenOnly`, budget ≈1.889), `GET /api/account/quests` and `GET /api/account/quests/rewards` (read-only; bounty key needs the `account:usage` grant — the 403 response supplies the platform grant URL; verified live). `POST /api/account/quests/check` and `/claim` are dashboard-session-only by design (API keys get 403), so those steps run in the browser.
+- **Impact arithmetic for the report:** $1 per free Discord account minimum; $8 max per account with Arcane level 10+20 roles (1+2+5); unbounded into one wallet.
+- **Safety:** single cycle, no farming loop, evidence = recorded rows + JSON captures; reversal = delete unclaimed row / reverse the single Tier B claim by reward id.
