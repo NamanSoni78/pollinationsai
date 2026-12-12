@@ -4096,3 +4096,24 @@ Consumed **200, 201, 202, 203** (verified free before branch push; honored sibli
 - `apps/mcp/computer/src/server.ts`: concurrent `/tmp` wipe race across interleaved tool calls in the same Durable Object.
 
 **Spend:** `$0` live spend (bounty key unused; 100% offline source audit & unit tests).
+
+---
+
+## Round 116 — parallel 5-subagent source audit on `upstream/main` (`55c52b2`) → **issues 204–206 delivered** (fork PRs #232, #235, #237)
+
+**Sync & Concurrency:** Cloned `pollinations/pollinations` (`upstream/main` at `55c52b2`) with `NamanSoni78/pollinationsai` as `fork`. Launched 5 parallel read-only audit subagents across realtime/billing, MCP computer/machines, MCP repo/workers, auth/OAuth/community, and media/text/audio. Honored mid-flight sibling PRs #227–#231 (`solution200`–`solution203` covering `realtime`, `computer`, `machines`, and `cli-keys`) with zero duplicate PRs opened and zero remote branches deleted; delivered only the 3 unique, non-overlapping fixes at indices **204–206**.
+
+### Verified & Delivered Issues (3)
+
+| # | Finding | Severity | Verification | Fix branch | PR |
+|---|---|---|---|---|---|
+| 204 | `enter.pollinations.ai` `stripeRoutes` calls `getSession` directly instead of central `auth()`, bypassing `sentByAnotherOrigin` (cross-subdomain CSRF), `assertNotBanned`, and `assertStagingAccess` | High | Offline `esbuild` transpile + `enter.pollinations.ai/test/stripe-auth.test.ts` ($0 live) | `solution204-stripe-routes-central-auth-guard` (`8cc3718`) | fork [#232](https://github.com/NamanSoni78/pollinationsai/pull/232) |
+| 205 | `POST /api/oauth/code` validates `pk_` `clientId` via Better Auth `verifyApiKey` directly instead of `findPublishableClientKey`, skipping `isUserBanned(owner)` and `prefix === "pk"` | High | Offline `esbuild` transpile ($0 live) | `solution205-oauth-code-banned-client-pk` (`99c94ce`) | fork [#235](https://github.com/NamanSoni78/pollinationsai/pull/235) |
+| 206 | `apps/mcp/repo` `read_file` lacks `AbortSignal.timeout` on upstream fetch and throws on 404/5xx before `try/finally` `response.body?.cancel()` | High | Offline `node --test apps/mcp/repo/worker.test.js`: **10/10 passing** (8 existing + 2 new regression tests, $0 live) | `solution206-repo-mcp-read-file-deadline` (`32f606a`) | fork [#237](https://github.com/NamanSoni78/pollinationsai/pull/237) |
+
+### Additional Verified Candidates Deferred for Next Round (Zero Overlap)
+- `gen.pollinations.ai/src/utils/generation-access.ts` (`requireAccountFunds`): missing atomic `apikey.pollen_balance` reservation for `e2b.ts` and `mcp.ts` (concurrent & 10s valid-key-cache budget bypass).
+- `shared/registry/model-permissions.ts` (`communityModels`): ignores `ownerUserId`/`visibility`, creating a private community model existence & modality oracle and cross-tenant key scoping.
+
+### Index accounting & safety
+Consumed **204, 205, 206** (no remote branches deleted or overwritten). **Next free index: 207** (re-verify via live PR/branch check before pushing). Live-probe spend: **$0** — strictly offline code analysis and unit testing; bounty API key unused.
