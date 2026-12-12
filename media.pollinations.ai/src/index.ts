@@ -813,34 +813,40 @@ api.post(
                 };
                 // Written before the bytes, so the cron finds the file if
                 // this Worker stops before its library row.
-                const marker =
-                    record &&
-                    (await deferUploadRecord(c.env, {
-                        ...record,
-                        beforeStore: true,
-                    }));
-                const upload = await uploadUnlistedMedia(
-                    c.env,
-                    body,
-                    {
-                        contentType: requestContentType,
-                        fileName,
-                        size: bodySize,
-                        ...uploader,
-                        ...(authResult.userId !== null && {
-                            cacheControl: DELETABLE_CACHE_CONTROL,
-                        }),
-                    },
-                    storedAt,
-                    id,
-                );
-                logUpload(upload.id, upload.size, upload.contentType);
-                if (privacyApplied) c.header("X-Safety-Applied", "privacy");
-                if (record && marker) {
-                    await recordUpload(c.env, record);
-                    await dropUploadMarker(c.env, marker);
+                let marker: string | undefined;
+                try {
+                    marker =
+                        record &&
+                        (await deferUploadRecord(c.env, {
+                            ...record,
+                            beforeStore: true,
+                        }));
+                    const upload = await uploadUnlistedMedia(
+                        c.env,
+                        body,
+                        {
+                            contentType: requestContentType,
+                            fileName,
+                            size: bodySize,
+                            ...uploader,
+                            ...(authResult.userId !== null && {
+                                cacheControl: DELETABLE_CACHE_CONTROL,
+                            }),
+                        },
+                        storedAt,
+                        id,
+                    );
+                    logUpload(upload.id, upload.size, upload.contentType);
+                    if (privacyApplied) c.header("X-Safety-Applied", "privacy");
+                    if (record && marker) {
+                        await recordUpload(c.env, record);
+                        await dropUploadMarker(c.env, marker);
+                    }
+                    return c.json(upload);
+                } catch (error) {
+                    if (marker) await dropUploadMarker(c.env, marker);
+                    throw error;
                 }
-                return c.json(upload);
             } catch (error) {
                 console.error("Upload error:", error);
                 return c.json({ error: "Upload failed" }, 500);
@@ -1095,21 +1101,26 @@ api.post(
                     beforeStore: true,
                 }));
             let stored: R2Object | null;
-            if (stagedUpload) {
-                stored = await putStagedMultipartUpload(
-                    c.env.MEDIA_BUCKET,
-                    id,
-                    stagedUpload,
-                    putOptions,
-                );
-            } else if (fileBuffer) {
-                stored = await c.env.MEDIA_BUCKET.put(
-                    id,
-                    fileBuffer,
-                    putOptions,
-                );
-            } else {
-                throw new Error("Missing decoded upload body");
+            try {
+                if (stagedUpload) {
+                    stored = await putStagedMultipartUpload(
+                        c.env.MEDIA_BUCKET,
+                        id,
+                        stagedUpload,
+                        putOptions,
+                    );
+                } else if (fileBuffer) {
+                    stored = await c.env.MEDIA_BUCKET.put(
+                        id,
+                        fileBuffer,
+                        putOptions,
+                    );
+                } else {
+                    throw new Error("Missing decoded upload body");
+                }
+            } catch (putError) {
+                if (marker) await dropUploadMarker(c.env, marker);
+                throw putError;
             }
             if (requestedId !== undefined && stored === null) {
                 if (marker) await dropUploadMarker(c.env, marker);

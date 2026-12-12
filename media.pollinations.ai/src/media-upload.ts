@@ -448,12 +448,18 @@ export class MediaUpload extends WorkerEntrypoint<MediaStorageEnv & D1Env> {
             ...params,
             beforeStore: true,
         });
-        const result = await uploadUnlistedMedia(
-            this.env,
-            body,
-            { ...input, cacheControl: DELETABLE_CACHE_CONTROL },
-            params.storedAt,
-        );
+        let result: UnlistedMediaUploadResult;
+        try {
+            result = await uploadUnlistedMedia(
+                this.env,
+                body,
+                { ...input, cacheControl: DELETABLE_CACHE_CONTROL },
+                params.storedAt,
+            );
+        } catch (error) {
+            await dropUploadMarker(this.env, marker);
+            throw error;
+        }
         // A file stored earlier keeps its own version; recording it again
         // changes nothing.
         const storedAt = (await this.env.MEDIA_BUCKET.head(result.id))
