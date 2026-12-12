@@ -161,7 +161,7 @@
 | AUDIT-B | enter.pollinations.ai (auth/oauth/payments/quests/admin/x402) | 0 gated; re-verified clean; exposure = sibling fixes unmerged upstream (204/205/208/251/238/241/242) |
 | AUDIT-C | shared billing/auth core + seams (SQLite sim T1-T4) | 0 novel; issue240 regression pinned live at HEAD, 207/213/214 re-confirmed unfixed upstream |
 | AUDIT-D | media.pollinations.ai + image/video/3d pipeline + 25 model integrations | 1 gated → **issue 267** (kling/fluxMax fal-queue polling unpinned/unbounded — issue-232 class completion, PR #287) |
-| AUDIT-E | apps/ MCP fleet + newest apps (news/network/packages/code-mode/calculators/agents/weaver/bots) | 0 gated; all new-or-changed apps verified clean; Discord slash-mode ed255vn note recorded |
+| AUDIT-E | apps/ MCP fleet + newest apps (news/network/packages/code-mode/calculators/agents/weaver/bots) | 0 gated; all new-or-changed apps verified clean; Discord slash-mode ed25519 note recorded |
 | AUDIT-F | packages/sdk, auth, polli-cli, mcp | 0 novel (argv item = main-agent claim → **issue 268**, PR #288); deferred-queue 252-255 confirmed claimed by siblings |
 | AUDIT-G | pollinations.ai + enter frontends (+26,923-line diff re-sweep) | 0 gated; 0 XSS sinks, all redirect sinks validated |
 | AUDIT-H | 43 workflows + wrangler + Dockerfiles + actions.lock | 0 gated; ci-pull-request-checks run: interpolation near-miss rejected (zero privilege delta, env-channel before secrets land there) |
