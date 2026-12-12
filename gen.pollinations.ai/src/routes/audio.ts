@@ -4917,6 +4917,14 @@ export const audioRoutes = new Hono<Env>()
                 ...errorResponseDescriptions(400, 401, 402, 403, 429, 500),
             },
         }),
+        bodyLimit({
+            maxSize: 51 * 1024 * 1024,
+            onError: () => {
+                throw new HTTPException(413, {
+                    message: "Speech request must be 50 MB or smaller.",
+                });
+            },
+        }),
         resolveModel("generate.audio", {
             supportedEndpoint: "/v1/audio/speech",
         }),
@@ -5040,6 +5048,14 @@ export const audioRoutes = new Hono<Env>()
                     },
                 },
                 ...errorResponseDescriptions(400, 401, 402, 403, 429, 500),
+            },
+        }),
+        bodyLimit({
+            maxSize: 51 * 1024 * 1024,
+            onError: () => {
+                throw new HTTPException(413, {
+                    message: "Timestamped speech request must be 50 MB or smaller.",
+                });
             },
         }),
         resolveModel("generate.audio", {
