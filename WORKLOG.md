@@ -4639,3 +4639,11 @@ Consumed **244–246** (no remote branches deleted or overwritten). **Next free 
   - `solution292-rrule-skipped-dates-horizon-clamp` (`d1c12d030`) — High
   - `solution293-mama-barbara-setbudget-arg-validation` (`9b2511b2d`) — High
   - `solution294-media-and-ffmpeg-mime-hasown-lookup` (`7d45204ec`) — Medium
+
+---
+
+## Round 125 — upstream `4378408` audit (`community-leaderboards`) → **issue 272 delivered** (fork PR #307)
+
+- **Sync:** Re-fetched `upstream/main` (`4378408`) and `fork/issues_mds`; verified live open fork PRs up to `solution271` and claimed free index **272** without touching any sibling branches.
+- **Delivered:**
+  - **#272** (`solution272-community-leaderboards-html-escape-and-puppeteer-isolation`, `f8e9223`, PR [#307](https://github.com/NamanSoni78/pollinationsai/pull/307)): Escaped all dynamic HTML fields (`escapeHtml()`), clamped bar widths (`clampPct()`), and sanitized Discord inline-code spans (`sanitizeInlineCode()`) in `operations/monitoring/community-leaderboards/board.js`; isolated Puppeteer (`setRequestInterception(true)` aborting non-`about:blank`/`data:` URLs + `page.close()` in `finally`), added `redirect: "error"` across Tinybird/gen/Discord fetches, and bounded Discord error reads in `post.mjs`. Verified **4/4** via `node --test operations/monitoring/community-leaderboards/board.test.js` + `node --check post.mjs` (`$0` live spend).
