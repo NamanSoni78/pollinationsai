@@ -1560,3 +1560,62 @@ describe("priced media and tools", () => {
         });
     });
 });
+
+describe("textAttemptCost passthrough hardening", () => {
+    const definition = getRegistryModelDefinition(TEXT_MODEL);
+
+    it("ignores max_output_tokens on chat completions requests", () => {
+        const baseline = textAttemptCost(
+            definition,
+            CreateChatCompletionRequestSchema.parse({
+                model: TEXT_MODEL,
+                messages: [{ role: "user", content: "hi" }],
+            }),
+        ) as number;
+        const smuggled = textAttemptCost(
+            definition,
+            CreateChatCompletionRequestSchema.parse({
+                model: TEXT_MODEL,
+                messages: [{ role: "user", content: "hi" }],
+                max_output_tokens: 1,
+            }),
+        ) as number;
+        expect(smuggled).toBeGreaterThanOrEqual(baseline);
+    });
+
+    it("does not drop message content when a message carries type: image_url", () => {
+        const largePrompt = "x".repeat(400_000);
+        const honest = textAttemptCost(
+            definition,
+            CreateChatCompletionRequestSchema.parse({
+                model: TEXT_MODEL,
+                messages: [{ role: "user", content: largePrompt }],
+                max_tokens: 1,
+            }),
+        ) as number;
+        const smuggled = textAttemptCost(
+            definition,
+            CreateChatCompletionRequestSchema.parse({
+                model: TEXT_MODEL,
+                messages: [
+                    { role: "user", type: "image_url", content: largePrompt },
+                ],
+                max_tokens: 1,
+            }),
+        ) as number;
+        expect(smuggled).toBeGreaterThanOrEqual(honest);
+    });
+
+    it("still honors max_output_tokens on Responses API requests", () => {
+        const uncapped = textAttemptCost(definition, {
+            model: TEXT_MODEL,
+            input: "hi",
+        }) as number;
+        const capped = textAttemptCost(definition, {
+            model: TEXT_MODEL,
+            input: "hi",
+            max_output_tokens: 100,
+        }) as number;
+        expect(capped).toBeLessThan(uncapped);
+    });
+});

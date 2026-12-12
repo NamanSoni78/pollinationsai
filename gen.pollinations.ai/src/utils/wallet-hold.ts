@@ -131,11 +131,25 @@ export function textAttemptCost(
     let linked = false;
     const { messages, input, ...rest } = body as Record<string, unknown>;
     const conversation = JSON.stringify({ messages, input }, (_key, value) => {
-        const type = (value as { type?: unknown } | null)?.type;
+        if (!value || typeof value !== "object" || Array.isArray(value))
+            return value;
+        const record = value as Record<string, unknown>;
+        const type = record.type;
         if (typeof type !== "string") return value;
-        if (IMAGE_PARTS.has(type)) {
+        if (
+            IMAGE_PARTS.has(type) &&
+            !("role" in record) &&
+            !("content" in record)
+        ) {
             images++;
-            return undefined;
+            const {
+                type: _type,
+                image_url: _imageUrl,
+                url: _url,
+                detail: _detail,
+                ...extra
+            } = record;
+            return Object.keys(extra).length > 0 ? extra : undefined;
         }
         if (MEDIA_PARTS.has(type)) {
             media = true;
@@ -178,10 +192,12 @@ export function textAttemptCost(
     const capsOutput = definition.supportedParameters?.some((parameter) =>
         (OUTPUT_CAP_PARAMETERS as readonly string[]).includes(parameter),
     );
+    const outputLimits =
+        messages !== undefined ? OUTPUT_CAP_PARAMETERS : OUTPUT_LIMITS;
     const requested = capsOutput
         ? Math.max(
               0,
-              ...OUTPUT_LIMITS.map((key) => positiveInteger(request[key]) ?? 0),
+              ...outputLimits.map((key) => positiveInteger(request[key]) ?? 0),
           )
         : 0;
     const outputTokens = Math.min(
