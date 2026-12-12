@@ -4425,3 +4425,20 @@ Consumed **244–246** (no remote branches deleted or overwritten). **Next free 
 - **Residual queue for future rounds:** `apps/npcs/roblox-npc` deep sweep; `deploy-polli.yml`, `billing-check-fraud.yml`, `ci-llm-pollinations.yml`, `deploy-e2b-templates.yml`, `deploy-portkey-cloudflare.yml`, `build-klein-runpod-image.yml`, `deploy-azure-sandbox-image.yml`, the `data-sync-*` deploy workflows; `polli-cli/src/commands/acp.ts`; APIDOCS generator internals; a `generation-cache.ts` × `generation-deduplication.ts` cross-check (only for a genuinely new cache-identity root cause — the issue-1 family is saturated). Re-grade the fal-queue poll loops if upstream ever decouples media generation from the coordinator alarm.
 - **Verdict:** no high-impact bug at `4378408` that is verifiable via non-destructive probe or isolated test and not already in the 267-issue registry; consistent with the sibling rounds (106–122) saturating this base. No index claimed, no solution branch cut, no PR opened (a fabricated fix would violate the strict gate).
 
+
+---
+
+## Round 123 — 2026-12-12 (remediation of Round 122 queued findings on `upstream/main` `4378408`): honored sibling `solution244`–`solution251` with zero overlap → **issues 252–255 delivered** (fork PRs #275–#278)
+
+**Sync & Concurrency Dedup:** Synced `origin/main` to `4378408` (`chore: release SDK 5.1.0-alpha.50 and CLI 0.1.108 (#22023)`), verified live `git ls-remote --heads fork` (siblings claimed up to `solution251-client-metadata-pollinations-app-spoof`), and delivered 4 zero-overlap fixes at `solution252`–`solution255`.
+
+### Verified & Delivered Issues (4)
+
+| # | Finding | Severity | Verification | Fix branch | PR |
+|---|---|---|---|---|---|
+| 252 | Unbounded SSE `pending` buffer in `validatedSSEStream.ts` + missing `redirect: "manual"` & timeout in `systemOneClient.ts` | High | Offline Node 18 stream tests + `gen.pollinations.ai/test/text/validated-sse-and-system-one-hardening.test.ts` ($0 live) | `solution252-text-sse-buffer-and-system-one-hardening` (`41ee3ea`) | fork [#275](https://github.com/NamanSoni78/pollinationsai/pull/275) |
+| 253 | Unbounded `response.text()` reads on external/community text endpoints in `genericOpenAIClient.ts` and `responses/client.ts` | High | Offline Node 18 stream tests + `gen.pollinations.ai/test/text/bounded-text-read.test.ts` ($0 live) | `solution253-text-bounded-upstream-response-reads` (`7f2bb77`) | fork [#276](https://github.com/NamanSoni78/pollinationsai/pull/276) |
+| 254 | Dot-segment (`.` / `..`) URL path traversal in SDK (`deploySite`, `deleteSite`, `revokeKey`) and `polli-cli` (`sites`, `agents`, `my-models`) | Medium | Offline Node 18 tests + `packages/sdk/test/path-segment-validation.test.ts` & `packages/polli-cli/src/lib/path-segment.test.ts` ($0 live) | `solution254-sdk-cli-url-path-segment-traversal` (`a87545e`) | fork [#277](https://github.com/NamanSoni78/pollinationsai/pull/277) |
+| 255 | Missing fetch timeouts & `redirect: "manual"` in `@pollinations/auth` (`server.ts`), SDK (`authorizeDevice`, `PolliProvider`), and `polli-cli` (`api.ts`, `errors.ts`) | Medium | Offline Node 18 verification + `packages/auth/test/fetch-hardening.test.ts` ($0 live) | `solution255-auth-sdk-cli-fetch-timeouts-and-redirects` (`45c816b`) | fork [#278](https://github.com/NamanSoni78/pollinationsai/pull/278) |
+
+**Spend:** `$0` live spend (bounty key unused; strictly offline source audit & isolated unit verification).
