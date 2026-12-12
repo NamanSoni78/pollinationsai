@@ -1,4 +1,5 @@
 import { ensureUpstreamOk } from "@shared/error.ts";
+import { readResponseText } from "@shared/response-bytes.ts";
 import { CreateDecisionRequestSchema } from "@shared/schemas/decisions.ts";
 import {
     type CompletionUsage,
@@ -19,6 +20,14 @@ const DOCS_URL = "https://docs.typesafe.ai/api";
 const HEYGEN_DECISION_MODEL = "heygen/heygen-decision-1";
 const REQUEST_EXAMPLE =
     '{"state":"My payouts have been failing for 3 days.","questions":{"department":{"type":"choice","instructions":"Which team should handle this?","criteria":{"billing":"Payment issues","technical":"Product failures"}},"is_urgent":{"type":"noul","instructions":"Does this convey urgency?"}}}';
+
+// The decisions upstream carries the provider's server-side key, so its fetch
+// needs the same guards as the rest of the provider surface: a hung endpoint
+// must not pin the isolate past this deadline, and a redirecting one must not
+// have the key re-sent to a second origin. Decision answers are a small JSON
+// envelope, bounded like the other JSON bodies (MCP_MAX_BODY_BYTES).
+const SYSTEMONE_TIMEOUT_MS = 30_000;
+const MAX_SYSTEMONE_RESPONSE_BYTES = 4 * 1024 * 1024;
 
 type SystemOneResponse = {
     model: string;
@@ -398,6 +407,13 @@ function serviceError(message: string, status: number): ServiceError {
     return error;
 }
 
+function systemOneResponseTooLarge(total: number): ServiceError {
+    return serviceError(
+        `Decision endpoint response exceeded ${MAX_SYSTEMONE_RESPONSE_BYTES} bytes (saw ${total}).`,
+        502,
+    );
+}
+
 function nativeRequestError(detail: string): ServiceError {
     return serviceError(
         `${detail} The last user message's content must be the native TypeSafe request as JSON: ${REQUEST_EXAMPLE}. Docs: ${DOCS_URL}`,
@@ -506,9 +522,27 @@ export async function requestDecision(
                             model,
                         },
             ),
+            redirect: "manual",
+            signal: AbortSignal.timeout(SYSTEMONE_TIMEOUT_MS),
         });
+        // A followed redirect would re-send the provider's key to whatever
+        // origin the endpoint points at, so a manual 3xx is refused here
+        // before ensureUpstreamOk reads the body.
+        if (response.status >= 300 && response.status < 400) {
+            void response.body?.cancel().catch(() => {});
+            throw serviceError(
+                `${model} endpoint responded with a redirect (${response.status}); the decisions route requires a direct provider endpoint.`,
+                502,
+            );
+        }
         await ensureUpstreamOk(response, requestUrl);
-        const body = await response.json();
+        const body: unknown = JSON.parse(
+            await readResponseText(
+                response,
+                MAX_SYSTEMONE_RESPONSE_BYTES,
+                systemOneResponseTooLarge,
+            ),
+        );
         const result = gemini
             ? fromGeminiResponse(body, String(model))
             : openai
