@@ -631,17 +631,18 @@ const cliClient = (adapter: {
     };
 };
 
-const jsonTableIds =
-    (file: (ctx: McpContext) => string, table: string, ownedOnly = true) =>
-    (ctx: McpContext): string[] => {
-        const config = readJsonObject(file(ctx));
-        return ownedOnly
-            ? ownedEntryNames(config[table])
-            : Object.keys((config[table] ?? {}) as JsonObject);
-    };
-
 const claudeConfigFile = (ctx: McpContext) =>
     join(ctx.env.CLAUDE_CONFIG_DIR || ctx.home, ".claude.json");
+
+const geminiConfigFile = (ctx: McpContext) =>
+    join(ctx.home, ".gemini", "settings.json");
+
+const ampConfigFile = (ctx: McpContext) =>
+    join(
+        ctx.env.XDG_CONFIG_HOME ?? join(ctx.home, ".config"),
+        "amp",
+        "settings.json",
+    );
 
 const codexConfigToml = (ctx: McpContext) =>
     join(ctx.env.CODEX_HOME ?? join(ctx.home, ".codex"), "config.toml");
@@ -670,41 +671,21 @@ export const codexInstalledIds = (toml: string, baseUrl = BASE_URL) => {
 
 const CODEX_KEY_ENV = "POLLI_MCP_CODEX_API_KEY";
 
+/**
+ * Fail fast before any key is minted when the client's CLI is missing,
+ * mirroring the `mcp add` adapters: no point wiring a client the user
+ * cannot run.
+ */
+const cliPreflight =
+    (label: string, command: string, installHint: string) => () => {
+        if (!commandExists(command, process.env)) {
+            throw new Error(
+                `${label} CLI "${command}" was not found on PATH. ${installHint}`,
+            );
+        }
+    };
+
 const cliClients: McpClientAdapter[] = [
-    cliClient({
-        id: "claude-code",
-        label: "Claude Code",
-        description: "Claude Code (claude mcp add, user scope)",
-        target: {
-            command: "claude",
-            addArgs: (server, key) => [
-                "mcp",
-                "add",
-                "--scope",
-                "user",
-                "--transport",
-                "http",
-                server.id,
-                server.url,
-                "--header",
-                `Authorization: Bearer ${key}`,
-            ],
-            removeArgs: (serverId) => [
-                "mcp",
-                "remove",
-                "--scope",
-                "user",
-                serverId,
-            ],
-            installHint: "Install it from https://claude.com/claude-code.",
-            installedIds: jsonTableIds(claudeConfigFile, "mcpServers"),
-            configuredIds: jsonTableIds(claudeConfigFile, "mcpServers", false),
-            recoverKey: (ctx) =>
-                recoverKeyFromTable(
-                    readJsonObject(claudeConfigFile(ctx)).mcpServers,
-                ),
-        },
-    }),
     cliClient({
         id: "codex",
         label: "Codex CLI",
@@ -757,96 +738,73 @@ const cliClients: McpClientAdapter[] = [
             },
         },
     }),
-    cliClient({
-        id: "gemini",
-        label: "Gemini CLI",
-        description: "Gemini CLI (gemini mcp add, user scope)",
-        target: {
-            command: "gemini",
-            addArgs: (server, key) => [
-                "mcp",
-                "add",
-                "--scope",
-                "user",
-                "--transport",
-                "http",
-                server.id,
-                server.url,
-                "--header",
-                `Authorization: Bearer ${key}`,
-            ],
-            removeArgs: (serverId) => [
-                "mcp",
-                "remove",
-                "--scope",
-                "user",
-                serverId,
-            ],
-            installHint:
-                "Install it from https://github.com/google-gemini/gemini-cli.",
-            configuredIds: jsonTableIds(
-                (ctx) => join(ctx.home, ".gemini", "settings.json"),
-                "mcpServers",
-                false,
-            ),
-            installedIds: jsonTableIds(
-                (ctx) => join(ctx.home, ".gemini", "settings.json"),
-                "mcpServers",
-            ),
-            recoverKey: (ctx) =>
-                recoverKeyFromTable(
-                    readJsonObject(join(ctx.home, ".gemini", "settings.json"))
-                        .mcpServers,
-                ),
-        },
-    }),
-    cliClient({
-        id: "amp",
-        label: "Amp",
-        description: "Amp (amp mcp add)",
-        target: {
-            command: "amp",
-            addArgs: (server, key) => [
-                "mcp",
-                "add",
-                server.id,
-                server.url,
-                "--header",
-                `Authorization=Bearer ${key}`,
-            ],
-            removeArgs: (serverId) => ["mcp", "remove", serverId],
-            installHint: "Install it from https://ampcode.com.",
-            installedIds: jsonTableIds(
-                (ctx) =>
-                    join(
-                        ctx.env.XDG_CONFIG_HOME ?? join(ctx.home, ".config"),
-                        "amp",
-                        "settings.json",
-                    ),
-                "amp.mcpServers",
-            ),
-            configuredIds: jsonTableIds(
-                (ctx) =>
-                    join(
-                        ctx.env.XDG_CONFIG_HOME ?? join(ctx.home, ".config"),
-                        "amp",
-                        "settings.json",
-                    ),
-                "amp.mcpServers",
-                false,
-            ),
-            recoverKey: (ctx) => {
-                const config = readJsonObject(
-                    join(
-                        ctx.env.XDG_CONFIG_HOME ?? join(ctx.home, ".config"),
-                        "amp",
-                        "settings.json",
-                    ),
-                );
-                return recoverKeyFromTable(config["amp.mcpServers"]);
+];
+
+/**
+ * Claude Code, Gemini CLI and Amp took the bearer token as a `--header`
+ * ARGUMENT to their own `mcp add` CLIs, so the user's key was visible in the
+ * host's process list (`ps auxww`, /proc/<pid>/cmdline) to every local user —
+ * CWE-214. None of those CLIs offers a non-argv channel for header values,
+ * but their `mcp add` only writes a JSON entry into the config file these
+ * adapters already read for status and key recovery — so we write the same
+ * entry ourselves and the key never enters a child's argv. Codex keeps its
+ * genuinely argv-free `--bearer-token-env-var` flow above.
+ */
+const cliJsonClients: McpClientAdapter[] = [
+    {
+        ...jsonClient({
+            id: "claude-code",
+            label: "Claude Code",
+            description: "Claude Code (~/.claude.json user-scope mcpServers)",
+            target: {
+                file: claudeConfigFile,
+                table: "mcpServers",
+                entry: (server, key) => ({
+                    type: "http",
+                    ...urlEntry(server, key),
+                }),
             },
-        },
-    }),
+        }),
+        preflight: cliPreflight(
+            "Claude Code",
+            "claude",
+            "Install it from https://claude.com/claude-code.",
+        ),
+    },
+    {
+        ...jsonClient({
+            id: "gemini",
+            label: "Gemini CLI",
+            description: "Gemini CLI (~/.gemini/settings.json mcpServers)",
+            target: {
+                file: geminiConfigFile,
+                table: "mcpServers",
+                entry: urlEntry,
+            },
+        }),
+        preflight: cliPreflight(
+            "Gemini CLI",
+            "gemini",
+            "Install it from https://github.com/google-gemini/gemini-cli.",
+        ),
+    },
+    {
+        ...jsonClient({
+            id: "amp",
+            label: "Amp",
+            description: "Amp (~/.config/amp/settings.json amp.mcpServers)",
+            target: {
+                file: ampConfigFile,
+                table: "amp.mcpServers",
+                entry: urlEntry,
+            },
+        }),
+        preflight: cliPreflight(
+            "Amp",
+            "amp",
+            "Install it from https://ampcode.com.",
+        ),
+    },
 ];
 
 // Exported table matches the issue's priority list:
@@ -871,7 +829,10 @@ const PRIORITY = [
 ];
 
 const byId = new Map(
-    [...cliClients, ...jsonClients].map((client) => [client.id, client]),
+    [...cliClients, ...cliJsonClients, ...jsonClients].map((client) => [
+        client.id,
+        client,
+    ]),
 );
 
 export const MCP_CLIENTS: McpClientAdapter[] = PRIORITY.flatMap((id) => {
