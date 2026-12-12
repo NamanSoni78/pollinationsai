@@ -310,6 +310,9 @@ type ServerErrorEnvelope = {
 const MAX_ERROR_MESSAGE_LENGTH = 2000;
 const MAX_STACK_LENGTH = 12000;
 const MAX_UPSTREAM_BODY_LENGTH = 16000;
+// request_inputs serializes the (now bounded) collected body; the string is
+// capped so the ingest event can never grow with the caller's body again.
+const MAX_REQUEST_INPUTS_STRING_LENGTH = 16000;
 
 // Drizzle/D1 errors embed the failing SQL text and its bound parameters, which
 // include stored API key hashes. They belong in the logs, never in a response.
@@ -758,7 +761,10 @@ function toTinybirdErrorEvent(
             : undefined,
         model_requested: envelope.modelRequested,
         resolved_model_requested: envelope.resolvedModelRequested,
-        request_inputs: stringifyRequestInputs(envelope.requestInputs),
+        request_inputs: truncateString(
+            stringifyRequestInputs(envelope.requestInputs),
+            MAX_REQUEST_INPUTS_STRING_LENGTH,
+        ),
         user_id: envelope.userId,
         user_tier: envelope.userTier,
         api_key_id: envelope.apiKeyId,
