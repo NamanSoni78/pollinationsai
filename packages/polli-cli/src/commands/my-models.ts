@@ -453,7 +453,7 @@ const update = addPriceOptions(
     const key = requireKey();
     try {
         const updated = await gen<MyModel>(
-            `/account/my-models/${encodeURIComponent(id)}/update`,
+            `/account/my-models/${encodePathSegment(id, "model id")}/update`,
             {
                 apiKey: key,
                 method: "POST",
@@ -478,7 +478,7 @@ const remove = new Command("delete")
         const key = requireKey();
         try {
             await gen<{ id: string }>(
-                `/account/my-models/${encodeURIComponent(id)}`,
+                `/account/my-models/${encodePathSegment(id, "model id")}`,
                 {
                     apiKey: key,
                     method: "DELETE",
@@ -700,7 +700,7 @@ const health = new Command("health")
         try {
             const [report, owned] = await Promise.all([
                 gen<ModelHealthReport>(
-                    `/account/my-models/${encodeURIComponent(id)}/health`,
+                    `/account/my-models/${encodePathSegment(id, "model id")}/health`,
                     { apiKey: key },
                 ),
                 gen<{ data: MyModel[] }>("/account/my-models", { apiKey: key }),
