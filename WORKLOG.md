@@ -9828,3 +9828,14 @@ Fix journals the existing `0099_docs-oauth-client` migration (idx 99) with a cur
 ### Round 142 (2026-12-12, `upstream/main` `4378408`, `$0` live spend)
 - **#327 (`solution327-bedrock-guardrail-timeout-and-shield-bounds` → PR #377)**: Added `10 s` `FetchHttpHandler` + `abortSignal` timeout to `applyGuardrail()`, and added `redirect: "error"`, `256 KiB` `readResponseText()` cap, and `finally` body cancellation to `checkShield()` in `gen.pollinations.ai/src/utils/bedrock-guardrail.ts` (`2/2` offline tests passed).
 - **#328 (`solution328-economics-planning-drive-id-and-fetch-bounds` → PR #378)**: Added strict Drive `file.id` validation + `encodeURIComponent`, `redirect: "error"`, streaming JSON byte caps (`64 KiB`/`2 MiB`/`4 MiB`) with `finally` cancellation, and pagination bounds (`20` pages + repeated-token guard) in `operations/dashboards/economics/web/worker/planning.ts` (`3/3` offline tests passed).
+
+## Round 137 — 2026-12-12 (3-subagent parallel offline source audit on `upstream/main` `43784088`) → **issues 321–322 delivered** (fork PRs #367–#368)
+
+**Sync & Concurrency Dedup:** Ran 3 parallel read-only subagents across packages/workflows, operations/apps, and core billing/auth routes against `upstream/main` (`43784088`). Deduplicated against live `git ls-remote --heads fork` (skipping `solution311-private-and-agent-model-cache-isolation` and `solution318-news-deliver-media-url-ssrf-and-cap` claimed concurrently by sibling agents); delivered **#321–#322** with zero overlap.
+
+| # | Finding | Severity | Verification | Fix branch | PR |
+|---|---|---|---|---|---|
+| 321 | `.github/workflows/ci-pull-request-checks.yml`: `${{ steps.changed-files.outputs.files }}` shell interpolation & static `files<<EOF` `$GITHUB_OUTPUT` delimiters in `changed-files` / `gen-files` | High | Offline PyYAML parse + NUL-delimited `git diff -z` check (`$0` live) | `solution321-ci-workflow-expression-and-delimiter-guard` (`3bd88f69`) | fork [#367](https://github.com/NamanSoni78/pollinationsai/pull/367) |
+| 322 | `packages/polli-cli/src/commands/auth.ts`: unvalidated `verification_uri_complete` passed to OS `open()` + default redirect following / missing timeout on device-flow fetches | High | Offline `esbuild` + `node --test` (`packages/polli-cli/src/commands/auth.test.ts`, 4/4 pass, `$0` live) | `solution322-cli-device-verification-url-guard` (`c32fed3f`) | fork [#368](https://github.com/NamanSoni78/pollinationsai/pull/368) |
+
+**Spend:** `$0` live spend (strictly offline source audit & isolated unit tests).
