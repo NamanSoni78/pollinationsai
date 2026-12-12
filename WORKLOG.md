@@ -4292,3 +4292,19 @@ Consumed **232–237** (no remote branches deleted or overwritten). **Next free 
 | 240 | `gen.pollinations.ai/src/routes/e2b.ts` (`forwardPort` & `upstreamError`) buffers unbounded `502` (`response.clone().text()`) and error bodies from untrusted sandbox ports into Worker RAM + unguarded `logIn` `envd` fetch | High | Offline Node 18 RED→GREEN stream verification + regression test in `gen.pollinations.ai/test/e2b.test.ts` ($0 live) | `solution240-e2b-port-502-bounded-read-and-drain` (`ddedbb2`) | fork [#259](https://github.com/NamanSoni78/pollinationsai/pull/259) |
 
 **Spend:** `$0` live spend (bounty key unused; strictly offline source audit & isolated unit verification).
+
+---
+
+## Round 120 — 2026-12-12 (4-domain parallel offline source audit on `upstream/main` `15c191d`) → **issues 241–243 delivered** (fork PRs #264–#266)
+
+**Sync & Concurrency Dedup:** Re-aligned to `pollinations/pollinations` `main` (`15c191d`) and audited untouched areas of `apps/mcp/*`, `packages/mcp/src/`, `enter.pollinations.ai/src/routes/agents.ts`, and `gen.pollinations.ai/src/`. Dedup-checked against `fork/issues_mds` through #240 (dropping `audioService.js` #21/#173, `gen/routes/mcp.ts` body-limit #94/#160, and `falClient.ts` #87/#232 as already tracked). Delivered 3 zero-overlap fixes at indices **241–243**; `fork/main` left untouched (GitHub `merge-upstream` returned 409 conflict). **Next free index: 244.**
+
+### Verified & Delivered Issues (3)
+
+| # | Finding | Severity | Verification | Fix branch | PR |
+|---|---|---|---|---|---|
+| 241 | `enter.pollinations.ai/src/routes/agents.ts` (`POST /api/account/agents/:id/sync`) bypasses `isUserBanned` & `hiddenAt` guards and resurrects deleted Cloudflare Workers via delete-vs-sync TOCTOU race | High | Offline `esbuild` transpile + `node --test` (`1/1` pass, `$0` live) | `solution241-agents-sync-ban-hidden-and-delete-race` (`39fb768`) | fork [#264](https://github.com/NamanSoni78/pollinationsai/pull/264) |
+| 242 | `enter.pollinations.ai/src/routes/agents.ts` (`POST`/`PATCH /api/account/agents`) bypasses the 3-hour public publication cooldown and leaves stale `pendingVisibility`/`pendingAt` columns | Medium–High | Offline `esbuild` transpile + `node --test` (`1/1` pass, `$0` live) | `solution242-agents-publication-delay-and-pending-state` (`3b43c16`) | fork [#265](https://github.com/NamanSoni78/pollinationsai/pull/265) |
+| 243 | `packages/mcp/src/utils/coreUtils.js`, `models.js`, & `apps/mcp/code-mode/worker.js` lack fetch deadlines, `redirect: "manual"`, bounded reads, non-2xx body cancellation, and timeout abort propagation | Medium–High | `node --check` + offline `node --test` importing real modules (`3/3` pass, `$0` live) | `solution243-mcp-coreutils-deadlines-redirects-and-caps` (`28dc13a`) | fork [#266](https://github.com/NamanSoni78/pollinationsai/pull/266) |
+
+**Spend:** `$0` live spend (100% offline source audit & unit tests; bounty key unused).
