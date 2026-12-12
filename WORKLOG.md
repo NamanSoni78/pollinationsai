@@ -4076,3 +4076,23 @@ Consumed **212–215** (verified free via `git ls-remote` before pushing). **Nex
 ### Index accounting & concurrency discipline
 
 Consumed **200, 201, 202, 203** (verified free before branch push; honored sibling #199). **Next free index: 204.** No sibling branches modified or removed; `fork/main` untouched; `$0` live probe spend.
+
+## Round 115 — 2026-12-12 (4-domain offline parallel audit on `upstream/main` `55c52b2`): honored sibling `solution200`–`solution210` & `issue212`–`issue215` with zero overlap → **issues 211, 216, 217 delivered** (fork PRs #233, #234, #236)
+
+**Sync & Concurrency Dedup:** Audited `apps/mcp/*`, `gen.pollinations.ai/src/routes/` (realtime, audio, assemblyai, stem-separation, images), `enter.pollinations.ai/src/routes/` (auth/OAuth/Stripe/community/quests), and commit `97a4508` (GPT-6.3 Astra, audited **CLEAN**). Re-checked `git ls-remote --heads fork` and `fork/issues_mds` before pushing: sibling agents landed `solution200`–`solution210` (including `solution204-stripe-routes-central-auth-guard`, so our local Stripe CSRF/ban/staging draft was dropped without pushing) and `issue212`–`issue215` on `issues_mds`. Pushed 3 zero-overlap fix branches (`solution211`–`solution213`) and filed them as `issue211`, `issue216`, and `issue217` on `issues_mds` so no sibling report was overwritten. **Next free index: 218.**
+
+### Verified & Delivered Issues (3)
+
+| # | Finding | Severity | Verification | Fix branch | PR |
+|---|---|---|---|---|---|
+| 211 | `apps/mcp/composio/worker.js` missing `AbortSignal.timeout` on `callComposio` & `proxyRouter` + unbounded `response.json()` buffering on billed `usage_receipt` worker | High | Offline Node 24 RED→GREEN: `node --test apps/mcp/composio/worker.test.js` **11/11 PASS** (8 existing + 3 new) | `solution211-composio-mcp-fetch-deadlines-and-cap` (`cddb2b8`) | fork [#233](https://github.com/NamanSoni78/pollinationsai/pull/233) |
+| 216 | `gen.pollinations.ai/src/routes/audio.ts` (`fetchReferenceAudio`) omits `redirect: "manual"`, allowing `3xx` redirects to bypass `validateUserMediaUrl` (SSRF) | High | Offline Node 24 verification + Vitest suite (`reference-audio-redirect.test.ts`) | `solution212-audio-reference-redirect-ssrf` (`e008db8`) | fork [#234](https://github.com/NamanSoni78/pollinationsai/pull/234) |
+| 217 | `gen.pollinations.ai/src/routes/assemblyai-transcription.ts` fails open with `0s` billing when `audio_duration`/words absent + all 4 `fetch()` calls omit `AbortSignal.timeout` | High | Offline Node 24 verification + Vitest tests in `assemblyai-transcription.test.ts` | `solution213-assemblyai-duration-fail-closed-and-deadlines` (`1a9bf55`) | fork [#236](https://github.com/NamanSoni78/pollinationsai/pull/236) |
+
+### Deferred Candidates for Next Round (Not Filed)
+- `apps/mcp/exa/worker.js`: missing `AbortSignal.timeout` in `callExa()`, unbounded `response.json()`/`arrayBuffer()`, and uncapped `maxCharacters`.
+- `gen.pollinations.ai/src/audio/stem-separation.ts`: post-upstream output-duration floor disabled when upstream ZIP omits `Content-Length` (`Transfer-Encoding: chunked`).
+- `gen.pollinations.ai/src/routes/audio.ts` (`/voice-changer`, `/voice-isolator`), `stem-separation.ts`, `proxy.ts` (`/v1/images/edits`): missing pre-parse counted-byte `bodyLimit` before `resolveModel` calls `c.req.formData()`.
+- `apps/mcp/computer/src/server.ts`: concurrent `/tmp` wipe race across interleaved tool calls in the same Durable Object.
+
+**Spend:** `$0` live spend (bounty key unused; 100% offline source audit & unit tests).
