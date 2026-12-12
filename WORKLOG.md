@@ -4554,3 +4554,25 @@ Consumed **244–246** (no remote branches deleted or overwritten). **Next free 
 | 248 | `apps/mcp/code-mode/worker.js`: `boundedCode()` interpolates unparsed `normalizeCode(code)` into `try { const run = ... } catch`, allowing unbalanced braces to escape the in-sandbox `MAX_RESULT_CHARS` serialization and error-slicing caps before Workers RPC cloning | Medium–High | `node --test apps/mcp/code-mode/sandbox-isolation.test.js` — 4/4 passing (real V8 ES module pair isolation) + `esbuild` bundle check (`5.6kb`) | `solution248-code-mode-sandbox-wrapper-isolation` (`915ed81`) | fork [#292](https://github.com/NamanSoni78/pollinationsai/pull/292) |
 
 **Spend:** `$0` live spend (strictly offline source audit and isolated unit tests).
+
+---
+
+## Round 121 — 2026-12-12 (4-domain parallel offline source audit on `upstream/main` `4378408`) → **issues 271–274 delivered** (fork PRs #298–#301)
+
+**Sync & Concurrency Dedup:** Audited untouched `enter.pollinations.ai/src/routes/x402-keys.ts`, `packages/sdk/src/client.ts`, `packages/polli-cli/src/commands/sandbox/ssh.ts`, `shared/community-media.ts`, and untouched non-MCP apps. Verified zero topic overlap against all existing `fork/issues_mds` entries through #270; filed as **issues 271–274** (`solution255`–`solution258` branches pushed with unique descriptive suffixes). **Next free index: 275.**
+
+### Verified & Delivered Issues (4)
+
+| # | Finding | Severity | Verification | Fix branch | PR |
+|---|---|---|---|---|---|
+| 271 | `enter.pollinations.ai/src/routes/x402-keys.ts` & `x402-key-purchases.ts`: unsettled `/settle` failure leaks orphaned `$0` `apikey` and permanently bricks valid retries with `409 PAYMENT_USED` | High | Offline `esbuild` transpile + `node --test` (`1/1` pass, `$0` live) | `solution255-x402-unsettled-purchase-rollback` (`d06a9c7`) | fork [#298](https://github.com/NamanSoni78/pollinationsai/pull/298) |
+| 272 | `packages/sdk/src/client.ts` (`resolveImageItem`): full-read SSRF on unvalidated `item.url` + default `redirect: "follow"` + unbounded `arrayBuffer()` read | High | Offline `esbuild` bundle + `node --test` against `Pollinations.imageGenerate()` (`3/3` pass, `$0` live) | `solution256-sdk-resolve-image-ssrf-and-cap` (`baf2ae2`) | fork [#299](https://github.com/NamanSoni78/pollinationsai/pull/299) |
+| 273 | `packages/polli-cli/src/commands/sandbox/ssh.ts` (`sandboxUrl`, `runAsRoot`): cross-origin redirect `x-access-token` leak, unvalidated `sandboxID`/`domain` URL injection, missing timeout & unbounded read | High | Offline `esbuild` transpile + `node --test` (`1/1` pass, `$0` live) | `solution257-cli-sandbox-ssh-redirect-and-domain-guard` (`b6e4f3d`) | fork [#300](https://github.com/NamanSoni78/pollinationsai/pull/300) |
+| 274 | `shared/community-media.ts`: unbounded non-2xx error-body `response.text()` reads (Worker OOM) & missing inline `b64_json` 20 MB image cap | High | Offline `esbuild` transpile + `node --test` (`1/1` pass, `$0` live) | `solution258-community-media-error-body-and-b64-caps` (`37a95e2`) | fork [#301](https://github.com/NamanSoni78/pollinationsai/pull/301) |
+
+### Deferred Verified Candidates for Next Round (Zero Overlap)
+- `shared/client-ip.ts` + `shared/rate-limit.ts` + `shared/auth/api-key.ts` + `media.pollinations.ai/src/index.ts`: IPv6 `/64` rate-limit & `__key-guessing` bypass + `rateLimitAddress` missing `stripIPv4MappedPrefix`.
+- `apps/discord-bots/family/azure/interactions.ts` + `apps/discord-bots/polli/context.js`: unauthenticated `0.0.0.0` interaction server, dot-segment `interaction.token` traversal, unbounded concurrency/memory.
+- `enter.pollinations.ai/src/routes/app-lookup.ts`: validates `redirect_uri` before owner ban check (banned-key & allowlist oracle).
+
+**Spend:** `$0` live spend (100% offline source audit & unit tests; bounty key unused).
