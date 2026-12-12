@@ -4039,3 +4039,21 @@ No remote branches deleted or rewritten; the sibling's `solution195-198` branche
 
 ### Index accounting & concurrency discipline
 Consumed **206–210** (verified free via `git ls-remote` immediately before pushing). **Next free index: 211.** No sibling branches modified or removed; `fork/main` untouched; `$0` live-probe spend (all verification 100% offline).
+
+---
+
+## Round 114 — 2026-12-12: delivered queued candidates as issues 212–215 (async job refusal isolation, `requireAccountFunds` API key reservation, React SDK output sanitization, code-agent bounded source streaming & fetch deadlines)
+
+**Sync & concurrency:** Pre-push `git ls-remote` observed sibling branch `solution211-composio-mcp-fetch-deadlines-and-cap`; honored untouched and claimed free indices **212–215** with zero overlap.
+
+### Verified & Delivered Issues (4)
+
+| # | Finding | Severity | Verification | Fix Branch |
+|---|---|---|---|---|
+| 212 | `GenerationCoordinator.ts` leaks cross-account `402`/`429` refusals into shared `ASYNC_KEY` records and carries stale `ownerIds` across new runs | High | Code-verified + `esbuild` clean | `solution212-async-job-cross-account-refusal-isolation` (`65a2e96`) |
+| 213 | `requireAccountFunds` omits `atomicReserveApiKeyBalance`, allowing concurrent API-key budget bypass on `/e2b` and `/mcp` | High | Code-verified + `esbuild` clean across 4 files | `solution213-require-account-funds-apikey-reservation` (`aae4677`) |
+| 214 | React SDK `chat-transport.ts` replays unvalidated `response.output` into top-level `input` (history/role poisoning; CLI #175 counterpart) | High | Offline Node 18 + `esbuild`: **GREEN 3/3** (`sanitizeAssistantOutput`) | `solution214-sdk-react-chat-transport-output-sanitization` (`c6af5f5`) |
+| 215 | `code-agent.ts` `loadCodeAgentSource` buffers unbounded chunked/gzip bodies before 64 KiB check and omits `AbortSignal.timeout` on GitHub fetches | High | Offline Node 18 + `esbuild`: **RED** (`64 chunks`, `hasSignal=false`) → **GREEN 3/3** (`6 chunks`, `hasSignal=true`) | `solution215-code-agent-bounded-source-and-deadlines` (`4c0f895`) |
+
+### Index accounting & concurrency discipline
+Consumed **212–215** (verified free via `git ls-remote` before pushing). **Next free index: 216.** No sibling branches modified or removed; `fork/main` untouched; `$0` live-probe spend (100% offline verification).
