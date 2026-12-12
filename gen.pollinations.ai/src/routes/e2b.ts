@@ -176,6 +176,52 @@ const providerOrigin = (
 ) =>
     `https://${sandboxHost(sandboxID, port, isAzureSandbox(sandboxID) ? azureDomain(env) : null)}`;
 
+const E2B_CONTROL_TIMEOUT_MS = 30_000;
+const E2B_LOGIN_TIMEOUT_MS = 15_000;
+const MAX_ERROR_PREFIX_BYTES = 4096;
+
+async function readBoundedTextPrefix(
+    response: Response,
+    maxBytes = MAX_ERROR_PREFIX_BYTES,
+): Promise<string> {
+    const reader = response.body?.getReader();
+    if (!reader) {
+        return (await response.text()).slice(0, maxBytes);
+    }
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    try {
+        while (total < maxBytes) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            const remaining = maxBytes - total;
+            chunks.push(
+                value.byteLength > remaining
+                    ? value.subarray(0, remaining)
+                    : value,
+            );
+            total += Math.min(value.byteLength, remaining);
+        }
+    } finally {
+        await reader.cancel().catch(() => {});
+    }
+    const combined = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+        combined.set(chunk, offset);
+        offset += chunk.byteLength;
+    }
+    return new TextDecoder().decode(combined);
+}
+
+function withFetchDeadline(
+    signal: AbortSignal | null | undefined,
+    timeoutMs: number,
+): AbortSignal {
+    const timeout = AbortSignal.timeout(timeoutMs);
+    return signal ? AbortSignal.any([signal, timeout]) : timeout;
+}
+
 function e2b(env: CloudflareBindings, path: string, init: RequestInit = {}) {
     path = path.replace(
         /^(\/(?:v2\/)?sandboxes\/)([^/?]+)/,
@@ -184,7 +230,12 @@ function e2b(env: CloudflareBindings, path: string, init: RequestInit = {}) {
     if (isAzurePath(path)) return azureE2b(env, path, init);
     const headers = new Headers(init.headers);
     headers.set("x-api-key", env.E2B_API_KEY ?? "");
-    return fetch(`${E2B_API}${path}`, { ...init, headers });
+    return fetch(`${E2B_API}${path}`, {
+        ...init,
+        headers,
+        redirect: "manual",
+        signal: withFetchDeadline(init.signal, E2B_CONTROL_TIMEOUT_MS),
+    });
 }
 
 // Relays the caller's request with the team key in place of theirs.
@@ -224,7 +275,7 @@ async function readJson<T>(c: E2bContext): Promise<Partial<T>> {
 
 // A failed call of our own is never the caller's fault: their key was fine.
 async function upstreamError(response: Response) {
-    const detail = (await response.text()).slice(0, 300);
+    const detail = (await readBoundedTextPrefix(response, 1024)).slice(0, 300);
     return new HTTPException(502, {
         message: `E2B returned ${response.status}: ${detail}`,
     });
@@ -235,7 +286,10 @@ async function getSandbox(
     id: string,
 ): Promise<SandboxDetail | null> {
     const response = await e2b(env, `/sandboxes/${encodeURIComponent(id)}`);
-    if (response.status === 404) return null;
+    if (response.status === 404) {
+        await response.body?.cancel().catch(() => {});
+        return null;
+    }
     if (!response.ok) throw await upstreamError(response);
     return response.json<SandboxDetail>();
 }
@@ -515,9 +569,14 @@ async function extendLease(
     idleTimeout?: number | null,
 ): Promise<Response> {
     const startTime = new Date();
-    if (typeof timeout !== "number" || !(timeout >= 0)) {
+    if (
+        typeof timeout !== "number" ||
+        !Number.isFinite(timeout) ||
+        timeout < 0 ||
+        timeout > MAX_TIMEOUT_SECONDS
+    ) {
         throw new HTTPException(400, {
-            message: "timeout must be a number of seconds",
+            message: `timeout must be a finite number between 0 and ${MAX_TIMEOUT_SECONDS} seconds`,
         });
     }
     const now = startTime.getTime();
@@ -761,6 +820,8 @@ async function logIn(c: E2bContext, sandbox: CreatedSandbox) {
             method: "POST",
             headers: { "x-access-token": sandbox.envdAccessToken ?? "" },
             body: form,
+            redirect: "manual",
+            signal: AbortSignal.timeout(E2B_LOGIN_TIMEOUT_MS),
         },
     );
     if (!response.ok) throw await upstreamError(response);
@@ -1660,7 +1721,8 @@ async function forwardPort(
     // A small body (a webhook's) is kept for sending again, should the
     // sandbox have stopped inside the cached lease.
     const length = request.headers.get("content-length");
-    const small = length !== null && Number(length) <= 1_000_000;
+    const small =
+        length !== null && /^\d+$/.test(length) && Number(length) <= 1_000_000;
     const replay =
         request.body === null
             ? request
@@ -1675,7 +1737,9 @@ async function forwardPort(
     if (
         woken !== cached ||
         response.status !== 502 ||
-        !(await response.clone().text()).includes("sandbox was not found")
+        !(await readBoundedTextPrefix(response.clone())).includes(
+            "sandbox was not found",
+        )
     ) {
         return response;
     }
