@@ -9507,3 +9507,17 @@ Issues **298–301 consumed-then-withdrawn** (branches deleted; numbers retired 
 | 310 | `apps/agents/weaver/organizer.py` & `run.sh`: unhandled `date.fromisoformat()` crash on malformed external draft PR titles + `GITHUB_EVENT` `E2BIG` overflow (>128 KiB) | Medium–High | Offline `bash -n` + `python3 -m unittest apps/agents/weaver/test_organizer.py` (`28/28` passing, `$0` live) | `solution280-weaver-invalid-date-and-event-file` (`02b7106d`) | fork [#336](https://github.com/NamanSoni78/pollinationsai/pull/336) |
 
 **Spend:** `$0` live spend (100% offline source audit & isolated unit tests; bounty key unused).
+
+---
+
+## Round 132 — 2026-12-12 (3-domain parallel offline source audit on `upstream/main` `4378408`) → **issues 307–309 delivered** (fork PRs #337–#339)
+
+**Sync & Concurrency Dedup:** Audited untouched `gen.pollinations.ai/src/image/models/` (newly added paid media adapters) and `apps/discord-bots/` via 3 parallel offline read-only subagents against `upstream/main` (`4378408`). Re-verified live `fork/issues_mds` and `git ls-remote --heads fork` before pushing; skipped sibling-covered items (`291`, `295`–`297`) with zero overlap and preserved all sibling branches and `fork/main` history.
+
+| # | Finding | Severity | Verification | Fix branch | PR |
+|---|---|---|---|---|---|
+| 307 | Post-paid settlement loss (`billedUsage` dropped on post-billing failures) across 6 newly added `paidOnly` media adapters (`ltxFastVideoModel`, `ltxVideoModel`, `falMiniMaxH3Image`, `ideogramVectorModel`, `heygenAvatar6Model`, `seedanceFlashVercelModel`) | High | Offline `esbuild` transpile (7/7) + `node --test` (`6/6` pass, `$0` live) | `solution307-paid-media-postpaid-settlement-sweep` (`a0dc757`) | fork [#337](https://github.com/NamanSoni78/pollinationsai/pull/337) |
+| 308 | Pre-upstream Worker OOM DoS via unbounded concurrent reference buffering (`falMiniMaxH3Image` 16×20 MiB & `ideogramVectorModel` 5×20 MiB) + unvalidated `upload_url`/`image.url` PUT/GET & missing redirect/timeout guards in `ideogramVectorModel` | High | Offline `esbuild` transpile + `node --test` (`4/4` pass, `$0` live) | `solution308-minimax-ideogram-reference-cap-and-upload-guard` (`92537cf`) | fork [#338](https://github.com/NamanSoni78/pollinationsai/pull/338) |
+| 309 | `apps/discord-bots/family/src-functional/api.ts` non-aborting `Promise.race` timeout/timer leak + unbounded axios buffering/redirects, plus `catgpt`/`opposite-prompt` unbounded axios `arraybuffer`, default redirects, and uncancelled `publishImage()` response bodies | Medium–High | Offline `esbuild` transpile (3/3) + `node --test` (`3/3` pass, `$0` live) | `solution309-discord-bots-axios-abort-and-response-caps` (`517b0ce`) | fork [#339](https://github.com/NamanSoni78/pollinationsai/pull/339) |
+
+**Spend:** `$0` live spend (100% offline source audit and isolated unit tests; test API key unused).
