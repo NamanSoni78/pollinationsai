@@ -7,10 +7,6 @@ import {
 
 const COMPOSIO_API_URL = "https://backend.composio.dev/api/v3.1";
 const COMPOSIO_TOOL_CALL_RATE = "composio.tool_call.v1";
-// The most actions one multi-execute call is billed for. Composio's own UI
-// batches a few actions; everything past this cap still runs upstream but is
-// not billed to the platform or the caller beyond it.
-const MAX_MULTI_EXECUTE_TOOLS = 25;
 
 class ComposioFailure extends Error {
     constructor(status, message, cost = 0) {
@@ -236,12 +232,9 @@ function routerUsage(payload, status) {
         payload.params.name === "COMPOSIO_MULTI_EXECUTE_TOOL" &&
         status >= 200 &&
         status < 300;
-    // One multi-execute call is a handful of actions. The units are also the
-    // bill, so without a cap one request fans a caller-chosen count of
-    // Composio actions onto the platform key.
     const units = billable
         ? Array.isArray(tools)
-            ? Math.min(Math.max(1, tools.length), MAX_MULTI_EXECUTE_TOOLS)
+            ? Math.max(1, tools.length)
             : 1
         : 0;
     return {
@@ -253,27 +246,33 @@ function routerUsage(payload, status) {
     };
 }
 
-/**
- * The tool names the platform's Composio surface defines. The hosted tool
- * router answers other names too (REMOTE_BASH, REMOTE_WORKBENCH, per-app
- * tools once an app is connected), and those execute under the platform's
- * Composio key — so anything outside this set is refused before proxying
- * instead of settled at zero. Only MULTI_EXECUTE executes connected apps,
- * and it keeps its per-tool billing as it is.
- */
-const PROXIED_TOOLS = new Set([
-    "COMPOSIO_MULTI_EXECUTE_TOOL",
+// The hosted router also runs tools it doesn't list (remote bash, the
+// workbench, each connected app's tools) on the platform's Composio account.
+// Only calls to these are proxied.
+const ROUTER_TOOLS = new Set([
     "COMPOSIO_SEARCH_TOOLS",
     "COMPOSIO_GET_TOOL_SCHEMAS",
     "COMPOSIO_MANAGE_CONNECTIONS",
+    "COMPOSIO_MULTI_EXECUTE_TOOL",
 ]);
 
 async function proxyRouter(request, userId, payload, env, fetchImpl) {
-    if (payload?.method === "tools/call") {
-        const name = payload.params?.name;
-        if (typeof name !== "string" || !PROXIED_TOOLS.has(name)) {
-            throw new ComposioFailure(400, "Unknown Composio tool");
-        }
+    // A POST carries one JSON-RPC message (possibly a response, which has no
+    // method); GET, HEAD and DELETE carry none. Batches are refused.
+    const isPost = request.method === "POST";
+    if (
+        isPost &&
+        (typeof payload !== "object" ||
+            payload === null ||
+            Array.isArray(payload))
+    ) {
+        throw new ComposioFailure(400, "Invalid MCP request");
+    }
+    if (
+        payload?.method === "tools/call" &&
+        !ROUTER_TOOLS.has(payload.params?.name)
+    ) {
+        throw new ComposioFailure(400, "Unknown Composio tool");
     }
     const incomingSession = request.headers.get("mcp-session-id");
     let session;
@@ -311,10 +310,8 @@ async function proxyRouter(request, userId, payload, env, fetchImpl) {
         response = await fetchImpl(session.mcp.url, {
             method: request.method,
             headers,
-            body:
-                request.method === "GET" || request.method === "HEAD"
-                    ? undefined
-                    : request.body,
+            // The body as sent: re-encoding would round large numbers.
+            body: isPost ? request.body : undefined,
             redirect: "manual",
         });
     } catch {
