@@ -145,11 +145,29 @@ export async function runReplicatePrediction<TInput, TOutput>(
             ? `${predictionDeadlineMinutes}m`
             : `${predictionDeadlineMinutes * 60}s`,
     });
-    const pollUrl =
-        prediction.urls?.get || `${API_BASE}/predictions/${prediction.id}`;
-    const cancelUrl =
-        prediction.urls?.cancel ||
-        `${API_BASE}/predictions/${prediction.id}/cancel`;
+    const apiOrigin = new URL(API_BASE).origin;
+    const pinReplicateUrl = (candidate: string | undefined, fallback: string) => {
+        if (!candidate) return fallback;
+        try {
+            const parsed = new URL(candidate);
+            if (
+                parsed.origin === apiOrigin &&
+                !parsed.username &&
+                !parsed.password
+            ) {
+                return parsed.toString();
+            }
+        } catch {}
+        return fallback;
+    };
+    const pollUrl = pinReplicateUrl(
+        prediction.urls?.get,
+        `${API_BASE}/predictions/${prediction.id}`,
+    );
+    const cancelUrl = pinReplicateUrl(
+        prediction.urls?.cancel,
+        `${API_BASE}/predictions/${prediction.id}/cancel`,
+    );
 
     while (
         prediction.status === "starting" ||
@@ -256,6 +274,7 @@ async function replicateFetch<T>(
             headers,
             body: args.body ? JSON.stringify(args.body) : undefined,
             signal: args.signal,
+            redirect: "manual",
         });
     } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
