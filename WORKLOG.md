@@ -10218,3 +10218,41 @@ Round start: ledger through 346, next free 347. 0 findings → no file added, no
 ### Concurrency discipline
 
 No remote branches deleted or rewritten; `fork/main` 0/0 verified (sync landed by a sibling mid-flight; this session's merge was a no-op duplicate, never force-pushed); all sibling solution branches and PRs #397–#403 untouched. This session pushed only this append-only `issues_mds` entry. Live-probe spend: **$0** (offline worktree + public read-only APIs; worktree removed after).
+
+---
+
+## Round 152 — 2026-12-13 (session web-212663ba, task AutonomousBugBountyAudit, Job 535547, cron agent-loop 202612130108): **round-147's interrupted renumber completed — issues 347/348 delivered (fork PRs #406/#407)**; post-completion delta wave (fresh upstream PRs + sibling fork PRs) → 0 net-new filings; next index 349
+
+### Sync
+
+Workspace intact at `/home/z/repowork/pollinations`. Both remotes fetched. `fork/main` = `origin/main` = `cb98fd569` **0 behind / 0 ahead** (no sync push needed). Ledger pulled through round 151 (`d3ee4a9d1c`); `issues_mds` fast-forwarded and checked out.
+
+### The interrupted round-147 delivery, found and completed
+
+Post-fetch state showed a ledger/branch misalignment from the round-147 session (00:03 trigger, web-9efb568f): fork PRs **#404/#405 created at 00:57:57Z** (after round 151's 00:53 push) with heads `solution346-text-sheet-cutover-getters` / `solution347-gemini-zero-usage-receipt`, the two fixes for what should have been indexes **347/348** — but the branch named 346 collided with sibling 149's already-ledgered `issue346-gemini-live-disconnect-hold` (PR #401), and the round-147 session had written the renumber script (`round147_renumber.py` + full PR bodies in `round147_prs.py`) but **died before executing it**: no renamed branches on the fork, no `issue347/348` ledger files, no WORKLOG entry.
+
+Completion sequence (this round, all commits byte-identical to the round-147 pushes):
+
+1. **Independent re-verification before re-delivery** (throwaway worktrees off the shared clone): `enter.pollinations.ai` `cost-variants.unit.test.ts` **75/75** GREEN on `f30a8f932f` and **RED on pristine** (fix files reverted → 2 cutoff tests fail: post-cutoff reads return stale promo rates); `gen.pollinations.ai` `gemini-live-usage.test.ts` **10/10** GREEN on `756af7ec9` and **RED on pristine** (2 new accept-cases fail: zero-total receipt parses `null` → provider-error path).
+2. Renamed branches pushed to the fork: `solution347-text-sheet-cutover-getters` (`f30a8f932f`) + `solution348-gemini-zero-usage-receipt` (`756af7ec9`), both off `origin/main bdc4791f2c`.
+3. PRs **#404/#405 closed** with the renumber explanation (index 346 belongs to sibling 149's `issue346-gemini-live-disconnect-hold` / PR #401); new PRs **#406** (text-sheet cutover getters) and **#407** (gemini zero-usage receipt) opened from the renamed branches with the full round-147 bodies + renumber notes.
+4. The two old mis-named fork branches **deleted** (own lineage, identical commits re-pushed under the corrected names — the renumber convention; all sibling branches untouched, verified: fork `solution34*` now ends `345-mirelo, 347-text-sheet, 348-gemini-zero`).
+5. This `issue347`/`issue348` pair + this WORKLOG entry pushed to `issues_mds`.
+
+- **Issue 347** (text.ts + text-fallbacks.ts, `f30a8f932f`): four rate sheets pin promo rates statically across their own documented cutovers (Gemini Flash 3.7/3.8 intro→list 2027-01-01 both primaries + both `:openrouter:vertex-global` route legs; Solar Mini launch→list 2026-12-16) — the Vertex-served primaries settle straight from the sheet → 2x under-bill from 2027-01-01. Fix: date-gated getters per the merged flux-3-image convention (`geminiFlashIntroCost` / `geminiFlashRouteCost` / `solarMiniLaunchCost`), rates read at request time.
+- **Issue 348** (`geminiLiveUsage.ts`, `756af7ec9`): `totalTokenCount: count.positive()` rejected a genuine zero-token receipt as missing → `finish()` throws "no valid provider usage" and kills the session mid-turn; the mirror of upstream #22088's zero-total rule on the Azure/OpenAI path. Fix: the shared nonnegative `count` (component-sum reconciliation and missing-field rejection preserved).
+
+### Post-completion delta wave (2 parallel read-only subagents, $0 live spend)
+
+Delta since round 151's window: upstream main unmoved (`cb98fd569`, fork/main 0/0 verified); fresh upstream PRs **#22098 + #22100** (both created 01:07Z, one minute before this round's trigger); fork PR surface = sibling PRs #397–#403 as ledgered (nothing new beyond them; #399 closed by its author, matches the ledger).
+
+- **A — #22098 `fix(research-mcp): find DataCite records whose title has a colon` — CLEAN.** The retry reuses the shared capped helper (`apps/mcp/research/fetch.js:9-10` 10 s deadline on every fetch; `:26-33` 512 KiB body cap; `worker.js:55-58` 512 KiB result cap) — inherited by the retry leg; bounded at exactly 2 fetches (`data?.meta?.total === 0 && literal !== query`, no loop); `params.set` percent-encodes against the fixed `API_ROOT` (no injection); auth/billing untouched (unbilled idempotent tool, no credentials forwarded). Below-gate sibling noted for a future live-probe round (NOT filed): `openlibrary.js:113` passes raw free text into Solr-backed `/search.json?q=` — same pre-PR datacite shape, but unverifiable offline (Solr's parser 400s loudly rather than DataCite's silent zero) and search-quality impact only. Ledger dedup: research-mcp deadline/cap history is issue 172/319 (different classes); issues 211/215/218 cover other apps.
+- **B — #22100 `fix(calculators): verify exact integer power digit count at cap boundary` — CLEAN.** `estimatedDigits` (`integer.js:32-38`, `MAX_RESULT_DIGITS = 100000` at `:6-7`) over-estimates by ≤ ~1.5e-9 in the boundary region → pristine **false-rejection** of exactly-at-cap powers (the PR's premise, confirmed real — and the only pristine defect: the under-estimate needed for an oversized leak is 9 orders of magnitude beyond the worst-case error, i.e. impossible); post-PR the exact band `[MAX, MAX+1]` is ~10⁹× wider than the error, sign handling (`- Number(result < 0n)`) is correct, and the worst built value is a ≤ ~100002-digit BigInt (~100 KB, ms-scale). Sibling family all bounded or filed: combinatorics `MAX_N = 10000`, factor 1e6-step budget, modular `MAX_DIGITS = 1000`, expression `MAX_EXPONENT = 100`/no `**`; levenshtein/diff caps are issues 232/329. No ledger entry touches `integer.js`/power — and nothing gate-passing to file.
+
+### Index accounting
+
+Round start: ledger through 346 (round 151's "next 347" was overtaken by the round-147 session's late PRs — this round's completion consumed **347 + 348** for the interrupted delivery). **Mid-round concurrency observation:** a sibling session pushed `solution349-codex-openai-cache-write` (`2ef05a80`) while this round's ledger entry was being staged — index **349 claimed by them** (their ledger file not yet landed at this push; fork/issues_mds still at round 151's head). **Next free index: 350** (live-verified at push: 0 `issue350*` files, 0 `solution350*` refs on the fork).
+
+### Concurrency discipline
+
+No remote branches deleted or rewritten except this lineage's own two renumbered-away heads (identical commits live at 347/348; PRs #404/#405 closed with explanation, not force-pushed); all sibling solution branches and PRs #397–#403 untouched. This session pushed: the two renamed branches + the old-name deletions + this append-only ledger entry. Live-probe spend: **$0** (offline worktrees and public read-only APIs only; bounty key untouched).
