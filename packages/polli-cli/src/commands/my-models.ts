@@ -109,6 +109,22 @@ function addPriceOptions(command: Command): Command {
     return command;
 }
 
+/** Model ids as the server defines them (enter routes/community-endpoints.ts
+ * mints crypto.randomUUID(), a single URL segment of hex and hyphens).
+ * Anything else — dots, slashes, '?' or '#' — would steer the credentialed
+ * request off /account/my-models: encodeURIComponent leaves '.' unescaped,
+ * so an id of ".." already normalizes one segment away on the wire. */
+const MODEL_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+const requireModelId = (id: string): string => {
+    if (!MODEL_ID.test(id)) {
+        fail(
+            `Model id must be 1-64 letters, digits, "_" or "-" (the server mints UUIDs), not ${JSON.stringify(id)}`,
+        );
+    }
+    return id;
+};
+
 function readPriceOptions(opts: Record<string, unknown>) {
     const prices: Partial<Record<PriceOptionKey, number>> = {};
     for (const key of PRICE_OPTION_KEYS) {
@@ -451,6 +467,7 @@ const update = addPriceOptions(
         ),
 ).action(async (id, opts) => {
     const key = requireKey();
+    requireModelId(id);
     try {
         const updated = await gen<MyModel>(
             `/account/my-models/${encodeURIComponent(id)}/update`,
@@ -476,6 +493,7 @@ const remove = new Command("delete")
     .argument("<id>", "Model id")
     .action(async (id) => {
         const key = requireKey();
+        requireModelId(id);
         try {
             await gen<{ id: string }>(
                 `/account/my-models/${encodeURIComponent(id)}`,
@@ -697,6 +715,7 @@ const health = new Command("health")
     .argument("<id>", "Model id")
     .action(async (id) => {
         const key = requireKey();
+        requireModelId(id);
         try {
             const [report, owned] = await Promise.all([
                 gen<ModelHealthReport>(

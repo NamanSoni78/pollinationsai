@@ -4,6 +4,7 @@ import { Command } from "commander";
 import { gen, requireKey } from "../lib/api.js";
 import {
     ExitSignal,
+    fail,
     getOutputMode,
     printError,
     printInfo,
@@ -81,6 +82,22 @@ export function agentBody(
     };
 }
 
+/** Agent ids as the server defines them (enter routes/agents.ts mints
+ * crypto.randomUUID(), a single URL segment of hex and hyphens). Anything
+ * else — dots, slashes, '?' or '#' — would steer the credentialed request
+ * off /account/agents: encodeURIComponent leaves '.' unescaped, so an id
+ * of ".." already normalizes one segment away on the wire. */
+const AGENT_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+const requireAgentId = (id: string): string => {
+    if (!AGENT_ID.test(id)) {
+        fail(
+            `Agent id must be 1-64 letters, digits, "_" or "-" (the server mints UUIDs), not ${JSON.stringify(id)}`,
+        );
+    }
+    return id;
+};
+
 function printAgents(agents: Agent[]): void {
     if (getOutputMode() === "json") {
         printResult(agents);
@@ -137,6 +154,7 @@ const get = new Command("get")
     .argument("<id>", "Agent id")
     .action(async (id) => {
         const key = requireKey();
+        requireAgentId(id);
         try {
             const agent = await gen<Agent>(
                 `/account/agents/${encodeURIComponent(id)}`,
@@ -213,6 +231,7 @@ const update = new Command("update")
     .option("--visibility <visibility>", "Agent visibility: private or public")
     .action(async (id, opts) => {
         const key = requireKey();
+        requireAgentId(id);
         const body = agentBody(opts.config, opts);
         try {
             const agent = await gen<Agent>(
@@ -244,6 +263,7 @@ const remove = new Command("delete")
     .argument("<id>", "Agent id")
     .action(async (id) => {
         const key = requireKey();
+        requireAgentId(id);
         try {
             await gen<{ id: string }>(
                 `/account/agents/${encodeURIComponent(id)}`,
@@ -264,6 +284,7 @@ const sync = new Command("sync")
     .argument("<id>", "Agent id")
     .action(async (id) => {
         const key = requireKey();
+        requireAgentId(id);
         try {
             const result = await gen<{
                 updated: boolean;

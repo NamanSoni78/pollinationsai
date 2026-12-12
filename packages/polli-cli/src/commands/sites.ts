@@ -8,6 +8,7 @@ import { gen, requireKey } from "../lib/api.js";
 import { mimeTypeFor } from "../lib/mime.js";
 import {
     ExitSignal,
+    fail,
     getOutputMode,
     printError,
     printInfo,
@@ -29,6 +30,23 @@ type UploadSession = {
     uploadUrl: string;
     jwt: string;
     buckets: string[][];
+};
+
+/** Site names as the server defines them (enter routes/sites.ts: one
+ * lowercase DNS label, and SiteNameSchema also refuses "--"). The regex
+ * also keeps '.', '/', '?' and '#' out of the URL path: encodeURIComponent
+ * leaves '.' unescaped, so a name of ".." would normalize the credentialed
+ * request off /account/sites on the wire. Reserved names stay the server's
+ * call — they are policy, not a format the CLI can pin. */
+const SITE_NAME = /^[a-z][a-z0-9-]{1,30}[a-z0-9]$/;
+
+const requireSiteName = (name: string): string => {
+    if (!SITE_NAME.test(name) || name.includes("--")) {
+        fail(
+            `Site name must be 3-32 lowercase letters, digits and hyphens, starting with a letter, without "--", not ${JSON.stringify(name)}`,
+        );
+    }
+    return name;
 };
 
 export type SiteFile = {
@@ -175,6 +193,7 @@ const deploy = new Command("deploy")
     .option("--verify", "Check every published file against the local build")
     .action(async (dir: string, opts: { name: string; verify?: boolean }) => {
         const key = requireKey();
+        requireSiteName(opts.name);
         const files = collectSiteFiles(resolve(dir));
         const manifest = Object.fromEntries(
             files.map((file) => [
@@ -251,6 +270,7 @@ const remove = new Command("delete")
     .argument("<name>", "Site name")
     .action(async (name: string) => {
         const key = requireKey();
+        requireSiteName(name);
         try {
             await gen(`/account/sites/${encodeURIComponent(name)}`, {
                 method: "DELETE",
