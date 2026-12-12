@@ -9756,3 +9756,30 @@ Fix journals the existing `0099_docs-oauth-client` migration (idx 99) with a cur
 **Landing tracker (audit byproduct — still RED on upstream `4378408`, fixes live only as unmerged fork branches):** #232 levenshtein (286 ms sync CPU repro), #243 coreUtils fetchWithAuth (no signal/redirect + unbounded error reads), #248 code-mode wrapper interpolation, #79 ask-jev no IP limiter, #292 rrule transition walk (2423 ms repro).
 
 **Index accounting:** next free index **325** (re-verify live before claiming). **Spend:** `$0` live spend (strictly offline source audit & isolated unit tests; bounty key unused).
+
+---
+
+## Round 140 — 2026-12-12 (session web-69bbd665 continuation, 6-subagent parallel audit on `upstream/main` `4378408`) → **0 new gate-passing bugs (honest zero) + issue-1 reland delivered** (fork PR #370) + 3 ledger updates (issues 1 / 141 / 269)
+
+**Sync & state:** fresh clone of upstream @ `4378408810` (unchanged from Round 136's base — 0 new upstream commits); fork remote added and both fetched. `fork/main` contains `origin/main` as ancestor (its extra commits are sibling solution-PR merges — no force-push, findings preserved). `issues_mds` checked out at live tip `c33308dbcf`; 326+ issue MDs enumerated (indices now live to **322** — siblings advanced 306→322 during this session; all untouched). Next free round number: 140 (137 already claimed by a sibling session).
+
+### Audit wave (6 parallel subagents, read-only / $0 live spend)
+
+| Domain (agent) | Verdict |
+|---|---|
+| A — external open upstream PRs (24 adjudicated: #22066/#22050/#22048/#22045/#22027 + 19 others incl. #21932/#21446 re-check) | **0 gate-passing** — all CLEAN/BY-GATE; honesty items recorded: PR #21446 head contains two literal corruptions (unmergeable, CI-failing) worth re-review after any typo-fix; #22048/#22045 are competing implementations of the same news fix |
+| B — never-claimed-files sweep (2,334-file inventory vs 326 MDs + 2.1 MB worklog) | **0 gate-passing** — residual never-claimed = tests/frontend/static/hardened operator tooling; ~30 network-facing files read line-by-line, all clean (http.js redirect re-validation, ask-jev bearer gate, unsubscribe HMAC, code-agent credentials-out-of-isolate, presenter strips ciphertext, request-id minted server-side, push-generation-secrets 0600+execFileSync) |
+| C — apps/ long-tail (coverage map: every app ≥1 mention or deep-read; 10 zero-mention agents read end-to-end) | **0 gate-passing** — below-gate recorded: recursive input scanners (RangeError ≥2k-deep JSON) in 5 router agents (self-inflicted 500, caught pre-billing); askpolli.mjs unbounded PR-diff read (bounded by job timeout); nomic-player unclamped proposal (self-inflicted) |
+| D — packages/SDK/CLI/UI/sites frontends | **0 gate-passing** — one live vuln found = **issue 269** (news-banner `javascript:` XSS on session-bearing enter origin) — confirmed duplicate with unmerged fix; everything else dedup'd or below-gate |
+| E — gen routes cross-cutting interactions (6 classes incl. param smuggling, mid-chain invariants, multi-key semantics, header asymmetries) | **0 gate-passing** — strongest lead (chat→media entry priced ~0) dedup'd to **issue 141**; #296 model-status deadline = sibling filing confirmed still live; below-gate: `/v1/messages` double-counts its own edge rate-limit bucket |
+| F — live API behavioral probes (~57 probe groups, ≈0.00002 Pollen spend) | **0 new findings** — all high-impact anomalies map to filed issues: **issue 1/34 pre-auth cache STILL LIVE** (fresh keyless-replay evidence, 3 surfaces incl. `/v1/messages`), **issue 8/48 upstreamHost/upstreamBody disclosure STILL LIVE** (platform provider `portkey.myceli.ai` in a 400 body); positively verified deployed: multipart type guards, model-404 collapse, `/register` token gate, MCP auth |
+
+### Verification deep-dives (main agent)
+
+1. **Issue-141 rediscovery run to ground:** built the reland first (RED→GREEN ported test), then discovered the test **passes 2/2 on pristine HEAD** — the executor-side `mediaRequestPrice` + wallet-hold reservation now prices chat-media requests at their own options (402 "$0.3200" on the overdraft direction, admitted on the affordable one). **Verdict: behaviorally closed upstream**; reland branch discarded pre-push; ledger updated (fork PR #157 marked superseded). Honest negative result recorded.
+2. **Issue-1 reland (delivered):** original `solution1` (fork PR #1, merged into fork/main 2026-11-17, never upstream) **conflicts at HEAD** (`text-cache.ts` evolved); bug **live-confirmed today** by agent F. Delivered `reland1-preauth-text-cache-identity-partition` off `4378408`: text-cache-only caller partition (`resolveCacheAuth` via shared read-only helper, `rememberValid: true` so a MISS reaches D1 once; keyed entries → `caller:<key-id>` + `generationCachePrivate`; anonymous sharing preserved). **Media cache deliberately left shared** — upstream `d940f84f05` (2026-12-11) documents keyless cached-image serving as intended, so the media leg is out of scope by upstream decision. Verification: `test/preauth-cache-partition.test.ts` 3 tests — RED on pristine (`'HIT'` vs `'MISS'`; `'public, max-age=31536000, immutable'` vs `'private, no-store'`), GREEN on branch; regressions 109/109 cache-family + 24/24 dedup/async-jobs; `tsc --noEmit` clean. **Fork PR [#370](https://github.com/NamanSoni78/pollinationsai/pull/370)** → `main`. Upstream PR attempt → **403 "Resource not accessible by personal access token"** (token lacks upstream `pull_requests:write`) — fork PR per fallback protocol (same as rounds 135/136).
+3. **Issue-269 status:** fix branch still merges cleanly at HEAD (merge-tree dry-run, zero conflicts) — PR #289 merge-ready; ledger updated (remaining action = upstream adoption).
+
+**Index accounting:** no new issue index consumed this round (0 gate-passing findings; reland pattern consumes none, cf. Round 135's reland152). Sibling branches `solution307`–`solution322` and their PRs untouched; no findings branches removed.
+
+**Spend:** ≈0.00002 Pollen live (agent F's two 1-token probes, cap 0.05 respected); main agent $0 (strictly offline worker tests).

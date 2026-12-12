@@ -56,3 +56,12 @@ Both assertions RED on unpatched source (stash-verified: `expected 500 to be 402
 - Native-route behavior is byte-identical (`mediaRequestPrice` is now a two-line wrapper over the same closure).
 - The executor's list re-check keeps its role: the entry now prices the primary model exactly, and each listed model is still re-priced per attempt in the durable run.
 - Community models reached via chat keep the average (their definitions price from self-reported usage — deliberately not quoted), same as the native `/image/` route's community handling.
+
+## Update (Round 140 — 2026-12-12): re-verified behaviorally CLOSED at upstream HEAD `4378408` — recommend not merging fork PR #157 as-is
+
+The entry-gate mount gap is still visible in code at HEAD (`mediaResponses`' inner chain still mounts no `mediaRequestPrice`), but the **executor-side reservation now prices these requests at their own options**, closing both harms from the original filing. Verified by running the original filing's test (ported to HEAD as a RED→GREEN probe): `test/media-chat-price.test.ts` — 2/2 passing **on pristine HEAD**:
+
+- Overdraft direction (pack balance $0.15, mocked 7-day average $0.10, own quote 720p×4 s = $0.32): the durable executor's `mediaRequestPrice` + wallet-hold reservation refuses with **402 citing "$0.3200"** — no overdraft.
+- Over-refusal direction (average $5.00, wallet $0.50): admitted (not 402) — no over-refusal.
+
+Residual at HEAD is a latency-window nit only (the entry gate admits before the executor reserves, bounded by the wallet-hold's atomic reservation). Verdict: **closed upstream; fork PR #157 (merged into fork/main 2026-11-29) is superseded** — merging it would double-mount pricing on an already-covered path. This session deliberately did NOT reland it (the reland branch built during verification was discarded before any push; no remote state touched).

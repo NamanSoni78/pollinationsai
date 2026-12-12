@@ -49,3 +49,7 @@ itemLink("New SDK [Docs](javascript:throw/onerror=alert/+document.cookie) shippe
 ## Index accounting
 
 Consumed **269** (no sibling branch touched; live `ls-remote` re-checked before push). Sibling branches 260–268 untouched.
+
+## Update (Round 140 — 2026-12-12): XSS still live at HEAD `4378408`; fix branch is merge-ready as-is
+
+Re-verified live-code by round 137-D: the `javascript:` href path (`enter.pollinations.ai/frontend/src/components/news-faq/news-index.ts:80` regex-extracted href with no scheme check → `InlineLink` renders non-http hrefs as-is on the session-bearing enter origin, fed from PR-derived news JSON) is still present at HEAD. `solution269-news-link-javascript-uri-xss` **still merges cleanly** at HEAD `4378408` (verified via `git merge-tree --write-tree` dry-run — zero conflicts). No reland needed: PR [#289](https://github.com/NamanSoni78/pollinationsai/pull/289) is merge-ready; the remaining action is upstream adoption, not new code.
