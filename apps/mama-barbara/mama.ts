@@ -77,6 +77,77 @@ const userOf = (id: number) => (state[id] ??= { barbaras: [] });
 
 // Bots created before their owner finished signing in.
 const waitingBots = new Map<number, TgUser>();
+const FETCH_TIMEOUT_MS = 15_000;
+const PHOTO_TIMEOUT_MS = 30_000;
+const MAX_API_RESPONSE_BYTES = 1024 * 1024;
+const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
+
+async function readBoundedBytes(
+    res: Response,
+    maxBytes: number,
+): Promise<Uint8Array> {
+    const contentLength = Number(res.headers.get("content-length"));
+    if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+        await res.body?.cancel().catch(() => {});
+        throw new Error(`Response exceeded ${maxBytes} bytes`);
+    }
+    if (!res.body) {
+        const buf = new Uint8Array(await res.arrayBuffer());
+        if (buf.byteLength > maxBytes) {
+            throw new Error(`Response exceeded ${maxBytes} bytes`);
+        }
+        return buf;
+    }
+    const reader = res.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    try {
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            total += value.byteLength;
+            if (total > maxBytes) {
+                await reader.cancel().catch(() => {});
+                throw new Error(`Response exceeded ${maxBytes} bytes`);
+            }
+            chunks.push(value);
+        }
+    } catch (error) {
+        await reader.cancel().catch(() => {});
+        throw error;
+    }
+    const out = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+        out.set(chunk, offset);
+        offset += chunk.byteLength;
+    }
+    return out;
+}
+
+async function readBoundedText(
+    res: Response,
+    maxBytes = MAX_API_RESPONSE_BYTES,
+): Promise<string> {
+    return new TextDecoder("utf-8").decode(await readBoundedBytes(res, maxBytes));
+}
+
+async function fetchBoundedJson<T>(
+    url: string,
+    init: RequestInit = {},
+    maxBytes = MAX_API_RESPONSE_BYTES,
+    timeoutMs = FETCH_TIMEOUT_MS,
+): Promise<T> {
+    const res = await fetch(url, {
+        ...init,
+        redirect: "error",
+        signal: AbortSignal.timeout(timeoutMs),
+    });
+    const text = await readBoundedText(res, maxBytes);
+    if (!res.ok) throw new Error(`${res.status} ${text.slice(0, 300)}`);
+    return JSON.parse(text) as T;
+}
+
 const signingIn = new Set<number>();
 
 async function tg<T = unknown>(
@@ -86,15 +157,19 @@ async function tg<T = unknown>(
 ) {
     const res = await fetch(
         `https://api.telegram.org/bot${token}/${method}`,
-        params instanceof FormData
-            ? { method: "POST", body: params }
-            : {
-                  method: "POST",
-                  headers: { "content-type": "application/json" },
-                  body: JSON.stringify(params),
-              },
+        {
+            ...(params instanceof FormData
+                ? { method: "POST", body: params }
+                : {
+                      method: "POST",
+                      headers: { "content-type": "application/json" },
+                      body: JSON.stringify(params),
+                  }),
+            redirect: "error",
+            signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+        },
     );
-    const body = (await res.json()) as {
+    const body = JSON.parse(await readBoundedText(res)) as {
         ok: boolean;
         result: T;
         description?: string;
@@ -131,8 +206,10 @@ async function gen<T>(
             "content-type": "application/json",
         },
         body: init.body && JSON.stringify(init.body),
+        redirect: "error",
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
-    const body = await res.text();
+    const body = await readBoundedText(res);
     if (!res.ok) throw new Error(`${res.status} ${body.slice(0, 300)}`);
     return (body ? JSON.parse(body) : undefined) as T;
 }
@@ -148,19 +225,16 @@ async function signIn(from: TgUser) {
     if (signingIn.has(from.id)) return;
     signingIn.add(from.id);
     try {
-        const code = await fetch(`${ENTER}/api/device/code`, {
+        const code = await fetchBoundedJson<{
+            device_code: string;
+            user_code: string;
+            interval: number;
+            expires_in: number;
+        }>(`${ENTER}/api/device/code`, {
             method: "POST",
             headers: { "content-type": "application/json" },
             body: JSON.stringify({ scope: SCOPE }),
-        }).then(
-            (r) =>
-                r.json() as Promise<{
-                    device_code: string;
-                    user_code: string;
-                    interval: number;
-                    expires_in: number;
-                }>,
-        );
+        });
         await say(
             from.id,
             `Sign in to Pollinations. Your Barbaras run on your account and use your balance. On the next page, clear the expiry: your Barbaras stop when my access ends. Its budget starts at $${SIGN_IN_BUDGET} for all of them together, computers included; raise or clear it to let them spend more.`,
@@ -181,20 +255,20 @@ async function signIn(from: TgUser) {
         const until = Date.now() + code.expires_in * 1000;
         while (Date.now() < until) {
             await sleep(wait * 1000);
-            const token = await fetch(`${ENTER}/api/device/token`, {
+            const tokenRes = await fetch(`${ENTER}/api/device/token`, {
                 method: "POST",
                 headers: { "content-type": "application/json" },
                 body: JSON.stringify({
                     device_code: code.device_code,
                     grant_type: "urn:ietf:params:oauth:grant-type:device_code",
                 }),
-            }).then(
-                (r) =>
-                    r.json() as Promise<{
-                        access_token?: string;
-                        error?: string;
-                    }>,
-            );
+                redirect: "error",
+                signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+            });
+            const token = JSON.parse(await readBoundedText(tokenRes)) as {
+                access_token?: string;
+                error?: string;
+            };
             if (token.access_token) {
                 const user = userOf(from.id);
                 user.key = token.access_token;
@@ -284,9 +358,9 @@ async function botLinkView(from: TgUser): Promise<View> {
         ? `${name}_barbara_bot`
         : `barbara_${from.id}_bot`;
     const chosen = userOf(from.id).size ?? DEFAULT_SIZE;
-    const pricing = (await fetch(`${GEN}/alpha/e2b/pricing`).then((r) =>
-        r.json(),
-    )) as Pricing;
+    const pricing = await fetchBoundedJson<Pricing>(
+        `${GEN}/alpha/e2b/pricing`,
+    );
     const sizes = Object.keys(SIZES).map((template) => {
         const size = pricing.templates[template];
         return {
@@ -949,9 +1023,19 @@ async function setPhoto(owner: TgUser, b: Barbara, fileId: string) {
     const file = await tg<{ file_path: string }>("getFile", {
         file_id: fileId,
     });
-    const photo = await fetch(
+    const photoRes = await fetch(
         `https://api.telegram.org/file/bot${TOKEN}/${file.file_path}`,
-    ).then((r) => r.blob());
+        {
+            redirect: "error",
+            signal: AbortSignal.timeout(PHOTO_TIMEOUT_MS),
+        },
+    );
+    if (!photoRes.ok) {
+        await photoRes.body?.cancel().catch(() => {});
+        throw new Error(`Telegram file download failed (${photoRes.status})`);
+    }
+    const photoBytes = await readBoundedBytes(photoRes, MAX_PHOTO_BYTES);
+    const photo = new Blob([photoBytes]);
     const form = new FormData();
     form.set(
         "photo",
