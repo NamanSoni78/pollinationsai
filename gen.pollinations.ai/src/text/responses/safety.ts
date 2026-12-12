@@ -12,13 +12,25 @@ function collectTextParts(value: unknown, targets: SafetyTextTarget[]): void {
         if (!rawPart || typeof rawPart !== "object") continue;
         const part = rawPart as Record<string, unknown>;
         if (
-            (part.type === "input_text" || part.type === "output_text") &&
+            (part.type === "input_text" ||
+                part.type === "output_text" ||
+                part.type === "text") &&
             typeof part.text === "string"
         ) {
             targets.push({
                 text: part.text,
                 set: (text) => {
                     part.text = text;
+                },
+            });
+        } else if (
+            part.type === "refusal" &&
+            typeof part.refusal === "string"
+        ) {
+            targets.push({
+                text: part.refusal,
+                set: (refusal) => {
+                    part.refusal = refusal;
                 },
             });
         }
