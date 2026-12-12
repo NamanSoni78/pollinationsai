@@ -24,7 +24,7 @@ import {
     createCompletionAudioSecondsUsage,
     PROVIDER_BILLING_HEADERS,
 } from "@shared/registry/usage-headers.ts";
-import { readResponseBytes } from "@shared/response-bytes.ts";
+import { readResponseBytes, readResponseText } from "@shared/response-bytes.ts";
 import { SafeSchema } from "@shared/schemas/safety.ts";
 import { validateUserMediaUrl } from "@shared/user-media-url.ts";
 import {
@@ -2159,6 +2159,7 @@ export async function generateLyria3Clip(opts: {
     const endpoint = `https://aiplatform.googleapis.com/v1beta1/projects/${projectId}/locations/global/interactions`;
     const rawResponse = await fetch(endpoint, {
         method: "POST",
+        signal: AbortSignal.timeout(120_000),
         headers: {
             Authorization: `Bearer ${accessToken}`,
             "Content-Type": "application/json; charset=utf-8",
@@ -2169,7 +2170,25 @@ export async function generateLyria3Clip(opts: {
         }),
     });
     const response = await ensureUpstreamOk(rawResponse, endpoint);
-    const result = (await response.json()) as LyriaInteractionResponse;
+    const resultText = await readResponseText(
+        response,
+        64 * 1024 * 1024,
+        (total) =>
+            new UpstreamError(502 as ContentfulStatusCode, {
+                message: `Lyria response too large: ${total} bytes`,
+                requestUrl: new URL(endpoint),
+            }),
+    );
+    let result: LyriaInteractionResponse;
+    try {
+        result = JSON.parse(resultText) as LyriaInteractionResponse;
+    } catch (error) {
+        throw new UpstreamError(502 as ContentfulStatusCode, {
+            message: "Lyria returned a malformed JSON response",
+            cause: error,
+            requestUrl: new URL(endpoint),
+        });
+    }
     const audio = result.outputs?.find(
         (output) =>
             output.type === "audio" &&
@@ -2180,6 +2199,12 @@ export async function generateLyria3Clip(opts: {
     if (result.status !== "completed" || !audio?.data) {
         throw new UpstreamError(502 as ContentfulStatusCode, {
             message: "Lyria returned no completed MP3 audio output",
+            // Vertex bills one fixed-price clip unit as soon as it reports
+            // "completed", even when the audio payload is missing.
+            billedUsage:
+                result.status === "completed"
+                    ? { completionAudioTokens: 1 }
+                    : undefined,
         });
     }
 
