@@ -4516,3 +4516,20 @@ Consumed **244–246** (no remote branches deleted or overwritten). **Next free 
 - **ops/CI (AUDIT-H):** 43 workflows + wrangler + Dockerfiles swept; the one near-miss (PR-controlled filenames into `run:` in `ci-pull-request-checks.yml:141-146` + its `bash -c deploy.json` twin at :419) rejected at gate — zero privilege delta while the job stays secret-free; env-channel before anyone adds secrets/cache-write there.
 
 **Spend:** `$0` live spend (bounty key unused; strictly offline source audit, isolated unit tests, and npm registry access to install vendor CLIs for config-format verification). **Next free index: 269** (re-verify via live `git ls-remote` before pushing).
+
+## Round 127 — 2026-12-12 (parallel offline source audit on `upstream/main` `4378408810`): honored siblings up to `solution268` → **issues 269–270 delivered** (fork PRs #289–#290)
+
+**Sync & Concurrency Dedup:** Re-fetched `origin/main` (`4378408810`) and `fork` (live max `solution268` at claim time; siblings 259–268 delivered issues — `infra-watch`, `polli-cli ssh`, `azure-port-wake`, `enter-discord`, `sites-dispatch`, `github-quest`, `lyria3`, `tinybird`, `executor`, `kling-fluxmax-fal-poll-pinning`, `mcp argv keys` — none touched `news-faq` or `veoVideoModel`, verified via `diff-tree` before claiming 269/270). Coverage map rebuilt from the full issue corpus (281 docs + WORKLOG 4,385 lines) → genuinely untouched areas: enter frontend `news-faq`, `packages/ui` link primitives, shared/http, gen image model adapters (veo), ops scripts. 4 parallel read-only subagents swept them.
+
+**Gate-rejected near-misses (documented, not filed):** falClient FAILED-status infinite poll — **already fixed** (existing corpus test `falClientFailedStatus.test.ts`); `qwenImageModel` edit-path `actualModel` mismatch — issue 190 territory; CSRF on media remove (soft-hide only, id-gated); Origin-spoof analytics beacons (counter pollution only); first-party fetch timeout gaps on fixed destinations.
+
+### Verified & Delivered Issues (2)
+
+| # | Finding | Severity | Verification | Fix branch | PR |
+|---|---|---|---|---|---|
+| 269 | News banner `itemLink` extracts a markdown link via raw regex and passes `match[2]` verbatim to `<InlineLink href>`, bypassing react-markdown's `urlTransform` — a `javascript:` URI in a merged PR title (news pipeline feeds `index.json`) becomes a clickable XSS link on `enter.pollinations.ai/news` **and `/sign-in`** | Medium–High (XSS on auth origin) | Isolated RED→GREEN: `javascript:`/`data:`/`vbscript:`/`//evil` cases red on verbatim unpatched fn, 6/6 green patched (incl. https+relative pass-through) | `solution269-news-link-javascript-uri-xss` (`8028864`) | fork [#289](https://github.com/NamanSoni78/pollinationsai/pull/289) |
+| 270 | Veo Vertex `pollVeoOperation` budget is attempt-counted (`maxAttempts=90 // 3 minutes max`) but backoff grows to 30s cap → ~34–40 min hold, not 3; poll fetch has no `AbortSignal.timeout`; non-OK branch reads error body unbounded | Medium–High (worker hold + paid-op overrun; wall-clock vs documented budget) | Offline backoff-math repro (`2,057,314ms > 180,000ms` claimed) + deadline-loop GREEN; single-file diff, no kling/fluxMax overlap with sibling 267 | `solution270-veo-poll-deadline-and-bounded-reads` (`483c6a6`) | fork [#290](https://github.com/NamanSoni78/pollinationsai/pull/290) |
+
+**Index accounting:** consumed **269–270** (live `ls-remote` re-verified before each push; no sibling branch deleted/rewritten). **Next free index: 271** (re-verify live before pushing).
+
+**Spend:** `$0` live (bounty key unused — strictly offline source audit and isolated unit tests).
