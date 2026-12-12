@@ -220,3 +220,12 @@
 | R144-F | Blind-spot audit (invoice-verification, currency-router, computer, CommunityCatalog, gpu) | AGENT DIED (turn limit) — scope re-covered by overlap + R144-F2 |
 | R144-F2 | Invoice-verification deep-read (money path, 7 hunt classes) | Clean end-to-end (Stripe-signed webhook, server-created invoice ids, idempotent batch credit, fail-closed); 4 below-gate residuals |
 | Main | Verified HappyWan personally (registry read + PoC rerun 9/9 + fix-check), delivered solution333 (+6 lines, RED→GREEN 14/14, image suite 1196/1196, tsc clean) → fork PR #383; repaired sibling issue326 MD onto issues_mds (lost push); WORKLOG/AGENT_PROGRESS round 144 | delivered; $0 live spend; next free index 334 |
+
+## Round 147 — 2026-12-13 (session web-9efb568f continuation, task AutoSecAudit_Pollinations, Job 536170)
+
+| Agent | Scope | Status |
+|---|---|---|
+| Main (post-recycle re-sync) | re-clone + fetch + 4-commit delta audit (0f574fc02f/6679fbdb9c/52d1bdc679/bdc4791f2c); fork/main FF push 6679fbdb9c→52d1bdc679 | complete — all 4 fix-only (polli CLI ×2, UI accept wildcard, SDK 202 typed error), zero new attack surface |
+| Main (deferred-queue graduation) | round-146 items 2+3 with live fal pricing facts (public model pages, read-only) | issue 344 delivered (heygen-video-1 both tiers synced, RED 4/4→GREEN, PR #397) + issue 345 delivered (mirelo cutover getter, RED 2/3→GREEN, PR #398) |
+| Main (kling re-adjudication) | round-146 item 1 vs fal's live pages | BELOW GATE — v3 std 0.084/0.126 + pro 0.112/0.168 + $0.14/unit all exactly at parity today; receipt-less hardening lead re-deferred with evidence (needs a live receipt; questPollenOnly 402s on paidOnly) |
+| Main (audio busy-gate) | round-146 item 4 | still blocked on #21974 merge — not pre-filed |
