@@ -9647,3 +9647,12 @@ Fix journals the existing `0099_docs-oauth-client` migration (idx 99) with a cur
 **Re-queued after tool outages:** git-history secret scan (R127-A), OAuth/device/consent cross-implementation divergence (R127-H).
 
 **Spend:** `$0` live spend (bounty key unused; offline audits, sqlite/wrangler/drizzle-kit sims, npm registry read-only GETs for provenance verification). **Next free: issue 316 / branch 315** (re-verify both via live `git ls-remote` + `issues/` listing before claiming).
+
+## Round 136 — 2026-12-12 (3-domain parallel offline source audit on `upstream/main` `437840881`): **issues 310–312 delivered** (fork PRs #352–#354)
+
+- **Sync & Dedup:** Audited `apps/mcp/`, `gen.pollinations.ai/src/middleware/`, and `enter.pollinations.ai/src/` against `upstream/main` (`437840881`) via 3 parallel read-only subagents. Left `fork/main` untouched (ahead of upstream with merged PRs) and verified zero overlap with all existing sibling branches/issues.
+- **Delivered:**
+  - **#310** (`solution310-visuals-mcp-empty-boundingbox-billing`, `b252bfe7b`, [PR #352](https://github.com/NamanSoni78/pollinationsai/pull/352)): Classified null/zero-dimension `element.boundingBox()` renders in `apps/mcp/visuals/worker.js` as billed `422` (`ToolFailure`) instead of unbilled `502` (`cost: 0`), locked Mermaid `themeCSS` in `secure`, and added 2 offline regression tests (`worker.test.js` RED → GREEN, `12/12` passing).
+  - **#311** (`solution311-private-and-agent-model-cache-isolation`, `06cb375b1`, [PR #353](https://github.com/NamanSoni78/pollinationsai/pull/353)): Propagated `privateOwnerId` on `ModelVariables["model"]` in `gen.pollinations.ai/src/middleware/model.ts`, enforced `Cache-Control: private, no-store` and owner-partitioned cache keys in `text-cache.ts` and `media-cache.ts` for agent runs (`cacheScope`) and private/owner-reserved models, skipped orphan R2 writes on streaming single-use runs, and added offline regression tests (`3/3` passing).
+  - **#312** (`solution312-enter-analytics-public-d1-rate-limit`, `5411b705c`, [PR #354](https://github.com/NamanSoni78/pollinationsai/pull/354)): Added `"/api/analytics/"` to `PUBLIC_D1_ROUTES` in `enter.pollinations.ai/src/index.ts` to gate unauthenticated `/api/analytics/{page-view,website-page-view}` requests behind `PUBLIC_ROUTE_IP_RATE_LIMITER` and `PUBLIC_ROUTE_RATE_LIMITER` before D1 session lookup / Tinybird ingest (`1/1` offline RED → GREEN).
+- **Live-probe spend:** `$0` (100% offline source audit and isolated unit tests; bounty key unused).
