@@ -188,7 +188,7 @@ for (const modern of [false, true])
             assert.equal(init.headers.Authorization, undefined);
             assert.equal(init.headers.Cookie, undefined);
             assert.match(init.headers["User-Agent"], /hello@pollinations.ai/);
-            assert.equal(init.redirect, "follow");
+            assert.equal(init.redirect, "manual");
             assert.ok(init.signal instanceof AbortSignal);
             return Response.json(expected);
         });
