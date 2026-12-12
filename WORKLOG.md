@@ -4576,3 +4576,15 @@ Consumed **244–246** (no remote branches deleted or overwritten). **Next free 
 - `enter.pollinations.ai/src/routes/app-lookup.ts`: validates `redirect_uri` before owner ban check (banned-key & allowlist oracle).
 
 **Spend:** `$0` live spend (100% offline source audit & unit tests; bounty key unused).
+
+## Round 128 — 2026-12-12 (parallel offline source audit on `upstream/main` `437840881`): **issues 259–261 (infra-watch & GPU workers) delivered** (fork PRs #294–#296)
+
+**Scope & Dedup:** Audited untouched `operations/monitoring/infra-watch/`, `operations/infrastructure/gpu/`, `packages/sdk/src/`, and `apps/discord-bots/` via 3 parallel read-only subagents against `upstream/main` (`437840881`). Verified zero overlap with sibling branches/issues (`packages/sdk` and `apps/discord-bots` had no new high-impact non-duplicate bugs). Branches were pushed as `solution259`–`solution261` (matching pre-push `ls-remote` slot after `solution257`; no sibling branches or issue files overwritten).
+
+| # | Finding | Verification | Fix branch | PR |
+|---|---|---|---|---|
+| 259 | Unbounded `res.text()` in `infra-watch/src/probes.js` allows untrusted community model probes to OOM-crash the singleton `Watch` DO and prevent failure backoff | Offline RED→GREEN (`node --experimental-global-webcrypto --test src/probes.test.js`, 20/20 pass) | `solution259-infra-watch-bounded-probe-reads` (`9071913f0`) | fork [#294](https://github.com/NamanSoni78/pollinationsai/pull/294) |
+| 260 | `infra-watch/src/delivery.js` reads `res.json()` outside `withTimeout`, leaks error bodies, and sleeps uncapped on `429` — can wedge `Watch` `exclusive()` lease | Offline RED→GREEN (`node --test src/delivery.test.js`, 17/17 pass) | `solution260-infra-watch-delivery-body-timeout-and-cap` (`e11781797`) | fork [#295](https://github.com/NamanSoni78/pollinationsai/pull/295) |
+| 261 | Non-constant-time / fail-open `x-backend-token` auth across `dreamshaper`, `flux`, `klein`, `zimage` GPU workers + unbounded inference/reference decode inputs in `flux` & `klein` | Offline RED→GREEN (`python3 -m unittest operations/infrastructure/gpu/test_worker_hardening.py`, 3/3 pass) | `solution261-gpu-workers-constant-time-token-and-bounds` (`7eec7773a`) | fork [#296](https://github.com/NamanSoni78/pollinationsai/pull/296) |
+
+**Spend:** `$0` live spend (offline source audit and isolated unit tests only).
