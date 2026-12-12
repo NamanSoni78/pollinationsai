@@ -4442,3 +4442,7 @@ Consumed **244–246** (no remote branches deleted or overwritten). **Next free 
 | 255 | Missing fetch timeouts & `redirect: "manual"` in `@pollinations/auth` (`server.ts`), SDK (`authorizeDevice`, `PolliProvider`), and `polli-cli` (`api.ts`, `errors.ts`) | Medium | Offline Node 18 verification + `packages/auth/test/fetch-hardening.test.ts` ($0 live) | `solution255-auth-sdk-cli-fetch-timeouts-and-redirects` (`45c816b`) | fork [#278](https://github.com/NamanSoni78/pollinationsai/pull/278) |
 
 **Spend:** `$0` live spend (bounty key unused; strictly offline source audit & isolated unit verification).
+
+## Round 117 (Base: `4378408`)
+- **#264** `solution264-github-profile-quest-pagination-timeout-and-drain` (`8168251`, [PR #283](https://github.com/NamanSoni78/pollinationsai/pull/283)): Capped `fetchPublicRepoStars` pagination (`MAX_REPO_PAGES = 10`), added early exit past threshold, validated `githubId`, and added `redirect: "manual"`, `AbortSignal.timeout`, and error-body cancel in `enter.pollinations.ai/src/services/quests/groups/github-profile.ts` (3/3 offline `node --test` RED→GREEN, $0 live spend).
+- **#265** `solution265-enter-tinybird-analytics-fetch-timeouts-and-drain` (`c3b19bc`, [PR #284](https://github.com/NamanSoni78/pollinationsai/pull/284)): Added `redirect: "manual"`, `AbortSignal.timeout`, bounded 4 KiB error-body streaming, and response-body cancellation across `enter.pollinations.ai/src/services/tinybird.ts`, `referral.ts`, and `product-analytics.ts` (3/3 offline `node --test` RED→GREEN, $0 live spend).
