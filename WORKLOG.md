@@ -4470,4 +4470,21 @@ Consumed **244–246** (no remote branches deleted or overwritten). **Next free 
 
 ---
 
+## Round 125 — 2026-12-12 (session web-69bbd665, 5-subagent parallel audit on `upstream/main` `4378408`): honored sibling `solution200`–`solution265` with zero overlap → **issue 266 delivered** (fork PR #285)
 
+**Sync & Concurrency Dedup:** Fresh clone at upstream `4378408`; `fork/main` (`8d1e634`) verified as the sibling-maintained integration branch (merge-base = upstream HEAD — already aligned, no `--force-with-lease` push; all existing sibling branches preserved untouched). Full dedupe ledger rebuilt from `issues/` (#1–#257) + all `solution*` branches; live `git ls-remote` re-check at push time showed sibling `solution259` claimed mid-flight (fork max → 265), so this round's fix was re-indexed to **266** before pushing. 5 parallel read-only subagents: (a) fresh-range diff audit `15c191d..4378408` (4 substantive commits — clean; every fix verified complete, no new attack surface); (b) deferred-queue verification — all 4 leftover candidates confirmed already claimed by sibling branches `solution252/253/254/255` (argv-key item dedupe-covered by `solution53` and below-gate); (c) `apps/mcp/research` deep audit — clean (SSRF/deadlines/buffers/inputs all pinned); (d) 14-day changed-files sweep (661 commits / 1,872 files) — uncovered surface audited clean, 2 below-gate notes; (e) gen media-pipeline + generation-executor sweep — **1 gated finding**.
+
+### Verified & Delivered Issues (1)
+
+| # | Finding | Severity | Verification | Fix branch | PR |
+|---|---|---|---|---|---|
+| 266 | Generation-coordinator executor buffers the ENTIRE failed-run response body before the 64 KiB error-snapshot slice (`captureError` full `arrayBuffer()` read; plus the uncached-text `response.text()` leg) — attacker-sized community/provider error bodies can exhaust the single-threaded DO executor isolate and pin the job's coordination point; executor-side leg is guarded by no existing fetch-site cap family | High | Offline Workers Vitest RED (26,214,400 bytes pulled on a 25 MiB failed body) → GREEN (≤ 327,680; suite 4/4); `tsc --noEmit` clean; adjacent suites `generation-coordinator` + `async-jobs` + `media-responses` 56/56 ($0 live) | `solution266-executor-error-snapshot-bounded-read` (`42a0ed5`) | fork [#285](https://github.com/NamanSoni78/pollinationsai/pull/285) |
+
+### Below-gate ledger (recorded, not filed)
+- `enter.pollinations.ai/src/routes/account.ts` delegated key creation (#21806 feature) lets an `account:keys` API key mint `publishable` (`pk_`) OAuth app keys with caller-chosen redirect URIs + `earningsEnabled` — phishing/attribution surface only (no fund movement); product call, not a code bug.
+- `apps/mcp/code-mode/worker.js:146–176` validates Bearer presence, not validity — unrouted today (`workers_dev: false`); day-one finding if ever routed publicly.
+- `packages/sdk/src/client.ts:547/623` null-JSON derefs (image edit/generate legs) — crash-only in a shipped client; typed-error consistency extension of #21551/#22025, below gate.
+- `gen.pollinations.ai/src/media/library-receipts.ts:80` Tinybird receipt-ingest fetch lacks `AbortSignal.timeout` — LOW (first-party endpoint, queue retries).
+- Deferred-queue leftover: `polli-cli/src/mcp/clients.ts` passes the `sk_` key in argv for Claude Code / Gemini CLI / Amp — real fix is env-var passing (parity with the Codex adapter, in-repo precedent); below gate as a standalone.
+
+**Spend:** `$0` live spend (100% offline source audit & Workers Vitest unit tests; bounty key unused). **Next free index: 267** (re-verify via live `git ls-remote` before pushing).
