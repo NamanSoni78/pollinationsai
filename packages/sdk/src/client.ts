@@ -75,6 +75,9 @@ const DEVICE_FLOW_DEFAULT_SCOPE = "generate keys usage";
 const DEFAULT_TIMEOUT = 300_000; // 5min for text/chat
 const DEFAULT_IMAGE_TIMEOUT = 600_000; // 10min for images
 const DEFAULT_VIDEO_TIMEOUT = 1_200_000; // 20min for videos
+// Device-flow auth round-trips are tiny form posts; a stalled auth server
+// must not hang SDK apps that never pass a cancellation signal.
+const DEFAULT_DEVICE_FLOW_TIMEOUT = 30_000;
 
 /** One item of an OpenAI-style image response */
 type ImageItem = { url?: string; b64_json?: string; media_type?: string };
@@ -137,6 +140,32 @@ export function getEnvVar(name: string): string | undefined {
 // Sleep helper for device-flow polling
 function sleep(ms: number): Promise<void> {
     return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+// Device-flow fetch with a default deadline. Caller-supplied signals win
+// untouched (their abort reason keeps flowing through); without one, each
+// request gets a fresh AbortSignal.timeout so a stalled auth server fails
+// fast with the same PollinationsError("TIMEOUT") shape fetchWithTimeout uses.
+async function fetchDeviceFlow(
+    url: string,
+    init: RequestInit,
+    signal: AbortSignal | undefined,
+): Promise<Response> {
+    const timeoutSignal = signal
+        ? undefined
+        : AbortSignal.timeout(DEFAULT_DEVICE_FLOW_TIMEOUT);
+    try {
+        return await fetch(url, { ...init, signal: signal ?? timeoutSignal });
+    } catch (error) {
+        if (timeoutSignal?.aborted) {
+            throw new PollinationsError(
+                `Request timed out after ${DEFAULT_DEVICE_FLOW_TIMEOUT}ms`,
+                "TIMEOUT",
+                408,
+            );
+        }
+        throw error;
+    }
 }
 
 // Fetch with timeout using AbortController
@@ -1831,15 +1860,18 @@ export class Pollinations {
         const clientId = options.clientId || DEVICE_FLOW_CLIENT_ID;
         const scope = options.scope || DEVICE_FLOW_DEFAULT_SCOPE;
 
-        const response = await fetch(`${AUTH_BASE_URL}/api/device/code`, {
-            method: "POST",
-            headers: { "Content-Type": "application/x-www-form-urlencoded" },
-            body: new URLSearchParams({
-                client_id: clientId,
-                scope,
-            }).toString(),
-            signal: options.signal,
-        });
+        const response = await fetchDeviceFlow(
+            `${AUTH_BASE_URL}/api/device/code`,
+            {
+                method: "POST",
+                headers: { "Content-Type": "application/x-www-form-urlencoded" },
+                body: new URLSearchParams({
+                    client_id: clientId,
+                    scope,
+                }).toString(),
+            },
+            options.signal,
+        );
 
         if (!response.ok) {
             const text = await response.text().catch(() => "");
@@ -1876,7 +1908,7 @@ export class Pollinations {
                 await sleep(pollMs);
                 if (options.signal?.aborted) throw cancelled();
 
-                const tokenRes = await fetch(
+                const tokenRes = await fetchDeviceFlow(
                     `${AUTH_BASE_URL}/api/oauth/token`,
                     {
                         method: "POST",
@@ -1889,8 +1921,8 @@ export class Pollinations {
                             device_code: code.device_code,
                             client_id: clientId,
                         }).toString(),
-                        signal: options.signal,
                     },
+                    options.signal,
                 ).catch((error) => {
                     throw options.signal?.aborted ? cancelled() : error;
                 });

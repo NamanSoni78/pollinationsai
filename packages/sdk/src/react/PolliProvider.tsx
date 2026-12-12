@@ -23,6 +23,9 @@ export type { AuthorizeRequest } from "./contexts.js";
 export type { StorageAdapter, StorageOption } from "./storage.js";
 
 export const DEFAULT_ENTER_URL = "https://enter.pollinations.ai";
+// The token exchange is a tiny form POST; without a deadline a stalled
+// auth host leaves the provider's login promise pending forever.
+const OAUTH_TOKEN_TIMEOUT_MS = 30_000;
 const BYOP_DOCS_URL =
     "https://github.com/pollinations/pollinations/blob/main/BRING_YOUR_OWN_POLLEN.md";
 
@@ -135,6 +138,16 @@ async function exchangeAuthorizationCode(args: {
             redirect_uri: args.redirectUrl,
             code_verifier: args.verifier,
         }),
+        signal: AbortSignal.timeout(OAUTH_TOKEN_TIMEOUT_MS),
+    }).catch((error: unknown) => {
+        // AbortSignal.timeout aborts with a TimeoutError DOMException.
+        const name = (error as { name?: string } | null)?.name;
+        if (name === "TimeoutError" || name === "AbortError") {
+            throw new Error(
+                `Token exchange timed out after ${OAUTH_TOKEN_TIMEOUT_MS}ms`,
+            );
+        }
+        throw error;
     });
     const body = (await response.json().catch(() => null)) as {
         access_token?: string;

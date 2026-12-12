@@ -13,6 +13,35 @@ export class ApiError extends Error {
     }
 }
 
+/** Default deadline for API requests when the caller passes no signal,
+ * so a stalled API can't hang every CLI command forever. */
+const REQUEST_TIMEOUT_MS = 30_000;
+/** Error bodies are recovery hints; never buffer more than this. */
+const MAX_ERROR_TEXT_CHARS = 8_192;
+
+/** Read an error body, capped: a hostile server must not stall or bloat the CLI
+ * with an unbounded non-2xx body. */
+export async function readErrorText(response: Response): Promise<string> {
+    try {
+        if (!response.body) return await response.text();
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let text = "";
+        for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            text += decoder.decode(value, { stream: true });
+            if (text.length >= MAX_ERROR_TEXT_CHARS) {
+                await reader.cancel().catch(() => undefined);
+                break;
+            }
+        }
+        return text.slice(0, MAX_ERROR_TEXT_CHARS);
+    } catch {
+        return "Unknown error";
+    }
+}
+
 /** Show the server's recovery instructions, including the link for this key. */
 export function paymentHint(status: number, body: string): string | null {
     if (status !== 402) return null;
@@ -77,15 +106,32 @@ const send = async (
     };
     if (key) headers.Authorization = `Bearer ${key}`;
 
-    const res = await fetch(`${baseUrl}${path}`, {
-        method,
-        headers,
-        body: body ? JSON.stringify(body) : undefined,
-        signal,
-    });
+    // A caller-provided signal keeps full control of the request lifetime;
+    // without one, a default deadline bounds the whole request and body read.
+    const timeoutSignal = signal
+        ? undefined
+        : AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+    let res: Response;
+    try {
+        res = await fetch(`${baseUrl}${path}`, {
+            method,
+            headers,
+            body: body ? JSON.stringify(body) : undefined,
+            signal: signal ?? timeoutSignal,
+        });
+    } catch (error) {
+        if (signal?.aborted) throw error;
+        if (timeoutSignal?.aborted) {
+            throw new ApiError(
+                408,
+                `Request timed out after ${REQUEST_TIMEOUT_MS}ms: ${method} ${baseUrl}${path}`,
+            );
+        }
+        throw error;
+    }
 
     if (!res.ok) {
-        const text = await res.text().catch(() => "Unknown error");
+        const text = await readErrorText(res);
         throw new ApiError(
             res.status,
             paymentHint(res.status, text) ??
