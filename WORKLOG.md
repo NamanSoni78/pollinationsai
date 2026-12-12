@@ -4278,3 +4278,17 @@ Consumed **224–229** (no remote branches deleted or overwritten). **Next free 
 
 ### Index accounting & safety
 Consumed **232–237** (no remote branches deleted or overwritten). **Next free index: 238** (re-verify via live `git ls-remote` before pushing). Live-probe spend: **$0** — strictly offline source auditing and unit testing; test API key unused.
+
+---
+
+## Round 120 — 2026-12-12 (offline audit on `upstream/main` `15c191d`): honored sibling `solution218`–`solution239` with zero overlap → **issue 240 delivered** (fork PR #259)
+
+**Sync & Concurrency Dedup:** Re-checked `git ls-remote --heads fork` before pushing; sibling agents landed `solution218`–`solution239` (including `solution230-github-secret-scanning-body-and-fetch-caps` and `solution231-azure-sandboxes-fetch-deadlines-and-drain`, so our `azure-sandboxes` candidate was dropped with zero duplication). Delivered 1 verified, zero-overlap fix at index **240**. **Next free index: 241.**
+
+### Verified & Delivered Issues (1)
+
+| # | Finding | Severity | Verification | Fix branch | PR |
+|---|---|---|---|---|---|
+| 240 | `gen.pollinations.ai/src/routes/e2b.ts` (`forwardPort` & `upstreamError`) buffers unbounded `502` (`response.clone().text()`) and error bodies from untrusted sandbox ports into Worker RAM + unguarded `logIn` `envd` fetch | High | Offline Node 18 RED→GREEN stream verification + regression test in `gen.pollinations.ai/test/e2b.test.ts` ($0 live) | `solution240-e2b-port-502-bounded-read-and-drain` (`ddedbb2`) | fork [#259](https://github.com/NamanSoni78/pollinationsai/pull/259) |
+
+**Spend:** `$0` live spend (bounty key unused; strictly offline source audit & isolated unit verification).
