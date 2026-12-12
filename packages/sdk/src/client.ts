@@ -75,6 +75,15 @@ const DEVICE_FLOW_DEFAULT_SCOPE = "generate keys usage";
 const DEFAULT_TIMEOUT = 300_000; // 5min for text/chat
 const DEFAULT_IMAGE_TIMEOUT = 600_000; // 10min for images
 const DEFAULT_VIDEO_TIMEOUT = 1_200_000; // 20min for videos
+// Site names mirror the server's SiteNameSchema (one DNS label: 3-32 chars,
+// lowercase letters, digits and hyphens, starting with a letter, no "--").
+// Dot segments like "." and ".." are excluded, so a caller-controlled name
+// can never collapse /account/sites/{name} onto a different path.
+const SITE_NAME_PATTERN = /^[a-z][a-z0-9-]{1,30}[a-z0-9]$/;
+// Key ids are alphanumeric on the server (better-auth's generateId); accept
+// the portable identifier set so ids like "key_abc" keep working. "." and
+// "/" are excluded so /account/keys/{id} can never be aimed at another path.
+const KEY_ID_PATTERN = /^[A-Za-z0-9_-]+$/;
 
 /** One item of an OpenAI-style image response */
 type ImageItem = { url?: string; b64_json?: string; media_type?: string };
@@ -2235,6 +2244,25 @@ export class Pollinations {
     }
 
     /**
+     * Validated /account/sites/{name} path. Rejects dot segments and names the
+     * server would refuse, before any credentialed request is sent.
+     */
+    private sitePath(name: string): string {
+        if (
+            typeof name !== "string" ||
+            !SITE_NAME_PATTERN.test(name) ||
+            name.includes("--")
+        ) {
+            throw new PollinationsError(
+                "Invalid site name: must be 3-32 lowercase letters, digits and hyphens, starting with a letter",
+                "INVALID_INPUT",
+                400,
+            );
+        }
+        return `${this.baseUrl}/account/sites/${encodeURIComponent(name)}`;
+    }
+
+    /**
      * Publish a static site at `https://<name>.pollinations.app`, replacing
      * what was there. Files are sent inline (up to 5 MB per request);
      * `index.html` is required. The first deploy claims the name.
@@ -2254,7 +2282,7 @@ export class Pollinations {
         options: RequestOptions = {},
     ): Promise<Site> {
         return fetchWithTimeout(
-            `${this.baseUrl}/account/sites/${encodeURIComponent(name)}`,
+            this.sitePath(name),
             {
                 method: "PUT",
                 headers: this.getHeaders("application/json"),
@@ -2282,7 +2310,7 @@ export class Pollinations {
         options: RequestOptions = {},
     ): Promise<void> {
         return fetchWithTimeout(
-            `${this.baseUrl}/account/sites/${encodeURIComponent(name)}`,
+            this.sitePath(name),
             { method: "DELETE", headers: this.getHeaders() },
             this.textTimeout,
             options.signal,
@@ -2296,6 +2324,21 @@ export class Pollinations {
     }
 
     /**
+     * Validated /account/keys/{id} path. Rejects dot segments and separators
+     * before any credentialed request is sent.
+     */
+    private keyPath(id: string): string {
+        if (!id || typeof id !== "string" || !KEY_ID_PATTERN.test(id)) {
+            throw new PollinationsError(
+                "Invalid key id: use the id returned by listKeys()",
+                "INVALID_INPUT",
+                400,
+            );
+        }
+        return `${this.baseUrl}/account/keys/${encodeURIComponent(id)}`;
+    }
+
+    /**
      * Revoke an API key by ID. The id comes from `listKeys()`.
      *
      * @example
@@ -2304,16 +2347,8 @@ export class Pollinations {
      * ```
      */
     async revokeKey(id: string, options: RequestOptions = {}): Promise<void> {
-        if (!id || typeof id !== "string") {
-            throw new PollinationsError(
-                "Key id is required",
-                "INVALID_INPUT",
-                400,
-            );
-        }
-
         return fetchWithTimeout(
-            `${this.baseUrl}/account/keys/${encodeURIComponent(id)}`,
+            this.keyPath(id),
             {
                 method: "DELETE",
                 headers: this.getHeaders(),
