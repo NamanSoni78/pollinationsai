@@ -4627,3 +4627,15 @@ Consumed **244–246** (no remote branches deleted or overwritten). **Next free 
 **Swept clean / excluded:** `operations/news/scripts/` (`common.py` key-in-URL already tracked in `issue102`, rest clean), `operations/infrastructure/deployment/` & `mcp-registry/`, `packages/ui/`, `packages/examples/`, `apps/npcs/`.
 
 **Spend:** `$0` live spend (offline source audit and isolated unit tests only).
+
+## Round 123 (2026-12-12, base `origin/main` `437840881`)
+- Audited 5 surfaces in parallel (Enter, Gen Text, Gen Media/Jobs, MCP/Media, SDK/CLI/Workflows) with zero duplicates against #1–#286.
+- Pushed 8 offline-verified (RED -> GREEN) defensive fix branches (`solution287`–`solution294`):
+  - `solution287-device-token-client-id-binding-and-atomic-redemption` (`2bd736596`) — High
+  - `solution288-oauth-keyless-code-redirect-uri-validation` (`02528719a`) — High
+  - `solution289-chat-safety-input-text-and-refusal-parts` (`fb097b141`) — High
+  - `solution290-responses-strip-cache-control-ttl` (`ba24b4292`) — High
+  - `solution291-video-polling-deadlines-and-kling-duration-guard` (`98822649d`) — High
+  - `solution292-rrule-skipped-dates-horizon-clamp` (`d1c12d030`) — High
+  - `solution293-mama-barbara-setbudget-arg-validation` (`9b2511b2d`) — High
+  - `solution294-media-and-ffmpeg-mime-hasown-lookup` (`7d45204ec`) — Medium
