@@ -4588,3 +4588,12 @@ Consumed **244–246** (no remote branches deleted or overwritten). **Next free 
 | 261 | Non-constant-time / fail-open `x-backend-token` auth across `dreamshaper`, `flux`, `klein`, `zimage` GPU workers + unbounded inference/reference decode inputs in `flux` & `klein` | Offline RED→GREEN (`python3 -m unittest operations/infrastructure/gpu/test_worker_hardening.py`, 3/3 pass) | `solution261-gpu-workers-constant-time-token-and-bounds` (`7eec7773a`) | fork [#296](https://github.com/NamanSoni78/pollinationsai/pull/296) |
 
 **Spend:** `$0` live spend (offline source audit and isolated unit tests only).
+
+---
+
+## Round 124 — upstream `437840881` audit (Stripe Webhook Body Limit & Tinybird Ingest Hardening) → **issue 271 delivered** (fork PR #302)
+
+- **Sync:** Re-fetched `upstream/main` (`437840881`) and `fork` (`solution270` latest; avoided duplicating sibling `solution265` on `tinybird.ts`/`referral.ts`/`product-analytics.ts`). Claimed free index **271** without touching any sibling branches.
+- **Delivered:**
+  - **#271** (`solution271-stripe-webhooks-body-limit-and-tinybird-hardening`, `89269cadf`, PR [#302](https://github.com/NamanSoni78/pollinationsai/pull/302)): Added `1 MiB` `bodyLimit` middleware to public `POST /webhooks/stripe` in `enter.pollinations.ai/src/routes/stripe-webhooks.ts`, moved `stripe-signature` header validation ahead of `await c.req.text()`, and hardened `sendStripeEventToTinybird()` with `redirect: "manual"`, `AbortSignal.timeout(5_000)`, bounded `readBoundedStripeTinybirdError` (`16 KiB` cap + stream cancellation), and OK body cancellation; added `enter.pollinations.ai/test/stripe-webhooks-hardening.test.ts`.
+- **Verification:** Offline RED → GREEN verification in Node 18 (`$0` live spend).
