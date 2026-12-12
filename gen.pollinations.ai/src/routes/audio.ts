@@ -4673,6 +4673,14 @@ export const audioRoutes = new Hono<Env>()
                 ...errorResponseDescriptions(400, 401, 402, 403, 429, 500),
             },
         }),
+        bodyLimit({
+            maxSize: 51 * 1024 * 1024,
+            onError: () => {
+                throw new HTTPException(413, {
+                    message: "Voice changer audio must be 50 MB or smaller.",
+                });
+            },
+        }),
         resolveModel("generate.audio", {
             defaultModel: "elevenlabs/eleven-multilingual-sts-v2",
             supportedEndpoint: "/v1/audio/voice-changer",
@@ -4727,6 +4735,14 @@ export const audioRoutes = new Hono<Env>()
                     },
                 },
                 ...errorResponseDescriptions(400, 401, 402, 403, 429, 500),
+            },
+        }),
+        bodyLimit({
+            maxSize: 51 * 1024 * 1024,
+            onError: () => {
+                throw new HTTPException(413, {
+                    message: "Voice isolator audio must be 50 MB or smaller.",
+                });
             },
         }),
         resolveModel("generate.audio", {
