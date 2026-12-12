@@ -1003,10 +1003,14 @@ api.post(
                         400,
                     );
                 }
+                const namespaceInput =
+                    authResult.byopClientKeyId !== null
+                        ? `${authResult.userId}\0${authResult.byopClientKeyId}`
+                        : authResult.userId;
                 const namespace = bytesToHex(
                     await crypto.subtle.digest(
                         "SHA-256",
-                        new TextEncoder().encode(authResult.userId),
+                        new TextEncoder().encode(namespaceInput),
                     ),
                 );
                 id = `u_${namespace}_${requestedId}`;
