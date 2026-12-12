@@ -4325,3 +4325,26 @@ Consumed **232–237** (no remote branches deleted or overwritten). **Next free 
 
 ### Index accounting & safety
 Consumed **244–246** (no remote branches deleted or overwritten). **Next free index: 247** (re-verify via live `git ls-remote` before pushing). Live-probe spend: **$0** — strictly offline source auditing and unit testing; test API key unused.
+
+---
+
+## Round 122 — 2026-12-12 (parallel offline source audit on `upstream/main` `15c191d`): honored sibling `solution218`–`solution239` (and concurrent `solution240-e2b`) → **issues 240–243 delivered** (fork PRs #260–#263)
+
+**Sync & Concurrency Dedup:** Synced `origin/main` to `15c191d` (`docs: update README — 2026-12-12 (#22026)`), audited `apps/mcp/packages/` and `apps/mcp/calculators/tools/currency.js` (both clean), and ran 2 parallel read-only subagent audits across `gen.pollinations.ai/src/routes/{e2b,messages,jobs,sandbox-discord}.ts`, `gen.pollinations.ai/src/text/`, `packages/{polli-cli,mcp,sdk,auth}/`, and `shared/{billing,auth}/`. Checked `git ls-remote --heads fork` (siblings up to `solution239`, plus concurrent sibling `solution240-e2b-port-502-bounded-read-and-drain` PR #259 preserved untouched) and delivered 4 verified fixes at `solution240`–`solution243`. **Next free index: 244.**
+
+### Verified & Delivered Issues (4)
+
+| # | Finding | Severity | Verification | Fix branch | PR |
+|---|---|---|---|---|---|
+| 240 | Cross-bucket `raiseWalletHold` update, mid-session Quest-restriction bypass, and `NaN` balance wipe (`shared/billing/wallet-holds.ts`, `shared/billing/deduction.ts`) | Critical | Offline unit tests (`shared/billing/billing-guards.test.ts`, $0 live) | `solution240-billing-hold-bucket-and-finite-deduction` (`d34f2f5`) | fork [#260](https://github.com/NamanSoni78/pollinationsai/pull/260) |
+| 241 | Step-1 search generation unbilled when `vercelSearch` fails on empty content `502` or Step-2 error (`gen.pollinations.ai/src/text/vercelSearch.ts`) | High | Offline unit tests (`gen.pollinations.ai/test/vercel-search-billing.test.ts`, $0 live) | `solution241-vercel-search-step1-billed-usage` (`66599af`) | fork [#261](https://github.com/NamanSoni78/pollinationsai/pull/261) |
+| 242 | Non-finite/`> MAX_TIMEOUT_SECONDS` `extendLease`, unguarded `e2b()`/`logIn()` fetches, `getSandbox()` 404 leak, strict `Content-Length`, and bounded 502/error reads (`gen.pollinations.ai/src/routes/e2b.ts`; complements sibling PR #259) | High | Offline unit tests (`gen.pollinations.ai/test/e2b-hardening.test.ts`, $0 live) | `solution242-e2b-timeout-deadlines-and-502-cap` (`2caddd6`) | fork [#262](https://github.com/NamanSoni78/pollinationsai/pull/262) |
+| 243 | Unbounded ZIP bomb decompression & dot-segment/backslash path traversal in `packages/polli-cli/src/commands/gen/stems.ts` | High | Offline unit tests (`packages/polli-cli/src/commands/gen/stems-unzip.test.ts`, $0 live) | `solution243-polli-cli-stems-unzip-bounds` (`6fea31e`) | fork [#263](https://github.com/NamanSoni78/pollinationsai/pull/263) |
+
+### Deferred Next-Round Queue (Verified Candidates, Not Yet Filed)
+- `gen.pollinations.ai/src/text/`: unbounded SSE `pending` buffer in `validatedSSEStream.ts:14-39`; unbounded `response.text()` on community endpoints (`communityEndpoint.ts`, `genericOpenAIClient.ts`, `responses/client.ts`); missing `AbortSignal.timeout` & `redirect: "manual"` in `systemOneClient.ts:481-511`.
+- `packages/sdk/src/client.ts:2233-2312` & `packages/polli-cli/src/commands/{sites,agents,my-models}.ts`: dot-segment (`..`/`.`) path traversal in URL builders (outside #203 `keys.ts` and #228 `mcp/accountService`).
+- `packages/polli-cli/src/mcp/clients.ts:543-554, 680-691, 766-777, 809-816`: plaintext `sk_` API key passed in `argv` for Claude Code, Gemini CLI, and Amp.
+- Missing `AbortSignal.timeout` on `packages/auth/src/server.ts:346-356` (`finishLogin`), `packages/sdk/src/client.ts` (`authorizeDevice`), `packages/sdk/src/react/PolliProvider.tsx`, and `packages/polli-cli/src/lib/{api,errors}.ts`.
+
+**Spend:** `$0` live spend (bounty key unused; strictly offline source audit & isolated unit verification).
