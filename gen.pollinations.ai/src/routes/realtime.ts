@@ -442,6 +442,15 @@ const SCRIBE_ERROR_MESSAGE_TYPES = new Set([
     "unaccepted_terms",
 ]);
 
+/**
+ * Queued client-input caps for the scribe realtime proxy, mirroring the
+ * Gemini transcription paths (geminiLiveSocket.ts / geminiLiveEvents.ts):
+ * at most 1024 queued inputs and 8 MiB of queued payload across the
+ * upstream-connect window and the per-chunk wallet-hold drain.
+ */
+const SCRIBE_MAX_QUEUED_INPUTS = 1024;
+const SCRIBE_MAX_QUEUED_BYTES = 8 * 1024 * 1024;
+
 function parseScribeSessionUpdate(
     event: Record<string, unknown>,
     current: ScribeRealtimeConfig,
@@ -1287,6 +1296,7 @@ function proxyScribeOpenAIRealtime(
     let emittedTranscript = "";
     const pendingItemIds: string[] = [];
     const queue: QueuedScribeInput[] = [];
+    let queuedBytes = 0;
     const log = c.get("log").getChild("realtime");
     tracking.stop = () => {
         closed = true;
@@ -1294,20 +1304,55 @@ function proxyScribeOpenAIRealtime(
     };
 
     const sendQueue = () => {
-        for (const input of queue.splice(0)) sendQueuedInput(input);
+        for (const input of queue.splice(0)) {
+            queuedBytes -= input.payload.length;
+            sendQueuedInput(input);
+        }
     };
     const sendQueuedInput = (input: QueuedScribeInput) => {
+        if (closed) return;
         if (!upstream || !isOpen(upstream)) return;
         // Audio can arrive faster than real time; hold it while the wallet
         // hold grows, so a session overruns its funds by one chunk at most.
         if (tracking.funding) {
-            queue.push(input);
+            pushToQueue(input);
             return;
         }
         upstream.send(input.payload);
         void addSessionUsage(c, tracking, {
             promptAudioSeconds: input.audioSeconds,
         }).then(sendQueue);
+    };
+
+    // Bounds the scribe input queue: without a cap, an authenticated caller
+    // pumps `input_audio_buffer.append` frames while the upstream connects
+    // or while the serialized wallet-hold drain is pending, and the queue
+    // retains every payload in the isolate until it is OOM-killed.
+    const rejectQueuedInput = () => {
+        closed = true;
+        queue.length = 0;
+        queuedBytes = 0;
+        log.warn("Scribe realtime input queue exceeded");
+        sendRealtimeError(
+            downstream,
+            "Realtime transcription input queue exceeded.",
+            undefined,
+            "provider_error",
+        );
+        closeSocket(downstream, 1011, "Realtime transcription failed");
+        if (upstream) closeSocket(upstream, 1011, "Realtime transcription failed");
+        scheduleRealtimeSettlement(c, tracking);
+    };
+    const pushToQueue = (input: QueuedScribeInput) => {
+        if (
+            queue.length >= SCRIBE_MAX_QUEUED_INPUTS ||
+            queuedBytes + input.payload.length > SCRIBE_MAX_QUEUED_BYTES
+        ) {
+            rejectQueuedInput();
+            return;
+        }
+        queue.push(input);
+        queuedBytes += input.payload.length;
     };
 
     const completeTranscript = (providerEvent: Record<string, unknown>) => {
@@ -1479,7 +1524,7 @@ function proxyScribeOpenAIRealtime(
             audioSeconds: inspected.audioSeconds,
         };
         if (upstream && isOpen(upstream)) sendQueuedInput(input);
-        else queue.push(input);
+        else pushToQueue(input);
         ensureUpstream();
     };
 
