@@ -39,6 +39,7 @@ export const JAVASCRIPT_BACKEND = "javascript";
 const TMP_DIR = "/tmp";
 const MAX_OUTPUT_BYTES = 64 * 1024;
 const COMMAND_TIMEOUT_MS = 60_000;
+const activeRunsByWorkspace = new WeakMap<WorkspaceClient, number>();
 
 /** `onExec` runs once per call whose command started: the billable fact. */
 export function createComputerMcpServer(
@@ -93,13 +94,17 @@ export function createComputerMcpServer(
 }
 
 // Runs one call on the workspace: bash by default, or the named backend.
-async function run(
+export async function run(
     workspace: WorkspaceClient,
     source: string,
     options: { cwd: string; stdin?: string; backend?: string },
     signal: AbortSignal,
     onExec: () => void,
 ): Promise<CallToolResult> {
+    activeRunsByWorkspace.set(
+        workspace,
+        (activeRunsByWorkspace.get(workspace) ?? 0) + 1,
+    );
     try {
         await workspace.fs
             .mkdir(options.cwd, { recursive: true })
@@ -123,10 +128,6 @@ async function run(
             };
         } finally {
             signal.removeEventListener("abort", onAbort);
-            // /tmp does not persist: it is emptied after every call.
-            await workspace.fs
-                .rm(TMP_DIR, { recursive: true })
-                .catch(() => undefined);
         }
     } catch (error) {
         return {
@@ -139,6 +140,17 @@ async function run(
                 },
             ],
         };
+    } finally {
+        const remaining = (activeRunsByWorkspace.get(workspace) ?? 1) - 1;
+        if (remaining <= 0) {
+            activeRunsByWorkspace.delete(workspace);
+            // /tmp does not persist, but only empty it once no sibling calls are active.
+            await workspace.fs
+                .rm(TMP_DIR, { recursive: true })
+                .catch(() => undefined);
+        } else {
+            activeRunsByWorkspace.set(workspace, remaining);
+        }
     }
 }
 
