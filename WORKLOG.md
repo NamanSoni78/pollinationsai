@@ -9521,3 +9521,16 @@ Issues **298–301 consumed-then-withdrawn** (branches deleted; numbers retired 
 | 309 | `apps/discord-bots/family/src-functional/api.ts` non-aborting `Promise.race` timeout/timer leak + unbounded axios buffering/redirects, plus `catgpt`/`opposite-prompt` unbounded axios `arraybuffer`, default redirects, and uncancelled `publishImage()` response bodies | Medium–High | Offline `esbuild` transpile (3/3) + `node --test` (`3/3` pass, `$0` live) | `solution309-discord-bots-axios-abort-and-response-caps` (`517b0ce`) | fork [#339](https://github.com/NamanSoni78/pollinationsai/pull/339) |
 
 **Spend:** `$0` live spend (100% offline source audit and isolated unit tests; test API key unused).
+
+---
+
+## Round 133 — 2026-12-12 (continuation offline remediation on `upstream/main` `43784088`) → **issues 311–312 delivered** (fork PRs #346–#347)
+
+**Scope & Dedup:** Remediated the two deferred verified candidates from Round 132 (`media.pollinations.ai` `GET /media` shared `LIST_RATE_LIMITER` lockout and `apps/discord-bots/polli` unbounded attachment fetches) after confirming zero overlap on `fork/issues_mds` and `fork/solution*`.
+
+| # | Finding | Severity | Verification | Fix branch | PR |
+|---|---|---|---|---|---|
+| 311 | `media.pollinations.ai/src/index.ts` & `wrangler.toml`: `GET /media` enforces only shared `LIST_RATE_LIMITER` (`300/60s`), allowing a single unauthenticated IPv4/IPv6 visitor to lock out all public gallery readers | High | Offline `esbuild` bundle + `node --test` (`2/2` passing, `$0` live) | `solution311-media-list-per-address-rate-limit` (`85a8e641`) | fork [#346](https://github.com/NamanSoni78/pollinationsai/pull/346) |
+| 312 | `apps/discord-bots/polli/bot.js` & `context.js`: raw LLM-emitted attachment URLs fetched concurrently by `discord.js` without byte cap, timeout, `Content-Type` check, or redirect blocking + unsplit fallback | High | Offline `node --test apps/discord-bots/polli/context.test.js` (`16/16` passing, `$0` live) | `solution312-polli-discord-bot-bounded-attachments` (`21528ca1`) | fork [#347](https://github.com/NamanSoni78/pollinationsai/pull/347) |
+
+**Spend:** `$0` live spend (100% offline source audit & isolated unit tests; bounty key unused).
