@@ -9483,3 +9483,13 @@ Issues **298–301 consumed-then-withdrawn** (branches deleted; numbers retired 
 **Index accounting:** consumed **306** (live `ls-remote` re-verified before push; no sibling branch deleted/rewritten).
 
 **Spend:** `$0` live (bounty key unused — strictly offline source audit and isolated unit tests).
+
+## Round 135 — 2026-12-12 (3-subagent parallel offline source audit on `upstream/main` `43784088`) → **issue 307 delivered** (fork PR #333)
+
+**Sync & Concurrency Dedup:** Ran 3 parallel read-only subagents across Auth/Rate-Limit, Billing/Media, and Apps/MCP against `upstream/main` (`43784088`). Preserved `fork/main` (`24afb899`, strictly ahead of `upstream/main` with merged fork PRs) and all sibling `solution*` branches. Live `git ls-remote --heads fork` deduped 4 concurrent sibling-claimed findings (`solution292`, `solution295`, `solution296`, `solution297`) before pushing; delivered **#307** (`shared/schemas/openai.ts` + `shared/registry/usage-headers.ts`, zero overlap).
+
+| # | Finding | Severity | Verification | Fix branch | PR |
+|---|---|---|---|---|---|
+| 307 | `shared/schemas/openai.ts` + `shared/registry/usage-headers.ts`: negative / non-numeric `cache_creation_input_tokens` passes `ResponseUsageSchema` `.passthrough()` and corrupts `capDetailsToTotal()` (hidden prompt-token inflation & silent 100% input-token billing bypass) + unvalidated `parseUsageHeaders()` | High | Offline RED→GREEN via `esbuild` + `node --test` (`shared/registry/usage-headers.test.ts`, 4/4 pass, `$0` live) | `solution307-responses-usage-negative-token-guard` (`c9343e2f`) | fork [#333](https://github.com/NamanSoni78/pollinationsai/pull/333) |
+
+**Spend:** `$0` live spend (strictly offline source audit & isolated unit tests).
