@@ -9493,3 +9493,17 @@ Issues **298–301 consumed-then-withdrawn** (branches deleted; numbers retired 
 | 307 | `shared/schemas/openai.ts` + `shared/registry/usage-headers.ts`: negative / non-numeric `cache_creation_input_tokens` passes `ResponseUsageSchema` `.passthrough()` and corrupts `capDetailsToTotal()` (hidden prompt-token inflation & silent 100% input-token billing bypass) + unvalidated `parseUsageHeaders()` | High | Offline RED→GREEN via `esbuild` + `node --test` (`shared/registry/usage-headers.test.ts`, 4/4 pass, `$0` live) | `solution307-responses-usage-negative-token-guard` (`c9343e2f`) | fork [#333](https://github.com/NamanSoni78/pollinationsai/pull/333) |
 
 **Spend:** `$0` live spend (strictly offline source audit & isolated unit tests).
+
+---
+
+## Round 132 — 2026-12-12 (3-domain parallel offline source audit on `upstream/main` `43784088`) → **issues 308–310 delivered** (fork PRs #334–#336)
+
+**Scope & Dedup:** Audited untouched `apps/mcp/network/tools/rdap.js`, `packages/polli-cli/src/harnesses/`, and `apps/agents/weaver/` via 3 parallel read-only subagents against `upstream/main` (`43784088`). Verified zero overlap against all sibling branches/issues (including concurrent #275–#297 and #302–#307); preserved `fork/main` untouched.
+
+| # | Finding | Severity | Verification | Fix branch | PR |
+|---|---|---|---|---|---|
+| 308 | `apps/mcp/network/tools/rdap.js`: `redirect: "follow"` follows unvalidated third-party RDAP redirects (SSRF to loopback/internal/custom-port hosts, HTTPS→HTTP downgrade, unbounded hops) | High | Offline `esbuild` + `node --experimental-global-webcrypto --test` (`RDAP` tests passing, `$0` live) | `solution278-network-mcp-rdap-redirect-ssrf-guard` (`42630823`) | fork [#334](https://github.com/NamanSoni78/pollinationsai/pull/334) |
+| 309 | `packages/polli-cli/src/harnesses/fs.ts` & `snapshot.ts`: predictable PID temp file without `O_EXCL` enables symlink clobbering, `0o644` secret mode inheritance, and orphaned secret temp files | High | Offline `esbuild` + `node --test` (`4/4` passing, `$0` live) | `solution279-polli-cli-harness-atomic-temp-file` (`0ad4aab2`) | fork [#335](https://github.com/NamanSoni78/pollinationsai/pull/335) |
+| 310 | `apps/agents/weaver/organizer.py` & `run.sh`: unhandled `date.fromisoformat()` crash on malformed external draft PR titles + `GITHUB_EVENT` `E2BIG` overflow (>128 KiB) | Medium–High | Offline `bash -n` + `python3 -m unittest apps/agents/weaver/test_organizer.py` (`28/28` passing, `$0` live) | `solution280-weaver-invalid-date-and-event-file` (`02b7106d`) | fork [#336](https://github.com/NamanSoni78/pollinationsai/pull/336) |
+
+**Spend:** `$0` live spend (100% offline source audit & isolated unit tests; bounty key unused).
