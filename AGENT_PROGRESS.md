@@ -192,3 +192,18 @@
 | R127-G | Coverage-driven blind-spot inventory (1,112 files) | Inventory complete (622 uncovered, top-25 risk-ranked — bedrock/googleCloudAuth signers, invoice-verification, currency-router, computer shell/git, CommunityCatalog DO, gpu servers); deep-read cut short by tool outage — RE-QUEUED with ready scratch inventory |
 | R127-H | OAuth/device/consent cross-implementation divergence | TOOL OUTAGE (unmarshal) — re-queued |
 | Main | fork/main repair PR #344; appends to solution220/219-stem/204/203/210/211 (each offline-verified); issue 315 + solution314 + PR #351; WORKLOG/FINDINGS/AGENT_PROGRESS | delivered; $0 live spend; namespaces clarified (issues sequential on issues_mds, branches via ls-remote); next free issue 316 / branch 315 |
+
+## Wave 143 — round 143 (session web-e397797f continuation, 2026-12-12, task Autonomous Bug Bounty)
+
+| Agent | Scope | Status |
+|---|---|---|
+| R143-PRW | Fresh-PR window #22066/#22050 | Both CLEAN — complete fixes, no sibling gaps, no introduced vulns |
+| R143-GEN | 158 uncovered gen.pollinations.ai/src files | 0 gate-passing (executor route table verified not attacker-reachable; 13 below-gate) |
+| R143-MCP | 143 uncovered apps/mcp + packages/mcp files | 0 gate-passing (all risky primitives live in already-filed files) |
+| R143-OPS1+2 | 443 operations/.github files (two waves; wave 1 session died, report transcribed) | 0 gate-passing (workflows disciplined; SOPS everywhere; 9+9 below-gate) |
+| R143-SHARED | 482 shared/enter/sdk/ui files + residual queue A1–A5 | 0 gate-passing; A1–A5 all adjudicated = filed families or absent-at-HEAD |
+| R143-CLI (×3 attempts) | 187 uncovered polli-cli + apps/agents files | 0 gate-passing (attempt 3 complete; codex stdin-not-argv verified; 8 below-gate) |
+| R143-APPS | 89 apps-mini files (discord-bots/mama-barbara/npcs/auth/llm/examples) | 0 gate-passing (barbara telegram fork deep-audited clean; 9 below-gate) |
+| R143-FE | 626 frontend/drizzle/observability/skills files (sink sweeps) | 0 gate-passing (re-confirms zero XSS sinks in first-party frontend) |
+| R143-PC1–PC4 | 25 upstream PRs completeness audit (#22033–#22060) | PC1: 2 candidates (computer-mcp flag → deduped to sibling solution202 branch ledger; diff_text cells → **issue 329**); PC2–PC4: 0 new (all gaps deduped to filed issues) |
+| Main | Verified PC1 candidates personally (fleet-wide flag grep, three-way diff_text dedup, 5-run CPU harness, RED→GREEN 78/78); delivered solution329 → fork PR #379; WORKLOG/AGENT_PROGRESS round 143 | delivered; $0 live spend; next free index 330 |
