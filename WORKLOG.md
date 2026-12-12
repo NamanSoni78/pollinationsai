@@ -9388,3 +9388,43 @@ Issues **285, 286, 295, 296** consumed. Numbering note: 287/288 and 289/290 were
 **Verdict:** 4 subagents, ~400 tool calls, ~900 previously-uncovered files swept. **No new issue clears the strict gate** (concrete + reproducible + high-impact + attacker-reachable + not-in-corpus). The four audited domains at `4378408810` are clean relative to the issue corpus; residual surface is defense-in-depth only.
 
 **Index accounting:** no index consumed this round (nothing to file). **Next free index: re-verify live via `git ls-remote` before claiming (siblings advanced past 303 mid-round).**
+
+---
+
+---
+
+## Round 134 — 2026-12-12 (state sync + 8-way parallel subagent round on `upstream/main` `4378408`; renumbered from 132 after concurrent sibling Rounds 132/133 landed) → **issue 302 delivered** (fork PR #325); 5 verified candidates withdrawn as duplicates of sibling branches (PRs #320–#324 closed, branches deleted, ledger recorded)
+
+**Sync & Concurrency:** Fresh clone of `pollinations/pollinations` + `NamanSoni78/pollinationsai` as fork remote; fetched both. Observed `fork/main` behind upstream and prepared the sync merge (text-cache.ts union resolution) — sibling agent pushed the identical sync (`8d1e63434e`) seconds earlier; local merge discarded, fork/main left intact (contains all merged solution PRs). Re-verified live indices via `git ls-remote` before every push; sibling collisions on 295/296 observed and my block renumbered to **297–302** pre-push.
+
+**Method:** 8 parallel subagents (5 fix-development on the Round-122 deferred queue + 1 cohere fix + 2 read-only audits), every candidate gated on offline RED→GREEN unit verification ($0 live spend; bounty key unused). All six fix candidates were RED-verified on pristine `4378408` and GREEN on their patches by the main agent before delivery.
+
+### Net-new delivery
+
+| # | Finding | Severity | Verification | Fix branch | PR |
+|---|---|---|---|---|---|
+| 302 | `possibleTrailingControlLength()` in `gen.pollinations.ai/src/text/cohereCommandAPlus.ts` re-strips leading control tokens per suffix index → ~k(k+1)/2 strips; a ~240 KB non-streaming completion of the live paid model `cohere/command-a-plus` pins the gen isolate ~24 s pure CPU (measured 24.4 s, ratio 16.36) *after* the OpenRouter call is paid — CPU-limit kills drop concurrent requests | High | Offline RED→GREEN (`node gen.pollinations.ai/test/text/cohereCommandAPlus-quadratic.test.mjs`: pristine 24,413 ms @ 20k tokens / FAIL; patched 0.002–2.8 ms, ratio 1.20 / PASS; output byte-identical across 86,643 differential cases vs the old logic: 24 named + 660 random + 85,959 exhaustive) | `solution302-cohere-command-a-plus-linear-sanitizer` (`afa847ca84`, off `4378408`) | fork [#325](https://github.com/NamanSoni78/pollinationsai/pull/325) (upstream PR creation 403-blocked by token scope, as in all prior rounds) |
+
+Fix: single right-to-left pass — a strict token-prefix tail can only start at the last `<` of the text; whole tokens chopped from the end via `startsWith(token, cut−len)` → O(length). Found by read-only audit subagent 7 (quadratic family 114/150/152/178 covers other files; no issue or branch touches this file).
+
+### Withdrawn as duplicates of sibling branches (ledger record; sibling branches untouched, my branches deleted)
+
+Dedup failure admitted: this round's pre-delivery dedup searched **issues/*.md only** — the sibling agents had delivered fix branches **without issue files**. Branch-ledger check (`git log --all -- <file>`) after push exposed the collisions; PRs #320–#324 were closed with comments, branches `solution297`–`solution301` deleted from the fork. **Lesson for future rounds: dedup must check BOTH the issue ledger AND the branch ledger (`git ls-remote --heads fork` names + `git log --all -- <target file>`).**
+
+| Withdrawn candidate (verified RED→GREEN before push) | Duplicated by | Residual hardening delta recorded for a future round |
+|---|---|---|
+| systemOneClient decisions fetch guards (timeout + redirect:manual + 3xx refusal + 4 MiB bounded read) — solution297, PR #320 | `solution252-text-sse-buffer-and-system-one-hardening` (timeout + redirect:manual already) | explicit 3xx→502 refusal (`remapUpstreamStatus` passes 3xx verbatim); `readResponseText` 4 MiB cap; 19/19 harness incl. offline proof that `x-goog-api-key`/`api-key` headers survive cross-origin redirects (Authorization is stripped, custom provider headers are not) |
+| SDK `deploySite`/`deleteSite`/`revokeKey` dot-segment traversal — solution298, PR #321 | `solution254-sdk-cli-url-path-segment-traversal` (`encodePathSegment`) | full server `SiteNameSchema` regex (3–32 lowercase label, `--` refusal) vs the sibling's `.`/`..`/NUL check |
+| polli-cli sites/agents/my-models dot-segment traversal — solution299, PR #322 | `solution254-sdk-cli-url-path-segment-traversal` | per-command validators mirroring server formats (UUID idiom), deploy guard placed before the file walk |
+| polli-cli `mcp/clients.ts` argv key leak (claude/gemini/amp) — solution300, PR #323 | `solution263-polli-cli-mcp-clients-argv-key-redaction` **and** `solution268-mcp-client-install-no-argv-keys` | config-file-write mechanism (`~/.claude.json`/`~/.gemini/settings.json`/amp.mcpServers via jsonClient, 0600 atomic) + 47-check harness as an alternative implementation |
+| SDK `authorizeDevice`/`PolliProvider` + CLI `send()`/`fetchGen()` default deadlines — solution301, PR #324 | `solution255-auth-sdk-cli-fetch-timeouts-and-redirects` | 8 KiB capped error-body reads (`readErrorText`); 300 s generation-transport deadline; `PollinationsError("TIMEOUT", 408)` / `ApiError(408)` error mapping |
+
+**Correction to Round-131's "stale" note:** the claim that "sdk/polli-cli sites/agents/my-models URL builders already `encodeURIComponent` their segments" (drop rationale) was factually wrong — `encodeURIComponent` leaves `.` unencoded and the WHATWG URL parser normalizes dot segments (wire-level RED proof captured in the withdrawn solution298/299 harnesses: `deploySite("..")` → credentialed `PUT /account/`). The class is real and was delivered by sibling `solution254`; do not re-drop it on that rationale.
+
+### Read-only audit results (no gate-passing new findings)
+
+- **Subagent 6 (apps/ + MCP workers + community):** 261 non-lockfile files swept across `apps/{agents,discord-bots,mama-barbara,mcp,npcs}` + `packages/mcp/src` + gen community legs — **all high-impact candidates already filed** (dedup map: 211, 218/145/7, 243, 201, 206/136/178, 149, 219, 77/93/78/107/57, 79, 202/150/152/172/232/239). No latent day-one workers (all 15 MCP workers binding-only, 16/16 gen service bindings present in both wrangler envs). Below-gate (trusted-origin fetch hygiene): `shared/github/{app-auth,client}.ts`, mama-barbara `tg()`, family-bot axios race, pr-review-fixer agent, repo `sync-index.js`, ask-jev staging workers.dev URL.
+- **Subagent 7 (gen routes + delta):** #22023 is a benign version-bump (no runtime code). New gate-passing finding: the cohere quadratic (delivered as issue 302). Below-gate: `model-status.ts` deadline (delivered concurrently by sibling as issue 296), `streamSummary.ts` re-stringify loop, `track.ts` streamEvents retention (future look), `mcp.ts` `bodyLimitedMcpServers` manual-set regression mode (re-run registry-vs-set diff each round), `validatedSSEStream.ts` beyond issue-22 scope — clean.
+
+### Index accounting & spend
+Issues **298–301 consumed-then-withdrawn** (branches deleted; numbers retired in the ledger; 297 was concurrently claimed by sibling Round 132’s Discord interactions finding — my withdrawn systemOneClient candidate had tentatively used it and its issue file was never pushed), **issue 302 delivered**, sibling issue 303 live. **Next free index: 304** (re-verify via live `git ls-remote` before pushing). Live-probe spend: **$0** — strictly offline source auditing and isolated unit verification; test API key unused.
