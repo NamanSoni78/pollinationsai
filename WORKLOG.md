@@ -4383,3 +4383,11 @@ Consumed **244–246** (no remote branches deleted or overwritten). **Next free 
 ## Round 115 (Base: `4378408`)
 - **#256** `solution256-observability-grafana-csrf-and-auth-error` (`7bb4aee`, [PR #271](https://github.com/NamanSoni78/pollinationsai/pull/271)): Enforced same-origin `Origin`/`Sec-Fetch-Site` CSRF check on state-changing `/grafana/*` requests and handled `AuthUnavailableError` (503) in `operations/dashboards/observability/src/app.ts` (4/4 offline `node --test` RED→GREEN, $0 live spend).
 - **#257** `solution257-admin-d1-sync-constant-time-and-route-scope` (`c745e74`, [PR #272](https://github.com/NamanSoni78/pollinationsai/pull/272)): Scoped `D1_EXPORT_TOKEN_SHA256` in `enter.pollinations.ai/src/routes/admin.ts` to exact `POST` sync paths with constant-time `secretEquals` comparison (4/4 offline `node --test` RED→GREEN, $0 live spend).
+---
+
+## Round 122 — upstream `437840881` audit (Direct `fetch()` Image Model Handlers) → **issue 258 delivered** (fork PR #273)
+
+- **Sync:** Re-fetched `upstream/main` (`437840881`) and `fork` (`solution257` latest). Claimed free index **258** without touching any sibling branches.
+- **Delivered:**
+  - **#258** (`solution258-image-direct-fetch-timeouts-redirects-and-error-cap`, `434f93c54`, PR [#273](https://github.com/NamanSoni78/pollinationsai/pull/273)): Added `AZURE_IMAGE_TIMEOUT_MS` / `INFERENCEPORT_IMAGE_TIMEOUT_MS` (`120_000` ms) `AbortSignal.timeout`, `redirect: "manual"`, and `UpstreamError(502)` wrapping across all 5 direct `fetch()` calls in `azureFluxKontextModel.ts`, `azureMaiImageModel.ts`, and `inferencePortImageModel.ts`; replaced unbounded `await response.text()` in `inferencePortImageModel.ts` with `readBoundedErrorBody` (`64 KiB` cap + stream cancellation in `finally`); added `gen.pollinations.ai/test/image/direct-fetch-hardening.test.ts`.
+- **Verification:** Offline RED → GREEN verification in Node 18 (`$0` live spend).
