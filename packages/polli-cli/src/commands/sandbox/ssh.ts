@@ -53,12 +53,67 @@ export function stderrToTerminal() {
     }) as typeof process.stderr.write;
 }
 
+const SANDBOX_ID_PATTERN = /^[a-z0-9-]+$/i;
+const SANDBOX_DOMAIN_PATTERN =
+    /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/i;
+const ENVD_TIMEOUT_MS = 60_000;
+const ENVD_MAX_BODY_BYTES = 4 * 1024 * 1024;
+const ENVD_MAX_ERROR_BYTES = 64 * 1024;
+
+async function readBoundedBuffer(
+    res: Response,
+    maxBytes: number,
+): Promise<Buffer> {
+    const contentLength = Number(res.headers.get("content-length"));
+    if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+        await res.body?.cancel();
+        throw new Error(`envd response exceeded maximum size of ${maxBytes} bytes`);
+    }
+    if (!res.body) {
+        const buf = Buffer.from(await res.arrayBuffer());
+        if (buf.byteLength > maxBytes) {
+            throw new Error(
+                `envd response exceeded maximum size of ${maxBytes} bytes`,
+            );
+        }
+        return buf;
+    }
+    const reader = res.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    try {
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            total += value.byteLength;
+            if (total > maxBytes) {
+                await reader.cancel();
+                throw new Error(
+                    `envd response exceeded maximum size of ${maxBytes} bytes`,
+                );
+            }
+            chunks.push(value);
+        }
+    } finally {
+        await reader.cancel().catch(() => undefined);
+    }
+    return Buffer.concat(chunks, total);
+}
+
 // The domain connect returns, gen's for both providers. Azure's own port URLs
 // name the sandbox first.
-const sandboxUrl = (s: Connection, port: number, scheme = "https") =>
-    s.domain?.endsWith(".adcproxy.io")
-        ? `${scheme}://${s.sandboxID}--${port}.${s.domain}`
-        : `${scheme}://${port}-${s.sandboxID}.${s.domain || "e2b.app"}`;
+export const sandboxUrl = (s: Connection, port: number, scheme = "https") => {
+    if (!SANDBOX_ID_PATTERN.test(s.sandboxID)) {
+        throw new Error("Invalid sandbox ID in connection response");
+    }
+    const domain = s.domain || "e2b.app";
+    if (!SANDBOX_DOMAIN_PATTERN.test(domain)) {
+        throw new Error("Invalid sandbox domain in connection response");
+    }
+    return domain.endsWith(".adcproxy.io")
+        ? `${scheme}://${s.sandboxID}--${port}.${domain}`
+        : `${scheme}://${port}-${s.sandboxID}.${domain}`;
+};
 
 // Runs a script as root through envd, the agent in every sandbox. Its
 // Connect RPC takes and returns length-prefixed JSON messages.
@@ -77,6 +132,9 @@ async function runAsRoot(
     request.copy(frame, 5);
     const res = await fetch(`${sandboxUrl(s, 49983)}/process.Process/Start`, {
         method: "POST",
+        // Refuse redirects so custom x-access-token is never forwarded cross-origin.
+        redirect: "error",
+        signal: AbortSignal.timeout(ENVD_TIMEOUT_MS),
         headers: {
             "content-type": "application/connect+json",
             authorization: `Basic ${Buffer.from("root:").toString("base64")}`,
@@ -84,8 +142,13 @@ async function runAsRoot(
         },
         body: frame,
     });
-    if (!res.ok) throw new Error(`envd ${res.status}: ${await res.text()}`);
-    const body = Buffer.from(await res.arrayBuffer());
+    if (!res.ok) {
+        const errBuf = await readBoundedBuffer(res, ENVD_MAX_ERROR_BYTES).catch(
+            () => Buffer.from(""),
+        );
+        throw new Error(`envd ${res.status}: ${errBuf.toString("utf8")}`);
+    }
+    const body = await readBoundedBuffer(res, ENVD_MAX_BODY_BYTES);
     let output = "";
     let exitCode: number | undefined;
     for (let at = 0; at + 5 <= body.length; ) {
