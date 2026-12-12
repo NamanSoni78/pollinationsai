@@ -4057,3 +4057,22 @@ Consumed **206–210** (verified free via `git ls-remote` immediately before pus
 
 ### Index accounting & concurrency discipline
 Consumed **212–215** (verified free via `git ls-remote` before pushing). **Next free index: 216.** No sibling branches modified or removed; `fork/main` untouched; `$0` live-probe spend (100% offline verification).
+
+---
+
+## Round 112 — queued high-impact remediation sweep on `upstream/main` (`55c52b2`) → **issues 200–203 delivered** (fork PRs #228–#231)
+
+**Sync:** Fresh shallow clone of `pollinations/pollinations` (`origin/main` at `55c52b2`) with `NamanSoni78/pollinationsai` added as `fork`. Observed sibling delivery of issue 199 (`solution199-visuals-close-deadline`) on `fork/issues_mds`; verified 0 collisions on `solution200`–`solution203` before pushing. `fork/main` untouched (siblings own sync lineage).
+
+### Verified & Delivered Issues (4)
+
+| # | Finding | Severity | Verification | Fix branch | PR |
+|---|---|---|---|---|---|
+| 200 | API key budget cap (`pollenBalance`) bypassed during active realtime WebSocket sessions (`realtime.ts:fundSession` only raised wallet hold, never reserved incremental API key balance) | High | Offline `node --test` (`test_200.mjs`, `RED → GREEN`) | `solution200-realtime-apikey-budget-cap` (`6a36a16`) | fork [#228](https://github.com/NamanSoni78/pollinationsai/pull/228) |
+| 201 | Unvalidated outbound egress, redirect-chain SSRF, and missing timeout in `apps/mcp/computer/src/index.ts` (`Egress.fetch`) | High | Offline `node --test` (`test_201.mjs`, `RED → GREEN`) | `solution201-computer-egress-ssrf-guard` (`68ee7a5`) | fork [#229](https://github.com/NamanSoni78/pollinationsai/pull/229) |
+| 202 | Worker OOM (`read_file` full buffering + `[...text]` amplification in `cut()`), `timeoutMs: 0` hang, and unbounded pagination in `apps/mcp/machines/worker.js` | High | Offline `node --test` (`test_202.mjs`, `RED → GREEN`, 2/2) | `solution202-machines-mcp-stream-and-timeout-caps` (`c6c8241`) | fork [#230](https://github.com/NamanSoni78/pollinationsai/pull/230) |
+| 203 | Unencoded path injection in `polli keys update/revoke` (`packages/polli-cli/src/commands/keys.ts`) and `revokeHarnessKeys` (`packages/polli-cli/src/harnesses/keys.ts`) | High | Offline `node --test` (`test_203.mjs`, `RED → GREEN`) | `solution203-cli-keys-id-path-validation` (`71b24ec`) | fork [#231](https://github.com/NamanSoni78/pollinationsai/pull/231) |
+
+### Index accounting & concurrency discipline
+
+Consumed **200, 201, 202, 203** (verified free before branch push; honored sibling #199). **Next free index: 204.** No sibling branches modified or removed; `fork/main` untouched; `$0` live probe spend.
