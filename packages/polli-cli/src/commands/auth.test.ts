@@ -1,3 +1,4 @@
+import { validateVerificationUrl } from "./auth.js";
 import open from "open";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -531,5 +532,46 @@ describe("device polling network failures", () => {
         expect(polls).toBe(1);
         expect(saveCredentials).not.toHaveBeenCalled();
         expect(vi.getTimerCount()).toBe(0);
+    });
+});
+
+describe("validateVerificationUrl", () => {
+    const enterUrl = "https://enter.pollinations.ai";
+
+    it("accepts valid same-origin HTTPS verification URLs", () => {
+        const url = "https://enter.pollinations.ai/device?user_code=ABCD-1234";
+        expect(validateVerificationUrl(url, enterUrl)).toBe(url);
+    });
+
+    it("allows loopback HTTP only when enterUrl itself is loopback HTTP", () => {
+        const localEnter = "http://127.0.0.1:8787";
+        const url = "http://127.0.0.1:8787/device?user_code=ABCD-1234";
+        expect(validateVerificationUrl(url, localEnter)).toBe(url);
+    });
+
+    it("rejects non-HTTPS schemes including file, javascript, smb, and http", () => {
+        for (const bad of [
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "smb://example.com/share",
+            "http://enter.pollinations.ai/device",
+            "ms-msdt:/id",
+        ]) {
+            expect(() => validateVerificationUrl(bad, enterUrl)).toThrow();
+        }
+    });
+
+    it("rejects cross-origin URLs, embedded credentials, control chars, and non-strings", () => {
+        for (const bad of [
+            "https://evil.example/device?user_code=ABCD-1234",
+            "https://user:pass@enter.pollinations.ai/device",
+            "https://enter.pollinations.ai/device\nInjected",
+            "",
+            null,
+            undefined,
+            123,
+        ]) {
+            expect(() => validateVerificationUrl(bad, enterUrl)).toThrow();
+        }
     });
 });
