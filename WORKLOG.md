@@ -9358,3 +9358,19 @@ Issues **285, 286, 295, 296** consumed. Numbering note: 287/288 and 289/290 were
 | 297 | `apps/discord-bots/family/azure/interactions.ts`: dot-segment `interaction.token` (`"."`/`".."`) webhook URL path traversal + unbounded `processed` map/timers & concurrent `generate()` executions | Medium–High | Offline RED→GREEN `esbuild` + `node --test` on loopback (`2/2` pass, `$0` live) | `solution297-discord-interactions-token-traversal-and-bounds` (`75b9d53`) | fork [#319](https://github.com/NamanSoni78/pollinationsai/pull/319) |
 
 **Spend:** `$0` live spend (100% offline source audit and isolated unit tests; bounty key unused).
+
+---
+
+## Round 133 — 2026-12-12 (offline source audit on `upstream/main` `4378408`) → **issue 303 delivered** (fork PR #326)
+
+**Sync & Dedup:** Re-fetched `upstream/main` (`4378408`, unchanged) and `fork/issues_mds` (siblings advanced to Round 132, issues filed through 297, solution branches through 302 during this session's verification phase). Live `git ls-remote` re-check immediately before push confirmed `solution303-docs-schema-cache-hoist` was the only 303 branch (mine). Dedup: every prior `generate-schema` coverage entry is gen-side (issue 68 / `solution57`, PR #80); the enter-side route `enter.pollinations.ai/src/routes/docs.ts` appears in no filed issue.
+
+**Audit:** 5 parallel read-only subagents (Round 126/128): (a) round-125 below-gate ledger re-grade — all 4 items stay below-gate with fresh file:line evidence (code-mode worker unroutable behind gen service binding; gen-side library-receipts hang is queue-path-only; SDK null-JSON derefs guarded by server contract; OAuth delegated-key redirect URIs enforced by three independent exact-allowlist validations at code-flow time); (b) apps/mcp 15-server tool-argument sink sweep — clean; (c) gen text/transforms/model3d/messages/realtime deep paths + measured ReDoS sweep — all dedup'd to filed issues; (d) enter routes/services/Durable-Object sweep — surfaced this round's finding; (e) pollinations.ai site + shared deep (usage-header hostile numbers, AES-GCM IV, bearer normalization) — clean.
+
+### Verified & Delivered Issues (1)
+
+| # | Finding | Severity | Verification | Fix branch | PR |
+|---|---|---|---|---|---|
+| 303 | Enter's `GET /api/docs/open-api/generate-schema` constructs `openAPIRouteHandler(apiRouter, …)` inside the per-request route callback — a fresh handler closure per request defeats hono-openapi@1.2.0's `specs` memoization, so every unauthenticated hit re-runs `generateSpecs` from scratch (full Account API router walk, ~37 zod schemas re-converted, re-serialized); no `Cache-Control`, no dedicated rate limit — the only bound is the generic 600/10s per-IP edge limiter → sustained ~60 full regenerations/sec per address | Medium-High (availability) | Offline RED→GREEN (`enter.pollinations.ai/test/docs-schema-cache.test.ts`: 3 requests → 3 walks on unpatched main; → exactly 1 walk after hoist; byte-identical cached responses; Cache-Control asserted; isolated probe against the actual shipped hono-openapi dist confirmed 3→1; `docs-redirect` 6/6, adjacent suites 11/11; `tsc` delta-free) | `solution303-docs-schema-cache-hoist` (`534e58ab14`) | fork [#326](https://github.com/NamanSoni78/pollinationsai/pull/326) |
+
+**Spend:** `$0` live spend (100% offline source audit and isolated unit tests; bounty test key unused). Upstream PR attempt returned 403 (token scoped to fork), fork PR opened per the fallback rule. **Next free index: 304** (re-verify via live `git ls-remote` before pushing).
