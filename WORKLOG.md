@@ -9816,3 +9816,11 @@ Fix journals the existing `0099_docs-oauth-client` migration (idx 99) with a cur
 | 323 | `apps/mama-barbara/barbara/telegram/server.ts`: `handleInbound()` intercepts `PERMISSION_REPLY_RE` without checking `chatType === 'private'` or `access.allowFrom.includes(senderId)`, allowing non-allowlisted group members to emit `notifications/claude/channel/permission` (`allow`/`deny`) | High | Offline `esbuild` + `node --test apps/mama-barbara/barbara/telegram/permission-reply.test.ts` (7/7 pass) + `server.ts` esbuild check | `solution316-mama-barbara-telegram-permission-reply-auth` (`42b40b6a6`) | fork [#364](https://github.com/NamanSoni78/pollinationsai/pull/364) |
 
 **Spend:** `$0` live spend (strictly offline source audit and isolated unit tests).
+
+## Round 137 — 2026-12-12 (continuation on `upstream/main` `437840881`): **issues 321–322 delivered** (fork PRs #375–#376)
+
+- **Sync & Dedup:** Re-checked `upstream/main` (`437840881`) and `fork` branches (`solution320` latest) in an isolated working clone. Verified zero overlap with all sibling branches and left `fork/main` untouched.
+- **Delivered:**
+  - **#321** (`solution321-fallback-candidates-bounded-query-projection`, `0eca7ca`, [PR #375](https://github.com/NamanSoni78/pollinationsai/pull/375)): Replaced the unfiltered full-table `community_endpoint` scan in `GET /:id/fallback-candidates` (`enter.pollinations.ai/src/routes/community-endpoints.ts`) with an 8-column projection (omitting `encryptedBearerToken`), SQL `WHERE` filtering (`type = 'proxy'`, non-null GitHub username, caller-owned or public/pending-public), `.limit(500)`, and `limitAccountAction` (`2/2` offline tests passing).
+  - **#322** (`solution322-d1-calls-bounded-normalized-queryid-cache`, `48fd142`, [PR #376](https://github.com/NamanSoni78/pollinationsai/pull/376)): Keyed `shared/d1-calls.ts` `queryIds` on normalized SQL `shape` instead of raw `sql` and capped both `queryIds` and `sentQueryIds` at `MAX_CACHED_QUERY_IDS = 1024` (`1/1` offline test passing).
+- **Live-probe spend:** `$0` (100% offline source audit and isolated unit tests; bounty key unused).
