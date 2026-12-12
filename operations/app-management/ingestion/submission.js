@@ -147,6 +147,19 @@ function parseSubmission(body) {
     };
 }
 
+const CLOSING_KEYWORD_PATTERN =
+    /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s*(?:(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#\d+|https?:\/\/github\.com\/[^/\s]+\/[^/\s]+\/issues\/\d+)\b/i;
+
+function hasClosingReference(value) {
+    const raw = String(value || "");
+    if (CLOSING_KEYWORD_PATTERN.test(raw)) return true;
+    try {
+        return CLOSING_KEYWORD_PATTERN.test(decodeURIComponent(raw));
+    } catch {
+        return false;
+    }
+}
+
 function validateSubmission(submission) {
     const errors = [];
     if (!submission.name) errors.push("App Name is required.");
@@ -181,6 +194,16 @@ function validateSubmission(submission) {
         errors.push("GitHub Repository URL must point to a GitHub repository.");
     if (submission.quest && !/^\d+$/.test(submission.quest))
         errors.push("Quest must be a quest issue number such as #15600.");
+    if (
+        hasClosingReference(submission.name) ||
+        hasClosingReference(submission.description) ||
+        hasClosingReference(submission.appUrl) ||
+        hasClosingReference(submission.repoUrl)
+    ) {
+        errors.push(
+            "App Name, App Description, and URLs must not contain GitHub issue closing keywords (such as Fixes #123). Use the Quest field instead.",
+        );
+    }
     return errors;
 }
 

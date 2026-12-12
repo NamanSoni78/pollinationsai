@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 set -eo pipefail
 
+# Prevent untrusted submission fields from injecting GitHub issue references or
+# closing keywords into commit messages or auto-merged PR titles/bodies.
+sanitize_pr_text() {
+  printf '%s' "$1" | sed -E     -e 's#https?://github\.com/([^/[:space:]]+)/([^/[:space:]]+)/issues/([0-9]+)#github.com/\1/\2/issues (redacted \3)#gi'     -e 's/#([0-9]+)/#\xE2\x80\x8B\1/g'
+}
+
 case "$1" in
   prepare)
     TODAY=$(date -u +%F)
@@ -33,18 +39,22 @@ case "$1" in
     git config user.name "$BOT_LOGIN"
     git config user.email "${BOT_ID}+${BOT_LOGIN}@users.noreply.github.com"
     git add operations/app-management/app.json README.md
-    git commit -m "Add ${APP_NAME} to ${APP_CATEGORY}" -m "$(printf '%s\n%s' \
+    SAFE_APP_NAME=$(sanitize_pr_text "$APP_NAME")
+    git commit -m "Add ${SAFE_APP_NAME} to ${APP_CATEGORY}" -m "$(printf '%s\n%s' \
       "Co-authored-by: ${ISSUE_AUTHOR} <${USER_ID}+${ISSUE_AUTHOR}@users.noreply.github.com>" "$FIXES")"
     git push origin "$BRANCH"
     echo "name=$BRANCH" >> "$GITHUB_OUTPUT"
     ;;
   queue)
+    SAFE_APP_NAME=$(sanitize_pr_text "$APP_NAME")
+    SAFE_APP_URL=$(sanitize_pr_text "$APP_URL")
+    SAFE_APP_DESCRIPTION=$(sanitize_pr_text "$APP_DESCRIPTION")
     PR_URL=$(printf -- '- Adds [%s](%s) to %s\n- %s\n\n%s\n' \
-      "$APP_NAME" "$APP_URL" "$APP_CATEGORY" "$APP_DESCRIPTION" "$FIXES" | gh pr create \
+      "$SAFE_APP_NAME" "$SAFE_APP_URL" "$APP_CATEGORY" "$SAFE_APP_DESCRIPTION" "$FIXES" | gh pr create \
       --repo "$GITHUB_REPOSITORY" \
       --head "$BRANCH" \
       --base main \
-      --title "Add ${APP_NAME} to ${APP_CATEGORY}" \
+      --title "Add ${SAFE_APP_NAME} to ${APP_CATEGORY}" \
       --body-file -)
     gh pr merge "$PR_URL" --repo "$GITHUB_REPOSITORY" --auto --squash
     echo "url=$PR_URL" >> "$GITHUB_OUTPUT"
