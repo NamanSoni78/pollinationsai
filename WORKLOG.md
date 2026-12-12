@@ -9805,3 +9805,14 @@ Fix journals the existing `0099_docs-oauth-client` migration (idx 99) with a cur
   - **#323** (`solution318-news-deliver-media-url-ssrf-and-cap`, `c570788d`, [PR #362](https://github.com/NamanSoni78/pollinationsai/pull/362)): Added `is_allowed_media_url()` (`https://media.pollinations.ai/...` and `https://raw.githubusercontent.com/pollinations/pollinations/...` without credentials/custom ports/dot-segments) and `MAX_IMAGE_BYTES = 10 MiB` in `operations/news/scripts/common.py`, enforced allowlist validation across `common.py` and `deliver.py`, disabled redirects (`allow_redirects=False`), and streamed `download()` under the 10 MiB cap (`python3 -m unittest test_news`: `76/76` passing).
 - **Deferred verified candidates for next round:** (1) `apps/mcp/research/tools/` dot-segment path traversal (`crossref.js`, `worldbank.js`, `pubchem.js`, `wikipedia.js`, `wiktionary.js`); (2) `packages/ui/src/lib/link.ts` + `pollinations.ai/src/data/{publicStats,community}.ts` unsafe URI scheme pass-through.
 - **Spend:** `$0` live spend (100% offline source audit & isolated unit tests).
+---
+
+## Round 139 — 2026-12-12 (parallel offline source audit on `upstream/main` `437840881`) → **issue 323 delivered** (fork PR #364)
+
+**Scope & Concurrency Dedup:** Audited auth/rate-limiting (`shared/client-ip.ts`, `shared/rate-limit.ts`, `shared/auth/api-key.ts`, `enter.pollinations.ai/src/routes/device.ts`), Discord bots (`apps/discord-bots/`), and `apps/mama-barbara/barbara/telegram/server.ts` via parallel read-only subagents. Re-checked remote `fork` branches and `fork/issues_mds` before pushing; skipped IPv6 rate-limit, device-token redemption, and Discord interactions candidates already covered by sibling agents and delivered the untouched `mama-barbara` Telegram permission-reply authorization bypass as **issue 323**.
+
+| # | Finding | Severity | Verification | Fix branch | PR |
+|---|---|---|---|---|---|
+| 323 | `apps/mama-barbara/barbara/telegram/server.ts`: `handleInbound()` intercepts `PERMISSION_REPLY_RE` without checking `chatType === 'private'` or `access.allowFrom.includes(senderId)`, allowing non-allowlisted group members to emit `notifications/claude/channel/permission` (`allow`/`deny`) | High | Offline `esbuild` + `node --test apps/mama-barbara/barbara/telegram/permission-reply.test.ts` (7/7 pass) + `server.ts` esbuild check | `solution316-mama-barbara-telegram-permission-reply-auth` (`42b40b6a6`) | fork [#364](https://github.com/NamanSoni78/pollinationsai/pull/364) |
+
+**Spend:** `$0` live spend (strictly offline source audit and isolated unit tests).
