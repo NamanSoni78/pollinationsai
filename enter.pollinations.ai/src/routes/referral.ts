@@ -33,6 +33,8 @@ async function trackReferral(
         ),
         {
             method: "POST",
+            redirect: "manual",
+            signal: AbortSignal.timeout(10_000),
             headers: {
                 Authorization: `Bearer ${env.TINYBIRD_INGEST_TOKEN}`,
                 "Content-Type": "application/x-ndjson",
@@ -45,10 +47,14 @@ async function trackReferral(
         },
     );
 
-    if (!response.ok) {
-        log.warn("Referral event ingest failed: status={status}", {
-            status: response.status,
-        });
+    try {
+        if (!response.ok) {
+            log.warn("Referral event ingest failed: status={status}", {
+                status: response.status,
+            });
+        }
+    } finally {
+        await response.body?.cancel().catch(() => undefined);
     }
 }
 

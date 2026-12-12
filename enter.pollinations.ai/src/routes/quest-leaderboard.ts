@@ -159,6 +159,7 @@ export async function copyRewardsToTinybird(
         ingestUrl.searchParams.set("wait", "true");
         const response = await fetch(ingestUrl, {
             method: "POST",
+            redirect: "manual",
             headers: {
                 Authorization: `Bearer ${env.TINYBIRD_INGEST_TOKEN}`,
                 "Content-Type": "application/x-ndjson",
@@ -180,12 +181,42 @@ export async function copyRewardsToTinybird(
                 .join("\n"),
             signal: AbortSignal.timeout(REWARD_COPY_TIMEOUT_MS),
         });
-        const result = response.ok
-            ? await response.json<{
-                  successful_rows?: number;
-                  quarantined_rows?: number;
-              }>()
-            : null;
+        let result: {
+            successful_rows?: number;
+            quarantined_rows?: number;
+        } | null = null;
+        if (!response.ok) {
+            await response.body?.cancel().catch(() => undefined);
+        } else {
+            const reader = response.body?.getReader();
+            let raw = "";
+            if (reader) {
+                const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
+                let total = 0;
+                const MAX_TINYBIRD_JSON_BYTES = 64 * 1024;
+                try {
+                    while (true) {
+                        const { value, done } = await reader.read();
+                        if (done) break;
+                        total += value.byteLength;
+                        if (total > MAX_TINYBIRD_JSON_BYTES) {
+                            await reader.cancel().catch(() => undefined);
+                            throw new Error("Tinybird ingest response exceeded 64 KiB limit");
+                        }
+                        raw += decoder.decode(value, { stream: true });
+                    }
+                    raw += decoder.decode();
+                } finally {
+                    reader.releaseLock();
+                }
+            } else {
+                raw = await response.text();
+            }
+            result = JSON.parse(raw) as {
+                successful_rows?: number;
+                quarantined_rows?: number;
+            };
+        }
         if (
             result?.successful_rows !== rows.length ||
             result.quarantined_rows !== 0
