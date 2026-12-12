@@ -166,3 +166,15 @@
 | AUDIT-G | pollinations.ai + enter frontends (+26,923-line diff re-sweep) | 0 gated; 0 XSS sinks, all redirect sinks validated |
 | AUDIT-H | 43 workflows + wrangler + Dockerfiles + actions.lock | 0 gated; ci-pull-request-checks run: interpolation near-miss rejected (zero privilege delta, env-channel before secrets land there) |
 | Main | state alignment (fork/main = upstream HEAD + 298 merged sibling PRs, left intact), verification, fixes, PRs #287/#288, issues 267-268, worklog | delivered; $0 live spend; next free index 269 |
+
+## Wave 135 — round 135 (session web-e397797f, 2026-12-12, task Autonomous Bug Bounty / AutoSecAudit_Pollinations; renumbered from 124 after sibling rounds 124-134 landed concurrently)
+
+| Agent | Scope | Status |
+|---|---|---|
+| W135-A | gen text: systemOneClient deadline/redirect/bounded-reads fix + issue-22 residual audit at HEAD | fix built + RED 0/3 → GREEN 3/3 (real loopback servers: abort, 307 rejection, slow-drip cap); **withheld as duplicate** — siblings filed issues 252/253 in the same window; issue-22 update note delivered |
+| W135-B | packages: SDK/CLI URL traversal / argv keys / deadline sweep | argv-keys fix partially built (`f8811ae6b4`) before context exhaustion; **withheld as duplicate** — issues 254/255/268 filed concurrently |
+| W135-C | upstream delta (empty at `4378408810`) + 10 unclaimed merged commits + open-PR deep recon (#22013/#22027/#22020/#22002) | 1 gated finding → **issue 305** (PR #22013 $1-cap first-party-fallback subsidy; offline-proven by executing the PR's own code: -$20.75/call) → PR #331; rest clean with evidence |
+| W135-D | below-gate escalation (9 holds re-examined at HEAD) | 0 graduated (honest); composio `callbackUrl` hold **CLOSED at HEAD** — drop from ledger; `mcp coreUtils` = issue 243 dup (still live, PR #266 pending); verdicts pinned by 11/11 offline harnesses |
+| W135-E | never-claimed-files sweep (2,178 files since 2026-11-20 cross-referenced vs all coordination docs) | 1 gated finding → **issue-152 reland** (quadratic live on main, widened to 3 tag families by #22022, all pending fixes stale) → PR #330; do-not-re-audit gap map recorded; 3 frontend trees re-verified zero XSS sinks |
+| W135-F (fix) | reland152: three-family linear scanner (content/summary/title, prefix, `\2` close) | delivered `031100ef66`: 7,176-case equivalence oracle + 28,768 deep-fuzz, 0 divergences; 512 KiB floods ≤11 ms; suite 50/50; biome + wrangler dry-run clean |
+| W135-G (fix) | #22013 cap amendment: serving-candidate proxy gate (mirrors the PR's own v1) | delivered `29ee7f67cd`: loss scenario -$20.75 → $0.00 (caller 4.6% → 100% of cost), proxy-served control still $1.00, PR's own tests adapted + new proxy-fallback case; biome clean |
