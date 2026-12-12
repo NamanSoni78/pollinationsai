@@ -4132,3 +4132,19 @@ Consumed **204, 205, 206** (no remote branches deleted or overwritten). **Next f
 | 223 | `media.pollinations.ai/src/multipart-upload.ts` (`stageMultipartUpload`) lacks a counted wire-byte cap on chunked (no `Content-Length`) multipart uploads and drains ignored non-`file` parts past `fileSize` without aborting | High | Offline Vitest (`media.pollinations.ai/test/multipart-upload.test.ts`): **3/3 PASS** (real `busboy`) + `esbuild` clean | `solution223-media-multipart-wire-byte-cap` (`a6fdabc6`) | fork [#243](https://github.com/NamanSoni78/pollinationsai/pull/243) |
 
 **Spend:** `$0` live spend (bounty key unused; 100% offline source audit & isolated unit tests).
+
+---
+
+## Round 118 — fork/main sync to `upstream/main` (`c936d1f`) + **issues 214–215 delivered** (fork PRs #246, #247)
+
+**Sync & Concurrency:** Synced `fork/main` with `upstream/main` (`55c52b2..c936d1f`: #21945 Discord link state, #21964 Composio router meta-tools) via GitHub `merge-upstream` (HTTP 200). Verified latest fork PRs through `solution213` and confirmed indices **214–215** free before pushing; zero remote branches deleted or overwritten.
+
+### Verified & Delivered Issues (2)
+
+| # | Finding | Severity | Verification | Fix branch | PR |
+|---|---|---|---|---|---|
+| 214 | `requireAccountFunds` (`generation-access.ts`) never atomically reserves `apikey.pollen_balance`, and `e2b.ts`/`mcp.ts` settle with `apiKeyReservedAmount: 0` — concurrent and 10s valid-key-cache budget bypass draining `pack_balance` | High | Offline `esbuild` transpile on `generation-access.ts`, `e2b.ts`, `mcp.ts` ($0 live) | `solution214-require-account-funds-apikey-reserve` (`82d5385`) | fork [#246](https://github.com/NamanSoni78/pollinationsai/pull/246) |
+| 215 | `communityModels()` (`shared/registry/model-permissions.ts`) ignores `ownerUserId`/`visibility`, creating a private community model existence & modality oracle and cross-tenant key scoping | High | Offline `esbuild` transpile on `model-permissions.ts`, `api-key-creation.ts`, `account.ts` ($0 live) | `solution215-private-community-model-oracle` (`96c73ff`) | fork [#247](https://github.com/NamanSoni78/pollinationsai/pull/247) |
+
+### Index accounting & safety
+Consumed **214, 215** (no remote branches deleted or overwritten). **Next free index: 216** (re-verify via live PR/branch check before pushing). Live-probe spend: **$0** — strictly offline code analysis and transpile/unit verification; bounty API key unused.
