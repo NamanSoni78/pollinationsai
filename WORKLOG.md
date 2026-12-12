@@ -9457,3 +9457,29 @@ Issues **298–301 consumed-then-withdrawn** (branches deleted; numbers retired 
 - **Never-claimed-files sweep (agent E):** the 2026-12-12 06:00-07:09 commit wave (28 commits) audited file-by-file — `feeds.js` → the reland above; 15+ changed files verified clean (wikidata/datacite/uniprot/most-read/truncate/time/textService/large-chat-body/text-cache/stream/auth/sdk/chat-transport/library/snapshot/prs.py/deployments); enter/frontend + `pollinations.ai/src` + `packages/ui` re-verified **zero XSS/eval sinks**; full do-not-re-audit gap map recorded in the round scratch notes (`scratch/E-audit/`).
 - **Upstream PR attempt:** token still lacks `pull_requests:write` on `pollinations/pollinations` (403 "Resource not accessible") — both PRs opened on the fork (#330 → `main`, #331 → `pr22013-base`); re-point to upstream when a write-scoped token is available.
 - **Spend:** $0 live (bounty key untouched; strictly offline verification throughout).
+---
+
+## Round 136 — 2026-12-12 (session web-69bbd665, 6-subagent parallel audit on `upstream/main` `4378408`) → **issue 306 delivered** (fork PR #332)
+
+**Sync & Concurrency Dedup:** Re-fetched both remotes on recycle; fork/main already contains `origin/main` `4378408` as ancestor (its extra commits are merges of sibling solution PRs — not behind, no force-push performed, findings preserved). Checked out `issues_mds` and re-synced to the live tip twice mid-round (siblings landed 271–304 + Round-134 entries during this session). Live `ls-remote` re-verified before each push; index **306** claimed to sit clear of the in-flight sibling `solution304`/`solution305` branches (gap at 305 is deliberate collision-avoidance, recorded here).
+
+### Audit wave (6 parallel Explore subagents, read-only)
+
+| Domain | Verdict |
+|---|---|
+| gen routes/middleware/provider clients | 0 gate-passing (all candidates dedup'd into filed families: 22/253, 65, 266, 56/100/108/220, 48/93, 91, 68) |
+| enter money/auth/keys | 0 gate-passing (40 filed issues absorbed; keys IDOR sweep clean; OAuth/PKCE/device flows verified) |
+| apps MCP fleet | 1 candidate — **KILLED as duplicate**: gen MCP gateway body-limit allowlist = issue #160/#94's root cause exactly (worklog: "not re-filed", fork PR #182 review surface; upstream #21564 in-flight closes it) |
+| billing/economics/media | 0 gate-passing (all 4 closest calls dedup'd: issues 52/70/162/32-36-39 classes; gpt-6.3-astra image rate covered by #21448's `withImageInputRate` fallback) |
+| packages/ops/CI | **1 gate-passing → issue 306 below** (unpinned `bunx` in write-scoped secrets workflow) |
+| newest-commit diff audit (45 commits) | 0 gate-passing (all wave fixes verified complete at HEAD; every candidate killed by dedup or compensating fixes) |
+
+### Verified & Delivered (1)
+
+| # | Finding | Severity | Verification | Fix branch | PR |
+|---|---|---|---|---|---|
+| 306 | `.github/workflows/repo-auto-fix-polli-issues.yml:98` starts `@musistudio/claude-code-router` via **unpinned `bunx`** (package in no manifest → live npm resolution) inside the job holding contents/PR/issues/`id-token` write + `PLN_GITHUB_AUTOPOLLY_KEY` secret + app token; sibling workflow pins the same package `@2.0.0` — the pin was never carried over. Secondary: `:95` splices the secret into a quoted `echo` JSON (corrupts on `"`/`\`, surfaces in `-x`). Supply-chain → AEC with repo-write scope on any future npm publish of that package; also a functional time bomb (v3 dropped the flat `config.json` this workflow writes). | High | Isolated RED→GREEN: new `.github/scripts/bunx-pins.test.mjs` — on pristine `origin/main` 3 assertions RED naming `repo-auto-fix-polli-issues.yml:98`; on fix branch 4/4 GREEN; full maintenance-scripts suite 31/31 (zero regressions); `$0` live spend, no GitHub state touched via the workflow | `solution306-autofix-ccr-bunx-version-pin` (`f56245ec8e`) | fork [#332](https://github.com/NamanSoni78/pollinationsai/pull/332) (upstream PR creation `403 Resource not accessible by personal access token`) |
+
+**Index accounting:** consumed **306** (live `ls-remote` re-verified before push; no sibling branch deleted/rewritten).
+
+**Spend:** `$0` live (bounty key unused — strictly offline source audit and isolated unit tests).
