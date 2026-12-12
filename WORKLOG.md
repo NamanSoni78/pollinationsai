@@ -9664,3 +9664,23 @@ Fix journals the existing `0099_docs-oauth-client` migration (idx 99) with a cur
 - **Delivered #315** (`solution315-vercel-media-url-policy`, `a742741eb`, off `origin/main` `4378408`, fork PR [#355](https://github.com/NamanSoni78/pollinationsai/pull/355); upstream PR creation 403'd on this token, same-repo `base: main` fallback used): the chat route enforced the platform user-media URL policy on **images only** — `audio_url`/`video_url` parts were forwarded raw by `mediaToVercelFiles` into Vercel's server-side-fetched `file_data` (`google/gemini-2.5-flash-lite` + `:search:vercel`, `availableModels.ts:1161,1203`), and `inputAudioToFireworks` forwarded any `https://` URL inside the base64-only `input_audio.data` field to Fireworks' provider-fetched `audio_url`. Schema union admits the parts verbatim (`video_url.url` is a bare `z.string()`; catch-all `.passthrough()` part). Same class as the `/3d/` fix (issue 16), chat-route legs unfiled (grep over all 350 issue files). Fix: both transforms run `validateUserMediaUrl` on non-`data:` URLs; rejected parts degrade to an explanatory text part; `data:` URIs and `https://media.pollinations.ai/` pass unchanged.
 - **Verification ($0 live):** new `mediaToVercelFiles.test.ts` RED 2/2 on unpatched main (`169.254.169.254` and `localhost:8443` forwarded verbatim into `file_data`), GREEN 4/4 with the patch; `inputAudioToFireworks` suite unchanged-green; adjacent transform suites 34/34; `tsc --noEmit` clean.
 - **Dedup note for future rounds:** PR creation against the fork requires **same-repo head notation** (`"head": "solution315-..."`, not `NamanSoni78:solution315-...`) with this fine-grained PAT — the cross-repo form 403s even for same-fork bases.
+
+---
+
+## Round 133 — 2026-12-12 (parallel offline source audit on `upstream/main` `4378408`) → **issues 317–320 delivered** (fork PRs #357–#360)
+
+**Sync & Concurrency Dedup:** Re-synced `origin/main` (`4378408`) and audited untouched `apps/discord-bots/polli/`, `gen.pollinations.ai/src/text/transforms/`, `apps/mcp/{packages,research}/`, and `operations/app-management/performance/`. Re-verified live `fork/issues_mds` and `git ls-remote --heads fork` (up to `316`) before pushing; zero overlap with any sibling branches.
+
+| # | Finding | Severity | Verification | Fix branch | PR |
+|---|---|---|---|---|---|
+| 317 | `apps/discord-bots/polli/context.js` & `bot.js`: unbounded `hourlyLimit` Map leak, dot-segment match in `splitImages`, unbounded `ask()` reads & default redirects | Medium–High | `node --test apps/discord-bots/polli/context.test.js` (`16/16` pass) + `node --check bot.js` (`$0` live) | `solution317-polli-bot-bounds-and-dot-segment-guard` (`e0a523e`) | fork [#357](https://github.com/NamanSoni78/pollinationsai/pull/357) |
+| 318 | `gen.pollinations.ai/src/text/transforms/sanitizeToolSchemas.ts`: unbounded recursion stack-overflow DoS across 22 Gemini/Vertex models | High | Offline `esbuild` bundle + `node --test` (`3/3` pass, `$0` live) | `solution318-sanitize-tool-schemas-depth-node-cap` (`f0115a5`) | fork [#358](https://github.com/NamanSoni78/pollinationsai/pull/358) |
+| 319 | `apps/mcp/packages/fetch.js` & `apps/mcp/research/fetch.js`: unvalidated multi-hop `redirect: "follow"` SSRF/HTTPS-downgrade & POST redirect forwarding | High | Offline `esbuild` bundle + `node --test` (`3/3` pass, `$0` live) | `solution319-mcp-packages-research-redirect-ssrf-guard` (`1ad654e`) | fork [#359](https://github.com/NamanSoni78/pollinationsai/pull/359) |
+| 320 | `operations/app-management/performance/update-metrics.js`: unanchored `repositoryUrl` GitHub API path traversal (`GITHUB_TOKEN`) + unbounded response buffering/deadlines | High | Offline `node --test` (`3/3` pass, `$0` live) | `solution320-update-metrics-github-path-and-body-caps` (`e4a14be`) | fork [#360](https://github.com/NamanSoni78/pollinationsai/pull/360) |
+
+### Deferred Verified Candidates for Next Round (Zero Overlap)
+- `packages/polli-cli/src/commands/auth.ts`: unvalidated `verification_uri_complete` passed to `open()` + missing `redirect: "error"` / body caps in device flow.
+- `gen.pollinations.ai/src/text/agents/runtime.ts` & `client.ts`: credentialed `redirect: "follow"` override on MCP transport + missing per-request/tool timeouts & `Promise.all` cleanup.
+- `enter.pollinations.ai/src/routes/stripe.ts`: unthrottled Stripe API amplification on `GET /checkout/sessions/:sessionId`, `GET /billing`, and `PATCH /auto-top-up`.
+
+**Spend:** `$0` live spend (100% offline source audit and isolated unit tests; test API key unused).
