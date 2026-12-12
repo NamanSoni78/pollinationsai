@@ -2097,6 +2097,13 @@ export const accountRoutes = new Hono<Env>()
                 consent,
             } = c.req.valid("json");
 
+            if (consent && c.var.auth.apiKey) {
+                throw new HTTPException(403, {
+                    message:
+                        "App authorization consent requires a dashboard session",
+                });
+            }
+
             // createApiKeyForUser keeps redirectUris and earningsEnabled only
             // on publishable keys.
             const metadata = {

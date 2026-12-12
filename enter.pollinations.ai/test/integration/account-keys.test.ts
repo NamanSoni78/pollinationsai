@@ -808,13 +808,13 @@ describe("Account Key Management API", () => {
                 });
                 expect(response.status).toBe(403);
             }
-            // A key that isn't created gives its budget back.
+            // API keys cannot supply app authorization consent (BYOP attribution / referral hijacking).
             const failed = await call(caller.key, "/keys", "POST", {
                 name: "bad-client",
                 pollenBudget: 3,
                 consent: { requestedClientId: "pk_invalid" },
             });
-            expect(failed.status).toBe(400);
+            expect(failed.status).toBe(403);
             expect(await budgetOf(caller.key)).toBe(5);
 
             const child = await call(caller.key, "/keys", "POST", {
