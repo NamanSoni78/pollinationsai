@@ -4488,3 +4488,31 @@ Consumed **244–246** (no remote branches deleted or overwritten). **Next free 
 - Deferred-queue leftover: `polli-cli/src/mcp/clients.ts` passes the `sk_` key in argv for Claude Code / Gemini CLI / Amp — real fix is env-var passing (parity with the Codex adapter, in-repo precedent); below gate as a standalone.
 
 **Spend:** `$0` live spend (100% offline source audit & Workers Vitest unit tests; bounty key unused). **Next free index: 267** (re-verify via live `git ls-remote` before pushing).
+
+---
+
+## Round 126 — 2026-12-12 (session web-511147fe, 8-subagent parallel audit on `upstream/main` `4378408`): honored siblings `solution200`–`solution266` with zero overlap → **issues 267–268 delivered** (fork PRs #287–#288)
+
+**Sync & Concurrency Dedup:** Cloned upstream at `4378408` (live HEAD verified); `fork/main` (`8d1e634`) verified as the sibling-maintained integration branch — **merge-base = upstream HEAD, 0 commits behind, 298 merge-commits ahead** (merged sibling solution PRs), so it is already aligned and was **left intact** (no force-push, per the round-114/125 precedent). Full dedup ledger rebuilt from `issues/` (#1–#266) + all 302 `solution*` branches; live `git ls-remote` re-verified immediately before each push (sibling claimed 260–266 mid-flight; 267/268 confirmed free at push time). 8 parallel read-only subagents (gen routes/seams, enter, shared billing core, media/models, apps/MCP, packages, frontends, ops/CI) each deduped against the full registry before reporting.
+
+**Audit verdict: 0 novel above-gate findings from the fleet** — every candidate mapped to a filed issue or a verified control; the `4378408` base is saturated for the exhausted classes (timeouts/caps/redirect-pins/settlement/traversal/rate-parity/SSRF allowlists). Two actionable deliverables survived the strict gate (one promoted from the deferred queue with empirical verification, one a fix-scope completion of a filed issue):
+
+### Verified & Delivered Issues (2)
+
+| # | Finding | Severity | Verification | Fix branch | PR |
+|---|---|---|---|---|---|
+| 267 | Kling & Flux 3.x video clients poll provider-returned fal queue URLs (`status_url`/`response_url`) with `Authorization: Key $FAL_KEY`, unpinned, redirect-following, unbounded — issue 232's class in the two files its fix never covered | High | Offline RED (attacker host receives the credentialed request; no pinning) → GREEN 9/9 per model (fail-closed 502, `*.fal.run` pin, `redirect:"manual"` + 30 s per attempt, media download untouched); tsc no new errors; $0 live | `solution267-kling-fluxmax-fal-poll-poll-pinning` → `solution267-kling-fluxmax-fal-poll-pinning` (`8c3d2e0`) | fork [#287](https://github.com/NamanSoni78/pollinationsai/pull/287) |
+| 268 | `polli mcp install` spawns `claude\|gemini\|amp mcp add … --header "Authorization: Bearer sk_…"` — the minted key sits in world-readable child-process argv (CWE-214; Round-125 below-gate leftover, promoted with empirical CLI-format verification) | Medium-High | Offline RED (spawn spy captures the key in argv, 2/2) → GREEN (zero child processes; the three config entries byte-match what the real CLIs write — verified against claude 2.1.346, gemini 0.73.0, Amp's documented shape; legacy CLI-written entries migrate; 554/554 suite green; tsc clean); $0 live | `solution268-mcp-client-install-no-argv-keys` (`724a1733d0`) | fork [#288](https://github.com/NamanSoni78/pollinationsai/pull/288) |
+
+### Fleet swept-clean ledger (for future rounds' dedup; full detail in the agents' reports)
+
+- **gen routes/seams (AUDIT-A):** auth→generationAccess→reserve→settle→cache traced end-to-end; only residuals are filed issues (212 refusal-isolation, 1 cache identity, 108/180 register parse) and by-design fallback semantics. Below-gate worth remembering: raw `Authorization` header persisted in DO `PersistedJob.request.headers` until the alarm clears (hygiene — strip auth from job snapshots); `bodyLimitedMcpServers` is opt-in so new MCP servers default to unbounded gen-side parsing (invert to opt-out); declared-fallback chains are not re-checked against `apiKey.permissions.models` (policy call).
+- **enter (AUDIT-B):** OAuth/device/key/quest/Stripe/x402/admin all re-verified clean at `4378408`; the open exposure is that sibling fixes for issues 204/205/208/251/238/241/242 are **not merged upstream** (fork-only).
+- **shared billing (AUDIT-C):** hold/settle/reward/x402 atomicity re-verified against real SQLite (T1–T4 sim, all green); issue 240's cross-bucket hold regression pinned live at HEAD; issue 207/213/214 re-confirmed unfixed upstream; negative floor (issue 31-family) unchanged.
+- **media/models (AUDIT-D):** asset IDOR/MIME confusion/header replay/cache keys/quote-vs-charge all held — issue 267 (this round) was the one gap.
+- **apps/MCP (AUDIT-E):** newest apps (news github_trending, network quest tools, packages, code-mode re-check, calculators factor/expression/rrule, agents routers, weaver, polli bots, mama-barbara, ffmpeg post-#216) all clean; Discord interactions verifier depends on port-share tunneling (day-one finding if slash-mode is ever deployed without it); issues 79/136/200/201/206/219/232/239 still unmerged upstream.
+- **packages (AUDIT-F):** token storage 0600, device flow, PKCE, redirects, supply chain all clean; the deferred queue items 252–255 are claimed by sibling branches (verified); the argv item is delivered this round as issue 268.
+- **frontends (AUDIT-G):** 0 `dangerouslySetInnerHTML` repo-wide; 4 innerHTML sites all safe; 0 postMessage listeners; all 8 redirect sinks validated — "no XSS sinks, OAuth solid" still holds at `4378408` (+26,923-line diff re-swept).
+- **ops/CI (AUDIT-H):** 43 workflows + wrangler + Dockerfiles swept; the one near-miss (PR-controlled filenames into `run:` in `ci-pull-request-checks.yml:141-146` + its `bash -c deploy.json` twin at :419) rejected at gate — zero privilege delta while the job stays secret-free; env-channel before anyone adds secrets/cache-write there.
+
+**Spend:** `$0` live spend (bounty key unused; strictly offline source audit, isolated unit tests, and npm registry access to install vendor CLIs for config-format verification). **Next free index: 269** (re-verify via live `git ls-remote` before pushing).

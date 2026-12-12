@@ -152,3 +152,17 @@
 | Main (round-90 handoff lead 86-A) | error-completion gate billedUsage — RED→GREEN worker-level | 1 gated finding delivered → issue 189 (fork PR #215) |
 | Main (recovery-queue item 1) | ffmpeg-mcp args guard port to apps/mcp/ffmpeg (original fix 602e5ea80a dropped in #19962's review) | re-landed — RED 18/1 → GREEN 19/19 (fork PR #216, branch reland6-ffmpeg-args-guard) |
 | Main (recovery-queue item 12) | issue 141 media chat pricing re-land | closed OBSOLETE — the original fix's own test passes on unpatched fork/main (getDefinedRequestEstimate prices the gate); agent's "estimates 0" claim corrected |
+
+## Wave 126 — round 126 (session web-511147fe, 2026-12-12, task Autonomous Bug Bounty)
+
+| Agent | Scope | Status |
+|---|---|---|
+| AUDIT-A | gen.pollinations.ai routes + auth→reserve→settle→cache seams | 0 gated; residuals = filed issues (212/1/108/160/180) + below-gate DO-snapshot auth-header hygiene, opt-in bodyLimitedMcpServers, fallback key-scope policy note |
+| AUDIT-B | enter.pollinations.ai (auth/oauth/payments/quests/admin/x402) | 0 gated; re-verified clean; exposure = sibling fixes unmerged upstream (204/205/208/251/238/241/242) |
+| AUDIT-C | shared billing/auth core + seams (SQLite sim T1-T4) | 0 novel; issue240 regression pinned live at HEAD, 207/213/214 re-confirmed unfixed upstream |
+| AUDIT-D | media.pollinations.ai + image/video/3d pipeline + 25 model integrations | 1 gated → **issue 267** (kling/fluxMax fal-queue polling unpinned/unbounded — issue-232 class completion, PR #287) |
+| AUDIT-E | apps/ MCP fleet + newest apps (news/network/packages/code-mode/calculators/agents/weaver/bots) | 0 gated; all new-or-changed apps verified clean; Discord slash-mode ed255vn note recorded |
+| AUDIT-F | packages/sdk, auth, polli-cli, mcp | 0 novel (argv item = main-agent claim → **issue 268**, PR #288); deferred-queue 252-255 confirmed claimed by siblings |
+| AUDIT-G | pollinations.ai + enter frontends (+26,923-line diff re-sweep) | 0 gated; 0 XSS sinks, all redirect sinks validated |
+| AUDIT-H | 43 workflows + wrangler + Dockerfiles + actions.lock | 0 gated; ci-pull-request-checks run: interpolation near-miss rejected (zero privilege delta, env-channel before secrets land there) |
+| Main | state alignment (fork/main = upstream HEAD + 298 merged sibling PRs, left intact), verification, fixes, PRs #287/#288, issues 267-268, worklog | delivered; $0 live spend; next free index 269 |
