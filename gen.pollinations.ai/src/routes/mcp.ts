@@ -38,6 +38,7 @@ import { auth } from "@/middleware/auth.ts";
 import { edgeRateLimit } from "@/middleware/rate-limit-edge.ts";
 import { requestIdentity } from "@/middleware/track.ts";
 import {
+    releaseAccountFunds,
     requireAccountFunds,
     requiresPaidBalance,
 } from "@/utils/generation-access.ts";
@@ -143,9 +144,7 @@ async function settleUsage(
             userId: user.id,
             apiKeyId: c.var.auth.apiKey?.id,
             apiKeyPollenBalance: c.var.auth.apiKey?.pollenBalance,
-            // Tool cost is known only after execution. Reconcile the final
-            // receipt directly instead of inventing a maximum-cost preflight.
-            apiKeyReservedAmount: 0,
+            apiKeyReservedAmount: hold?.apiKeyReservedAmount ?? 0,
             byopClientKeyId: c.var.auth.apiKey?.byopClientKeyId,
             modelPaidOnly: requiresPaidBalance(false, Boolean(hold)),
             questPollenOnly: c.var.auth.apiKey?.questPollenOnly,
@@ -358,8 +357,7 @@ export const mcpRoutes = new Hono<Env>()
 
         const startedAt = new Date();
         const releaseHold = async () => {
-            if (hold)
-                await releaseWalletHold(drizzle(c.env.DB), user.id, hold.id);
+            if (hold) await releaseAccountFunds(c, hold);
         };
         const response = await binding
             .fetch(requestForMcp(c.req.raw, server, user, c.var.auth.agentRun))

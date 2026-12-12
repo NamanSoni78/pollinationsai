@@ -25,7 +25,9 @@ import type { BalanceVariables } from "../middleware/balance.ts";
 import type { LoggerVariables } from "../middleware/logger.ts";
 import { requestLimitReached, walletHoldRefused } from "./refusals.ts";
 
-export type WalletHold = { id: string; bucket: HoldBucket; amount: number };
+export type WalletHold = { id: string; bucket: HoldBucket; amount: number 
+    apiKeyReservedAmount?: number;
+};
 
 // English text averages about four bytes per token. Dense text can run to
 // one, so a hold may cover as little as a quarter of the input it starts.

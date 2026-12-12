@@ -160,7 +160,44 @@ export async function requireAccountFunds(
         () => getFundedUserBalance(drizzle(c.env.DB), c.env.DB, userId),
         { paidOnly: requiresPaidBalance(false, true) },
     );
-    return reserveFunds(c, false, price, balances);
+    const hold = await reserveFunds(c, false, price, balances);
+    const apiKey = c.var.auth.apiKey;
+    if (!hold || !apiKey || typeof apiKey.pollenBalance !== "number") {
+        return hold;
+    }
+    const keyTarget = roundPollenLedgerAmount(
+        price !== undefined
+            ? hold.amount
+            : Math.min(hold.amount, apiKey.pollenBalance),
+    );
+    if (keyTarget <= 0) return hold;
+    const db = drizzle(c.env.DB);
+    const reservation = await atomicReserveApiKeyBalance(
+        db,
+        apiKey.id,
+        keyTarget,
+    );
+    if (!reservation.ok) {
+        await releaseWalletHold(db, userId, hold.id);
+        throw keyReservationFailed(c, keyTarget);
+    }
+    return { ...hold, apiKeyReservedAmount: keyTarget };
+}
+
+/** Release both the wallet hold and any reserved API key budget on rollback. */
+export async function releaseAccountFunds(
+    c: Context<Env>,
+    hold: WalletHold,
+): Promise<void> {
+    const db = drizzle(c.env.DB);
+    await releaseWalletHold(db, c.var.auth.requireUser().id, hold.id);
+    if (hold.apiKeyReservedAmount && c.var.auth.apiKey?.id) {
+        await atomicAdjustApiKeyBalance(
+            db,
+            c.var.auth.apiKey.id,
+            -hold.apiKeyReservedAmount,
+        );
+    }
 }
 
 export async function reserveApiKeyBudget(

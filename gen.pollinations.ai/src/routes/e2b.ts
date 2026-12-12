@@ -58,6 +58,7 @@ import { logger } from "@/middleware/logger.ts";
 import { edgeRateLimit } from "@/middleware/rate-limit-edge.ts";
 import { requestIdentity } from "@/middleware/track.ts";
 import {
+    releaseAccountFunds,
     requireAccountFunds,
     requiresPaidBalance,
 } from "@/utils/generation-access.ts";
@@ -413,11 +414,7 @@ async function startWithCapacity(
 type Lease = { cost: number; price: number; provider: SandboxProvider };
 
 function releaseHold(c: E2bContext, hold: WalletHold) {
-    return releaseWalletHold(
-        drizzle(c.env.DB),
-        c.var.auth.requireUser().id,
-        hold.id,
-    );
+    return releaseAccountFunds(c, hold);
 }
 
 // What `seconds` of this sandbox costs us at its provider's rates, and what
@@ -452,8 +449,7 @@ async function charge(
             userId: c.var.auth.requireUser().id,
             apiKeyId: c.var.auth.apiKey?.id,
             apiKeyPollenBalance: c.var.auth.apiKey?.pollenBalance,
-            // requireAccountFunds checked the key budget; nothing was reserved.
-            apiKeyReservedAmount: 0,
+            apiKeyReservedAmount: hold?.apiKeyReservedAmount ?? 0,
             byopClientKeyId: c.var.auth.apiKey?.byopClientKeyId,
             modelPaidOnly: requiresPaidBalance(false, Boolean(hold)),
             questPollenOnly: c.var.auth.apiKey?.questPollenOnly,
