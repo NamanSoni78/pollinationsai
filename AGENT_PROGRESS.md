@@ -233,3 +233,14 @@
 | Main (recovery queue closure) | 5-item verdict pass at `bdc4791f2c` (bug live? open PR? upstream-fixed?) | reland15 EXIF cap → PR #402 (RED 2/7→GREEN, image 1199/1199); reland135 seedance quote → PR #403 (RED 2/15→GREEN, siblings 351/351); AssemblyAI covered by issue 217's open PR #236; repo-mcp fixed upstream #21380 (+issue 206 residual); 3D-16 fixed upstream — queue CLOSED |
 | Main (lead 86-C) | round-90 handoff: rate-bucket double-count + ip:unknown shared bucket | KILLED — messages dispatches internally with forwarded headers (single count, by design); executor replay stack has no limiter at all; no ip:unknown bucket on any live path |
 | Main (ledger) | Round 147 addendum (re-lands + verdicts + kill evidence) | pushed; $0 live spend; next free index 347 |
+
+## Round 154 — 2026-12-13 (session web-9efb568f continuation, task AutoSecAudit_Pollinations, Job 536170)
+
+| Agent | Scope | Status |
+|---|---|---|
+| Main (fresh-PR adjudication) | #22100 calculators exact power-digit cap + #22098 research-mcp DataCite colon retry, full diffs first-hand | both CLEAN — convergent with sibling round 152 |
+| R154-A (subagent) | calculators 33-file operator cap matrix + research 15-tool guard matrix (completeness-gap scan) | 0 gate-passing; sole asymmetry = calculators output byte cap → delivered as PR #409 |
+| R154-B (subagent) | round-150 watch-item graduation re-check at live public pricing (minimax/gpt-image/kling-azure/mirelo/heygen-OR/redirects/kling) | all still below gate; mirelo already graduated as issue 345/PR #398; kling parity holds on all live tiers |
+| Main (hardening delivery) | `hardening-calculators-output-cap` @ `cb98fd569e` → fork PR #409 | RED→GREEN 79/79 (512 KiB output refusal mirrors research worker); no index claimed |
+| Main (ledger integrity) | WORKLOG paste-over duplication from `920ccb8c78` excised: 4,672 lines (4,620 + 30 + 22 partial), hash-verified before each removal | 10,282 → 5,610 lines, zero information loss; every sibling finding intact |
+| Main (ledger) | Round 154 entry + separate repair commit | pushed; $0 live spend; next free index 350 |
