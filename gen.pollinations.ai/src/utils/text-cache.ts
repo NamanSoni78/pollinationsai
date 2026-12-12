@@ -13,6 +13,7 @@ import {
     SAFETY_HEADER_NAME,
     type SafetyFeature,
 } from "@shared/schemas/safety.ts";
+import { createParser } from "eventsource-parser";
 import stableStringify from "fast-json-stable-stringify";
 import type { Context } from "hono";
 import { isResponsesFailure } from "@/text/responses/tracking.ts";
@@ -44,7 +45,42 @@ function isStreamingErrorResponse(
     response: Response,
     body: Uint8Array,
 ): boolean {
-    return isErrorResponseBody(response, body);
+    if (!response.headers.get("content-type")?.includes("text/event-stream")) {
+        return isErrorResponseBody(response, body);
+    }
+
+    const text = new TextDecoder().decode(body);
+    // Preserve the existing fail-closed guard even for error events with no data.
+    if (/(?:^|[\r\n])event:\s*error(?:[\r\n]|$)/m.test(text)) return true;
+    let failed = false;
+    const parser = createParser({
+        onEvent(message) {
+            if (message.event === "error") {
+                failed = true;
+                return;
+            }
+            try {
+                const event = JSON.parse(message.data);
+                failed ||= Boolean(
+                    (event && typeof event === "object" && "error" in event) ||
+                        chatCompletionChoiceError(event),
+                );
+            } catch {
+                // Non-JSON events (including [DONE]) are not error payloads.
+            }
+        },
+    });
+    parser.feed(`${text}\n\n`);
+    parser.reset({ consume: true });
+    return failed || isErrorCompletion(scanFinalEvent(text));
+}
+
+function scanFinalEvent(text: string): unknown {
+    try {
+        return JSON.parse(text);
+    } catch {
+        return undefined;
+    }
 }
 
 /**
