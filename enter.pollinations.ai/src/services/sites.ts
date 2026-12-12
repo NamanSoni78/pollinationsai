@@ -237,7 +237,10 @@ export async function removeUserSites(env: SitesEnv, userId: string) {
         .from(site)
         .where(live)
         .limit(1);
-    if (!owned) return;
+    const configured = Boolean(
+        env.CODE_AGENT_DEPLOY_API_TOKEN && env.SITES_DISPATCH_NAMESPACE,
+    );
+    if (!owned && !configured) return;
     const { token, namespace } = sitesConfig(env);
     const tags = encodeURIComponent(`${ownerTag(userId)}:yes`);
     const response = await fetch(
