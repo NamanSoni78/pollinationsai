@@ -669,6 +669,39 @@ export const codexInstalledIds = (toml: string, baseUrl = BASE_URL) => {
 };
 
 const CODEX_KEY_ENV = "POLLI_MCP_CODEX_API_KEY";
+const CLAUDE_KEY_ENV = "POLLI_MCP_CLAUDE_API_KEY";
+const GEMINI_KEY_ENV = "POLLI_MCP_GEMINI_API_KEY";
+const AMP_KEY_ENV = "POLLI_MCP_AMP_API_KEY";
+
+// Claude Code, Gemini CLI and Amp expand ${VAR} in stored MCP headers from
+// the environment when they load the server. Handing them an env-var
+// reference keeps the key out of spawn argv (ps / /proc/*/cmdline) and out
+// of the client's config file; the key itself lives in the shared
+// Pollinations env file.
+const mcpEnvFile = (ctx: McpContext) =>
+    join(ctx.home, ".pollinations", "mcp.env");
+
+/** Read one KEY=value entry from an env file written by upsertEnvFile. */
+const envFileKey = (path: string, name: string): string | null => {
+    const line = (readTextIfExists(path) ?? "")
+        .split("\n")
+        .find((entry) => new RegExp(`^${name}\\s*=`).test(entry));
+    return line?.split("=").slice(1).join("=").trim() || null;
+};
+
+/** Store the key for an env-var client and tell the user where it went. */
+const envVarWiring = (keyEnv: string) => ({
+    afterAdd: (ctx: McpContext, key: string) => {
+        const envFile = mcpEnvFile(ctx);
+        upsertEnvFile(envFile, { [keyEnv]: key });
+        return {
+            files: [envFile],
+            notes: [
+                `The client expands \${${keyEnv}} from your environment when it loads the server; export it in your shell if you run the client elsewhere. The key itself is stored in ${envFile}.`,
+            ],
+        };
+    },
+});
 
 const cliClients: McpClientAdapter[] = [
     cliClient({
@@ -677,7 +710,7 @@ const cliClients: McpClientAdapter[] = [
         description: "Claude Code (claude mcp add, user scope)",
         target: {
             command: "claude",
-            addArgs: (server, key) => [
+            addArgs: (server) => [
                 "mcp",
                 "add",
                 "--scope",
@@ -687,7 +720,7 @@ const cliClients: McpClientAdapter[] = [
                 server.id,
                 server.url,
                 "--header",
-                `Authorization: Bearer ${key}`,
+                `Authorization: Bearer \${${CLAUDE_KEY_ENV}}`,
             ],
             removeArgs: (serverId) => [
                 "mcp",
@@ -702,7 +735,8 @@ const cliClients: McpClientAdapter[] = [
             recoverKey: (ctx) =>
                 recoverKeyFromTable(
                     readJsonObject(claudeConfigFile(ctx)).mcpServers,
-                ),
+                ) ?? envFileKey(mcpEnvFile(ctx), CLAUDE_KEY_ENV),
+            ...envVarWiring(CLAUDE_KEY_ENV),
         },
     }),
     cliClient({
@@ -763,7 +797,7 @@ const cliClients: McpClientAdapter[] = [
         description: "Gemini CLI (gemini mcp add, user scope)",
         target: {
             command: "gemini",
-            addArgs: (server, key) => [
+            addArgs: (server) => [
                 "mcp",
                 "add",
                 "--scope",
@@ -773,7 +807,7 @@ const cliClients: McpClientAdapter[] = [
                 server.id,
                 server.url,
                 "--header",
-                `Authorization: Bearer ${key}`,
+                `Authorization: Bearer \${${GEMINI_KEY_ENV}}`,
             ],
             removeArgs: (serverId) => [
                 "mcp",
@@ -797,7 +831,8 @@ const cliClients: McpClientAdapter[] = [
                 recoverKeyFromTable(
                     readJsonObject(join(ctx.home, ".gemini", "settings.json"))
                         .mcpServers,
-                ),
+                ) ?? envFileKey(mcpEnvFile(ctx), GEMINI_KEY_ENV),
+            ...envVarWiring(GEMINI_KEY_ENV),
         },
     }),
     cliClient({
@@ -806,13 +841,13 @@ const cliClients: McpClientAdapter[] = [
         description: "Amp (amp mcp add)",
         target: {
             command: "amp",
-            addArgs: (server, key) => [
+            addArgs: (server) => [
                 "mcp",
                 "add",
                 server.id,
                 server.url,
                 "--header",
-                `Authorization=Bearer ${key}`,
+                `Authorization=Bearer \${${AMP_KEY_ENV}}`,
             ],
             removeArgs: (serverId) => ["mcp", "remove", serverId],
             installHint: "Install it from https://ampcode.com.",
@@ -843,8 +878,12 @@ const cliClients: McpClientAdapter[] = [
                         "settings.json",
                     ),
                 );
-                return recoverKeyFromTable(config["amp.mcpServers"]);
+                return (
+                    recoverKeyFromTable(config["amp.mcpServers"]) ??
+                    envFileKey(mcpEnvFile(ctx), AMP_KEY_ENV)
+                );
             },
+            ...envVarWiring(AMP_KEY_ENV),
         },
     }),
 ];

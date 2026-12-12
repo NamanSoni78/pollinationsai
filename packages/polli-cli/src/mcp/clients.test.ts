@@ -11,6 +11,7 @@ import {
     codexInstalledIds,
     findClient,
     MCP_CLIENTS,
+    type McpClientResult,
     type McpContext,
 } from "./clients.js";
 import { writeJsonObject } from "./config-files.js";
@@ -565,5 +566,121 @@ value = 1
     it("handles quoted server names", () => {
         const toml = `[mcp_servers."ffmpeg"]\nurl = "${BASE_URL}/mcp/ffmpeg"\n`;
         expect(codexInstalledIds(toml, BASE_URL)).toEqual(["ffmpeg"]);
+    });
+});
+
+// A shim CLI records the argv of each `mcp add` run without touching any
+// real client, so the tests can assert no secret ever lands in argv.
+// ensureCli resolves the command from process.env, so the shim dir has to
+// be prepended there (restored by the caller, like the real-Claude test).
+const shimCli = (ctx: McpContext, name: string, argsFile: string) => {
+    const windows = process.platform === "win32";
+    const bin = join(ctx.home, windows ? `${name}.cmd` : name);
+    writeFileSync(
+        bin,
+        windows
+            ? `@echo off\r\necho %*>>"${argsFile}"\r\nexit /b 0\r\n`
+            : `#!/bin/sh\nprintf '%s\\n' "$*" >> ${JSON.stringify(argsFile)}\nexit 0\n`,
+        { mode: 0o700 },
+    );
+    const previous = process.env.PATH;
+    process.env.PATH = [ctx.home, previous ?? ""].join(delimiter);
+    return () => {
+        if (previous === undefined) delete process.env.PATH;
+        else process.env.PATH = previous;
+    };
+};
+
+const mcpEnvFile = (ctx: McpContext) =>
+    join(ctx.home, ".pollinations", "mcp.env");
+
+/** Install via a client shim; restore PATH and return logged argv. */
+const installViaShim = async (
+    id: string,
+    command: string,
+    key = "sk-super-secret",
+): Promise<{ ctx: McpContext; argv: string[] }> => {
+    const ctx = freshCtx();
+    const argsFile = join(ctx.home, "argv.log");
+    const restorePath = shimCli(ctx, command, argsFile);
+    try {
+        const client = findClient(id);
+        if (!client) throw new Error(`Missing ${id} adapter`);
+        await client.install(ctx, SERVERS, key);
+    } finally {
+        restorePath();
+    }
+    const argv = (readFileSync(argsFile, "utf8") as string)
+        .split("\n")
+        .filter(Boolean);
+    return { ctx, argv };
+};
+
+describe("CLI clients never receive the key in argv", () => {
+    it.each([
+        ["claude-code", "claude", ": ", "POLLI_MCP_CLAUDE_API_KEY"],
+        ["gemini", "gemini", ": ", "POLLI_MCP_GEMINI_API_KEY"],
+        ["amp", "amp", "=", "POLLI_MCP_AMP_API_KEY"],
+    ])(
+        "%s stores an env-var reference instead of the literal key",
+        async (id, command, separator, keyEnv) => {
+            const { ctx, argv } = await installViaShim(id, command);
+            const logged = argv.join("\n");
+            expect(logged).not.toContain("sk-super-secret");
+            expect(logged).toContain(
+                `Authorization${separator}Bearer \${${keyEnv}}`,
+            );
+            // The key lands in the shared pollinations env file instead.
+            expect(readFileSync(mcpEnvFile(ctx), "utf8")).toBe(
+                `${keyEnv}=sk-super-secret\n`,
+            );
+        },
+    );
+
+    it("codex keeps passing a bearer-token-env-var flag, not the key", async () => {
+        const { argv } = await installViaShim("codex", "codex");
+        const logged = argv.join("\n");
+        expect(logged).not.toContain("sk-super-secret");
+        expect(logged).toContain("POLLI_MCP_CODEX_API_KEY");
+    });
+
+    it("install notes tell the user to export the env var, without the key", async () => {
+        const ctx = freshCtx();
+        const argsFile = join(ctx.home, "argv.log");
+        const restorePath = shimCli(ctx, "claude", argsFile);
+        let result: McpClientResult | undefined;
+        try {
+            const client = findClient("claude-code");
+            result = await client?.install(ctx, SERVERS, "sk-super-secret");
+        } finally {
+            restorePath();
+        }
+        const notes = result?.notes.join(" ") ?? "";
+        expect(notes).toContain("POLLI_MCP_CLAUDE_API_KEY");
+        expect(notes).not.toContain("sk-super-secret");
+        expect(result?.files).toContain(mcpEnvFile(ctx));
+    });
+
+    it("reinstalls recover the key from the env file after an env-var install", async () => {
+        const { ctx } = await installViaShim(
+            "claude-code",
+            "claude",
+            "sk-stored",
+        );
+        // The client CLI stored a ${VAR} header, not a literal key.
+        expect(findClient("claude-code")?.existingKey?.(ctx)).toBe("sk-stored");
+    });
+
+    it("recoverKey still finds keys from old-style literal configs", () => {
+        const ctx = freshCtx();
+        writeJsonObject(join(ctx.home, ".gemini", "settings.json"), {
+            mcpServers: {
+                pollinations: {
+                    url: SERVERS[0].url,
+                    headers: { Authorization: "Bearer sk-legacy" },
+                },
+            },
+        });
+        expect(findClient("gemini")?.existingKey?.(ctx)).toBe("sk-legacy");
     });
 });
