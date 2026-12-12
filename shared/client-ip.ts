@@ -37,9 +37,12 @@ function expandIPv6(ip: string): string {
             .join(":");
     }
     const halves = ip.split("::");
+    if (halves.length !== 2) return ip;
     const left = halves[0] ? halves[0].split(":") : [];
     const right = halves[1] ? halves[1].split(":") : [];
-    const middle = Array(8 - left.length - right.length).fill("0000");
+    const missing = 8 - left.length - right.length;
+    if (missing < 0) return ip;
+    const middle = Array(missing).fill("0000");
     return [...left, ...middle, ...right]
         .map((group) => group.padStart(4, "0"))
         .join(":");
@@ -47,9 +50,10 @@ function expandIPv6(ip: string): string {
 
 /** The address to count a visitor by; an IPv6 visitor usually holds a /64. */
 export function rateLimitAddress(ip: string): string {
-    return ip.includes(":")
-        ? expandIPv6(ip).split(":").slice(0, 4).join(":")
-        : ip;
+    const normalized = stripIPv4MappedPrefix(ip);
+    if (!normalized.includes(":")) return normalized;
+    const groups = expandIPv6(normalized).split(":");
+    return groups.length === 8 ? groups.slice(0, 4).join(":") : normalized;
 }
 
 /** Truncate IP to /24 subnet (IPv4) or /48 subnet (IPv6, first 3 groups). */
