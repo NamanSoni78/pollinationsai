@@ -195,7 +195,7 @@ async function createConnectionLink(
     );
 }
 
-async function deleteConnection(userId, connectionId, env, fetchImpl) {
+async function deleteConnection(userId, connectionId, env, fetchImpl, limits = {}) {
     const params = new URLSearchParams({
         user_ids: userId,
         connected_account_ids: connectionId,

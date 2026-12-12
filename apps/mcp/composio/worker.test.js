@@ -476,3 +476,74 @@ test("cancels oversized Composio API response stream before full buffering", asy
     assert.equal(cancelled, true);
     assert.ok(chunksPulled <= 6, `expected <= 6 chunks, got ${chunksPulled}`);
 });
+
+test("DELETE /connections/:id finds, verifies, and deletes the connection", async () => {
+    const requests = [];
+    const worker = createWorker({
+        fetchImpl: async (url, init) => {
+            const parsed = new URL(url);
+            requests.push({ url: parsed, init });
+            if (
+                parsed.pathname.endsWith("/connected_accounts") &&
+                init.method !== "DELETE"
+            ) {
+                return Response.json({
+                    items: [{ id: "ca_github" }],
+                });
+            }
+            if (
+                parsed.pathname.endsWith("/connected_accounts/ca_github") &&
+                init.method === "DELETE"
+            ) {
+                return new Response(null, { status: 204 });
+            }
+            return new Response("Not found", { status: 404 });
+        },
+    });
+
+    const response = await worker.fetch(
+        new Request("https://composio.internal/connections/ca_github", {
+            method: "DELETE",
+            headers: { [MCP_USER_ID_HEADER]: "user-1" },
+        }),
+        { COMPOSIO_API_KEY: "test-key" },
+    );
+
+    // Regression: deleteConnection previously referenced `limits` without it
+    // being in scope (ReferenceError on every DELETE /connections/:id).
+    assert.equal(response.status, 204);
+    const lookup = requests.find(
+        (r) =>
+            r.url.pathname.endsWith("/connected_accounts") &&
+            r.init.method !== "DELETE",
+    );
+    assert.ok(lookup, "connection lookup request was made");
+    assert.equal(lookup.url.searchParams.get("user_ids"), "user-1");
+    assert.equal(
+        lookup.url.searchParams.get("connected_account_ids"),
+        "ca_github",
+    );
+    const del = requests.find(
+        (r) =>
+            r.url.pathname.endsWith("/connected_accounts/ca_github") &&
+            r.init.method === "DELETE",
+    );
+    assert.ok(del, "connection delete request was made");
+});
+
+test("DELETE /connections/:id returns 404 when the account is not owned", async () => {
+    const worker = createWorker({
+        fetchImpl: async () =>
+            Response.json({ items: [{ id: "ca_other" }] }),
+    });
+
+    const response = await worker.fetch(
+        new Request("https://composio.internal/connections/ca_github", {
+            method: "DELETE",
+            headers: { [MCP_USER_ID_HEADER]: "user-1" },
+        }),
+        { COMPOSIO_API_KEY: "test-key" },
+    );
+
+    assert.equal(response.status, 404);
+});
