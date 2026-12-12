@@ -207,3 +207,16 @@
 | R143-FE | 626 frontend/drizzle/observability/skills files (sink sweeps) | 0 gate-passing (re-confirms zero XSS sinks in first-party frontend) |
 | R143-PC1–PC4 | 25 upstream PRs completeness audit (#22033–#22060) | PC1: 2 candidates (computer-mcp flag → deduped to sibling solution202 branch ledger; diff_text cells → **issue 329**); PC2–PC4: 0 new (all gaps deduped to filed issues) |
 | Main | Verified PC1 candidates personally (fleet-wide flag grep, three-way diff_text dedup, 5-run CPU harness, RED→GREEN 78/78); delivered solution329 → fork PR #379; WORKLOG/AGENT_PROGRESS round 143 | delivered; $0 live spend; next free index 330 |
+
+## Wave 144 — round 144 (session web-511147fe, 2026-12-12, task Autonomous Bug Bounty)
+
+| Agent | Scope | Status |
+|---|---|---|
+| R144-A | Fresh-PR window #22069/#22071/#22072 + #22045/#22048 recheck | All CLEAN (KPI analytics / self-inflicted CLI); #22073 (private community models, supersedes #22055) flagged as next round's primary target — verify vs solution218 semantics |
+| R144-B | MCP hardening-parity matrix (15 workers × 7 patterns) | 0 net-new (only upstream-sized tool = exa web_fetch_exa, filed 3× issues 7/145/218; rest = filed/trusted-origin/self-bound) |
+| R144-C | 14-day hunk sweep (647 commits, ~90 files + pattern greps) | 0 gate-passing (new surface shipped guarded or filed by rounds 137–143); functional docs.ts:532 `aref=` typo ledgered |
+| R144-D | Model×middleware interaction audit (12 new/changed models) | **1 gate-passing → issue 333** (HappyWan reference-video preflight under-reserve 23.5×) + 3 below-gate |
+| R144-E | Deferred-queue graduation (6 items) | 0 graduations; react-dom 19.3.0 sanitizeURL bundle proof refutes issue269's React claim; 2 reland opportunities re-confirmed (PR #230 pagination, PR #296 gpu) + R127-F1 npm zombie re-verified |
+| R144-F | Blind-spot audit (invoice-verification, currency-router, computer, CommunityCatalog, gpu) | AGENT DIED (turn limit) — scope re-covered by overlap + R144-F2 |
+| R144-F2 | Invoice-verification deep-read (money path, 7 hunt classes) | Clean end-to-end (Stripe-signed webhook, server-created invoice ids, idempotent batch credit, fail-closed); 4 below-gate residuals |
+| Main | Verified HappyWan personally (registry read + PoC rerun 9/9 + fix-check), delivered solution333 (+6 lines, RED→GREEN 14/14, image suite 1196/1196, tsc clean) → fork PR #383; repaired sibling issue326 MD onto issues_mds (lost push); WORKLOG/AGENT_PROGRESS round 144 | delivered; $0 live spend; next free index 334 |
