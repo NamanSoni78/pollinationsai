@@ -3,6 +3,7 @@ import {
     cleanNullAndUndefined,
     isPlainObject,
 } from "../utils/objectCleaners.js";
+import { withoutCacheTtl } from "../requestUtils.js";
 import type { DirectResponsesTarget } from "./client.js";
 
 export class ResponsesInvalidRequestError extends Error {
@@ -95,5 +96,5 @@ export function buildDirectResponsesRequestBody(
     )
         delete body.context_management;
     if (!body.stream) delete body.stream_options;
-    return cleanNullAndUndefined(body) as Record<string, unknown>;
+    return withoutCacheTtl(cleanNullAndUndefined(body)) as Record<string, unknown>;
 }
