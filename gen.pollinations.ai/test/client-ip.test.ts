@@ -1,4 +1,4 @@
-import { getRealClientIp } from "@shared/client-ip.ts";
+import { getRealClientIp, rateLimitAddress } from "@shared/client-ip.ts";
 import { getPublicOrigin } from "@shared/public-origin.ts";
 import type { Context } from "hono";
 import { describe, expect, it } from "vitest";
@@ -33,5 +33,29 @@ describe("client IP and public origin", () => {
     it("returns unknown without CF-Connecting-IP", () => {
         const local = mockContext("http://localhost:8788/x", {});
         expect(getRealClientIp(local)).toBe("unknown");
+    });
+
+    it("groups IPv6 addresses by /64 prefix for rate limiting", () => {
+        expect(rateLimitAddress("2001:db8:abcd:1234::1")).toBe(
+            "2001:0db8:abcd:1234",
+        );
+        expect(
+            rateLimitAddress("2001:db8:abcd:1234:ffff:ffff:ffff:ffff"),
+        ).toBe("2001:0db8:abcd:1234");
+        expect(rateLimitAddress("2001:db8:abcd:1235::1")).toBe(
+            "2001:0db8:abcd:1235",
+        );
+    });
+
+    it("strips IPv4-mapped IPv6 prefixes instead of collapsing to 0000::", () => {
+        expect(rateLimitAddress("::ffff:203.0.113.42")).toBe("203.0.113.42");
+        expect(rateLimitAddress("::ffff:198.51.100.7")).toBe("198.51.100.7");
+    });
+
+    it("handles malformed IPv6 strings without throwing RangeError", () => {
+        expect(rateLimitAddress("1:2:3:4:5:6:7:8::9")).toBe(
+            "1:2:3:4:5:6:7:8::9",
+        );
+        expect(rateLimitAddress("2001::db8::1")).toBe("2001::db8::1");
     });
 });
