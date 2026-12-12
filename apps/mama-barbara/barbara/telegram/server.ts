@@ -41,6 +41,7 @@ import { readFileSync, writeFileSync, mkdirSync, readdirSync, rmSync, statSync, 
 import { homedir } from 'os'
 import { execFileSync } from 'child_process'
 import { join, extname, sep } from 'path'
+import { canInjectSession, senderRole } from './sessionGate.ts'
 
 const STATE_DIR = process.env.TELEGRAM_STATE_DIR
   ?? join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'channels', 'telegram')
@@ -1071,11 +1072,11 @@ async function handleInbound(
     user: from.username ?? String(from.id),
     user_id: String(from.id),
     // owner, someone they allowed, or anyone else in one of their groups
-    role: OWNER_IDS.has(String(from.id))
-      ? 'owner'
-      : access.allowFrom.includes(String(from.id))
-        ? 'allowed'
-        : 'group member',
+    role: senderRole({
+      senderId: String(from.id),
+      ownerIds: OWNER_IDS,
+      allowFrom: access.allowFrom,
+    }),
     ...(inGroup ? { mentioned: String(mentioned) } : {}),
     ts: new Date((ctx.message?.date ?? 0) * 1000).toISOString(),
     ...(imagePath ? { image_path: imagePath } : {}),
@@ -1088,7 +1089,30 @@ async function handleInbound(
     } : {}),
   }
   if (INJECT_TMUX) {
-    enqueueTmux(channelText(text, meta))
+    // Paste = typed input into a session running with
+    // --dangerously-skip-permissions over the owner's balance, bot token,
+    // and composio-connected accounts. Group policy deliberately delivers
+    // messages from senders the owner never allowlisted (anyone in a group
+    // an owner is in, on an @mention) — that text must never reach the
+    // session input channel. It still notifies the session below, where
+    // the agent answers group members with its own judgment; the gate is
+    // the privileged boundary, not the group reply path.
+    if (
+      canInjectSession({
+        senderId: String(from.id),
+        ownerIds: OWNER_IDS,
+        allowFrom: access.allowFrom,
+      })
+    ) {
+      enqueueTmux(channelText(text, meta))
+    } else if (msgId != null) {
+      // Visible feedback that the mention was seen but not injected.
+      void bot.api
+        .setMessageReaction(chat_id, msgId, [
+          { type: 'emoji', emoji: '👀' as ReactionTypeEmoji['emoji'] },
+        ])
+        .catch(() => {})
+    }
     return
   }
   mcp.notification({
