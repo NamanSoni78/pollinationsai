@@ -2947,11 +2947,13 @@ exports[`effective cost and price per model — snapshot 1`] = `
   "meta/llama-4-scout": {
     "cost": {
       "completionTextTokens": 0.0000003,
+      "promptCachedTokens": 0.00000002,
       "promptImageTokens": 0.0000001,
       "promptTextTokens": 0.0000001,
     },
     "price": {
       "completionTextTokens": 0.0000003,
+      "promptCachedTokens": 0.00000002,
       "promptImageTokens": 0.0000001,
       "promptTextTokens": 0.0000001,
     },
@@ -2959,11 +2961,13 @@ exports[`effective cost and price per model — snapshot 1`] = `
   "meta/llama-4-scout:deepinfra:priority": {
     "cost": {
       "completionTextTokens": 0.00000045,
+      "promptCachedTokens": 0.00000003,
       "promptImageTokens": 0.00000015,
       "promptTextTokens": 0.00000015,
     },
     "price": {
       "completionTextTokens": 0.00000045,
+      "promptCachedTokens": 0.00000003,
       "promptImageTokens": 0.00000015,
       "promptTextTokens": 0.00000015,
     },
@@ -3521,10 +3525,12 @@ exports[`effective cost and price per model — snapshot 1`] = `
   "mistralai/mistral-large-3:aws": {
     "cost": {
       "completionTextTokens": 0.0000015,
+      "promptCachedTokens": 0.00000005,
       "promptTextTokens": 0.0000005,
     },
     "price": {
       "completionTextTokens": 0.000001125,
+      "promptCachedTokens": 0.0000000375,
       "promptTextTokens": 0.000000375,
     },
   },
@@ -3555,20 +3561,24 @@ exports[`effective cost and price per model — snapshot 1`] = `
   "mistralai/mistral-small-3.2": {
     "cost": {
       "completionTextTokens": 0.000000211,
+      "promptCachedTokens": 0.000000015825,
       "promptTextTokens": 0.000000079125,
     },
     "price": {
       "completionTextTokens": 0.000000211,
+      "promptCachedTokens": 0.000000015825,
       "promptTextTokens": 0.000000079125,
     },
   },
   "mistralai/mistral-small-3.2:deepinfra": {
     "cost": {
       "completionTextTokens": 0.0000002,
+      "promptCachedTokens": 0.000000015,
       "promptTextTokens": 0.000000075,
     },
     "price": {
       "completionTextTokens": 0.0000002,
+      "promptCachedTokens": 0.000000015,
       "promptTextTokens": 0.000000075,
     },
   },
@@ -5064,10 +5074,12 @@ exports[`effective cost and price per model — snapshot 1`] = `
   "openai/gpt-oss-20b:openrouter:parasail": {
     "cost": {
       "completionTextTokens": 0.00000015825,
+      "promptCachedTokens": 0.000000015825,
       "promptTextTokens": 0.00000003165,
     },
     "price": {
       "completionTextTokens": 0.00000015825,
+      "promptCachedTokens": 0.000000015825,
       "promptTextTokens": 0.00000003165,
     },
   },
@@ -5601,12 +5613,16 @@ exports[`effective cost and price per model — snapshot 1`] = `
     "cost": {
       "completionReasoningTokens": 0.000004,
       "completionTextTokens": 0.000004,
+      "promptCacheWriteTokens": 0.0000005,
+      "promptCachedTokens": 0.00000008,
       "promptImageTokens": 0.0000004,
       "promptTextTokens": 0.0000004,
     },
     "price": {
       "completionReasoningTokens": 0.000004,
       "completionTextTokens": 0.000004,
+      "promptCacheWriteTokens": 0.0000005,
+      "promptCachedTokens": 0.00000008,
       "promptImageTokens": 0.0000004,
       "promptTextTokens": 0.0000004,
     },
@@ -5614,20 +5630,24 @@ exports[`effective cost and price per model — snapshot 1`] = `
   "qwen/qwen3-vl-30b-a3b-instruct": {
     "cost": {
       "completionTextTokens": 0.0000006,
+      "promptCachedTokens": 0.00000003,
       "promptTextTokens": 0.00000015,
     },
     "price": {
       "completionTextTokens": 0.0000006,
+      "promptCachedTokens": 0.00000003,
       "promptTextTokens": 0.00000015,
     },
   },
   "qwen/qwen3-vl-30b-a3b-instruct:openrouter:deepinfra": {
     "cost": {
       "completionTextTokens": 0.000000633,
+      "promptCachedTokens": 0.00000003165,
       "promptTextTokens": 0.00000015825,
     },
     "price": {
       "completionTextTokens": 0.000000633,
+      "promptCachedTokens": 0.00000003165,
       "promptTextTokens": 0.00000015825,
     },
   },
@@ -6237,10 +6257,12 @@ exports[`effective cost and price per model — snapshot 1`] = `
   "subquadratic/subq-snap-1.2": {
     "cost": {
       "completionTextTokens": 0,
+      "promptCachedTokens": 0.00000001,
       "promptTextTokens": 0.00000004,
     },
     "price": {
       "completionTextTokens": 0,
+      "promptCachedTokens": 0.00000001,
       "promptTextTokens": 0.00000004,
     },
   },
