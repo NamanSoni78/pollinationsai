@@ -71,6 +71,22 @@ async function cacheExists(
         : (await env.TEXT_BUCKET.head(cache.key)) !== null;
 }
 
+function isAccountRefusalError(error: {
+    httpStatus: number;
+    body: Uint8Array;
+}): boolean {
+    if (error.httpStatus === 402) return true;
+    if (error.httpStatus !== 429) return false;
+    try {
+        const parsed = JSON.parse(new TextDecoder().decode(error.body)) as {
+            error?: { code?: unknown };
+        };
+        return parsed.error?.code === "CONCURRENCY_LIMIT";
+    } catch {
+        return false;
+    }
+}
+
 function unavailable(message: string): GenerationOutcome {
     return {
         status: "failed",
@@ -176,12 +192,11 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
             const stored = await this.ctx.storage.get<PersistedJob>(JOB_KEY);
             const previous = await this.readRecord();
             const sameRun = stored && previous?.status === "pending";
-            // Every account that submitted this identical request keeps
-            // reading the shared record, including when a new run replaces
-            // a terminal one.
-            const ownerIds = [
-                ...new Set([...(previous?.ownerIds ?? []), job.auth.user.id]),
-            ];
+            // Only accounts that joined the same pending run share the record;
+            // a fresh run after a terminal outcome resets ownership.
+            const ownerIds = sameRun
+                ? [...new Set([...(previous?.ownerIds ?? []), job.auth.user.id])]
+                : [job.auth.user.id];
             status = cachePresent ? "succeeded" : "pending";
             if (cachePresent) {
                 await body?.cancel();
@@ -209,7 +224,22 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
     /** Other accounts see a 404, even if they can guess the request hash. */
     async status(userId: string): Promise<AsyncJobRecord | null> {
         const record = await this.readRecord();
-        return record?.ownerIds.includes(userId) ? record : null;
+        if (!record?.ownerIds.includes(userId)) return null;
+        if (
+            record.status === "failed" &&
+            record.failedForUserId &&
+            record.failedForUserId !== userId
+        ) {
+            const { failedForUserId: _ignored, ...rest } = record;
+            return {
+                ...rest,
+                error: {
+                    httpStatus: 503,
+                    message: "Generation failed; please retry",
+                },
+            };
+        }
+        return record;
     }
 
     private async readRecord(): Promise<AsyncJobRecord | null> {
@@ -389,12 +419,17 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
         await this.ctx.blockConcurrencyWhile(async () => {
             // Waiters learn whose request a failure ran for, so one who only
             // joined it can tell another account's refusal from its own.
-            const ranFor = (await this.ctx.storage.get<PersistedJob>(JOB_KEY))
-                ?.requestId;
+            const storedJob = await this.ctx.storage.get<PersistedJob>(JOB_KEY);
+            const ranFor = storedJob?.requestId;
+            const executingUserId = storedJob?.auth.user.id;
             if (outcome.status === "failed") outcome = { ...outcome, ranFor };
             await this.clear(bodyChunks);
             const record = await this.readRecord();
             if (record?.status === "pending") {
+                const accountRefusal =
+                    outcome.status === "failed" &&
+                    executingUserId !== undefined &&
+                    isAccountRefusalError(outcome.error);
                 await this.ctx.storage.put<AsyncJobRecord>(ASYNC_KEY, {
                     ...record,
                     status:
@@ -405,6 +440,9 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
                             httpStatus: outcome.error.httpStatus,
                             message: errorMessage(outcome.error.body),
                         },
+                        ...(accountRefusal && {
+                            failedForUserId: executingUserId,
+                        }),
                     }),
                 });
             }

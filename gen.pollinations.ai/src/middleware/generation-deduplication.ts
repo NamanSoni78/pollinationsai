@@ -75,6 +75,8 @@ export type AsyncJobRecord = {
     createdAt: number;
     completedAt?: number;
     error?: { httpStatus: number; message: string };
+    /** Executing account when failure was an account-specific refusal (402 / CONCURRENCY_LIMIT). */
+    failedForUserId?: string;
 };
 
 type DeduplicationEnv = {
