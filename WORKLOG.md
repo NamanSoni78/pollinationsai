@@ -4533,3 +4533,12 @@ Consumed **244–246** (no remote branches deleted or overwritten). **Next free 
 **Index accounting:** consumed **269–270** (live `ls-remote` re-verified before each push; no sibling branch deleted/rewritten). **Next free index: 271** (re-verify live before pushing).
 
 **Spend:** `$0` live (bounty key unused — strictly offline source audit and isolated unit tests).
+
+---
+
+## Round 124 — upstream `4378408` audit (`infra-watch` & `app-management` `model-proxy`) → **issues 263–264 delivered** (fork PRs #282, #293)
+
+- **Sync:** Re-fetched `upstream/main` (`4378408`) and `fork/issues_mds`; branched cleanly off `upstream/main` without touching any sibling branches.
+- **Delivered:**
+  - **#263** (`solution263-infra-watch-probe-body-cap-and-tool-hardening`, `4aecbb6`, PR [#282](https://github.com/NamanSoni78/pollinationsai/pull/282)): Bounded community probe response reads in `operations/monitoring/infra-watch/src/probes.js` (`readBoundedText`, 2 MiB text / 12 MiB image + immediate `!res.ok` body cancellation + `redirect: "error"`), guarded `runTool()` with `Object.hasOwn` + `redirect: "error"` in `investigate.js`, and cancelled non-OK bodies + set `redirect: "error"` in `delivery.js`. Verified **105/105** via `node --experimental-global-webcrypto --test` (`$0` live spend).
+  - **#264** (`solution264-app-review-model-proxy-body-cap-and-fetch-guards`, `dec6963`, PR [#293](https://github.com/NamanSoni78/pollinationsai/pull/293)): Moved method/path/quota validation ahead of body reads in `operations/app-management/ingestion/model-proxy.js`, enforced a 2 MiB streaming body cap (`413`), validated plain-object JSON (`400`), and added `redirect: "error"` + `AbortSignal.timeout(120_000)`. Verified **4/4** via `node --test operations/app-management/ingestion/model-proxy.test.js` (`$0` live spend).
