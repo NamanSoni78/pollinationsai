@@ -4308,3 +4308,20 @@ Consumed **232–237** (no remote branches deleted or overwritten). **Next free 
 | 243 | `packages/mcp/src/utils/coreUtils.js`, `models.js`, & `apps/mcp/code-mode/worker.js` lack fetch deadlines, `redirect: "manual"`, bounded reads, non-2xx body cancellation, and timeout abort propagation | Medium–High | `node --check` + offline `node --test` importing real modules (`3/3` pass, `$0` live) | `solution243-mcp-coreutils-deadlines-redirects-and-caps` (`28dc13a`) | fork [#266](https://github.com/NamanSoni78/pollinationsai/pull/266) |
 
 **Spend:** `$0` live spend (100% offline source audit & unit tests; bounty key unused).
+
+---
+
+## Round 122 — Text & Embeddings subagent findings on `upstream/main` (`15c191d`) → **issues 244–246 delivered**
+
+**Sync & Concurrency:** Processed completed read-only audit subagent `c_1fb48d04797918b5` (Text & Embeddings), synced `origin/main` to `15c191d`, re-verified live `fork` branches (`solution241`–`solution243` claimed by sibling agents mid-flight), and delivered all 3 verified fixes at **244–246** with zero duplicates and zero remote branch modifications.
+
+### Verified & Delivered Issues (3)
+
+| # | Finding | Severity | Verification | Fix branch | Compare / PR |
+|---|---|---|---|---|---|
+| 244 | Zero-billing bypass on `google/gemini-embedding-2` via unmapped Vertex `DOCUMENT`/PDF modality (`gen.pollinations.ai/src/embeddings/input.ts`, `vertex.ts`) | Critical | Offline `esbuild` + Node (`test_241.mjs`, $0 live) | `solution244-gemini-embeddings-document-modality-zero-billing` (`ac03565`) | [Compare & PR](https://github.com/NamanSoni78/pollinationsai/compare/main...solution244-gemini-embeddings-document-modality-zero-billing?expand=1) |
+| 245 | Unbilled partial-batch upstream spend in `generateGeminiEmbeddings` (`gen.pollinations.ai/src/embeddings/handler.ts`) | High | Offline `esbuild` + Node (`test_242.mjs`, $0 live) | `solution245-gemini-embeddings-partial-batch-spend-settlement` (`9a05f8a`) | [Compare & PR](https://github.com/NamanSoni78/pollinationsai/compare/main...solution245-gemini-embeddings-partial-batch-spend-settlement?expand=1) |
+| 246 | Safety filter bypass on `/v1/responses` for `type: "text"` and `type: "refusal"` content parts (`gen.pollinations.ai/src/text/responses/safety.ts`) | High | Offline `esbuild` + Node (`test_r122_243`, $0 live) | `solution246-responses-safety-text-and-refusal-parts` (`3417eaa`) | [Compare & PR](https://github.com/NamanSoni78/pollinationsai/compare/main...solution246-responses-safety-text-and-refusal-parts?expand=1) |
+
+### Index accounting & safety
+Consumed **244–246** (no remote branches deleted or overwritten). **Next free index: 247** (re-verify via live `git ls-remote` before pushing). Live-probe spend: **$0** — strictly offline source auditing and unit testing; test API key unused.
