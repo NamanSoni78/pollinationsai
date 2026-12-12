@@ -4117,3 +4117,18 @@ Consumed **200, 201, 202, 203** (verified free before branch push; honored sibli
 
 ### Index accounting & safety
 Consumed **204, 205, 206** (no remote branches deleted or overwritten). **Next free index: 207** (re-verify via live PR/branch check before pushing). Live-probe spend: **$0** — strictly offline code analysis and unit testing; bounty API key unused.
+
+---
+
+## Round 117 — 2026-12-12 (parallel offline source audit on `upstream/main` `c936d1f8`): honored sibling `solution217`–`solution221` with zero overlap → **issues 222, 223 delivered** (fork PRs #241, #243)
+
+**Sync & Concurrency Dedup:** Verified `fork/main` (`cca834df`) is already synced to `upstream/main` (`c936d1f8`). Dispatched parallel read-only offline audit subagents across `enter.pollinations.ai`, `media.pollinations.ai`, `gen.pollinations.ai` sandboxes/live routes, `apps/mcp/*`, `packages/*`, and `shared/*`. Re-checked `git ls-remote --heads fork` before pushing: a sibling agent landed `solution218-community-model-permissions-visibility` (plus `solution219`–`solution221`), so our local `model-permissions.ts` visibility draft was dropped without pushing to prevent any duplicate PR. Pushed our 2 unique, zero-overlap fixes at indices **222** and **223** and recorded them on `issues_mds`. **Next free index: 224.**
+
+### Verified & Delivered Issues (2)
+
+| # | Finding | Severity | Verification | Fix branch | PR |
+|---|---|---|---|---|---|
+| 222 | `gen.pollinations.ai/src/routes/geminiTranscribeEvents.ts` lacks cumulative per-utterance byte/frame caps after upstream Vertex socket opens, allowing unbounded uncommitted audio streaming while bypassing mid-session `fundSession` budget enforcement | High | Offline Vitest (`gen.pollinations.ai/test/gemini-live-events.test.ts`): **16/16 PASS** (14 existing + 2 new) + `esbuild` clean | `solution222-gemini-transcribe-utterance-cap` (`a43bce83`) | fork [#241](https://github.com/NamanSoni78/pollinationsai/pull/241) |
+| 223 | `media.pollinations.ai/src/multipart-upload.ts` (`stageMultipartUpload`) lacks a counted wire-byte cap on chunked (no `Content-Length`) multipart uploads and drains ignored non-`file` parts past `fileSize` without aborting | High | Offline Vitest (`media.pollinations.ai/test/multipart-upload.test.ts`): **3/3 PASS** (real `busboy`) + `esbuild` clean | `solution223-media-multipart-wire-byte-cap` (`a6fdabc6`) | fork [#243](https://github.com/NamanSoni78/pollinationsai/pull/243) |
+
+**Spend:** `$0` live spend (bounty key unused; 100% offline source audit & isolated unit tests).
