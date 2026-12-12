@@ -24,7 +24,7 @@ import {
     createCompletionAudioSecondsUsage,
     PROVIDER_BILLING_HEADERS,
 } from "@shared/registry/usage-headers.ts";
-import { readResponseBytes } from "@shared/response-bytes.ts";
+import { readResponseBytes, readResponseText } from "@shared/response-bytes.ts";
 import { SafeSchema } from "@shared/schemas/safety.ts";
 import { validateUserMediaUrl } from "@shared/user-media-url.ts";
 import {
@@ -2946,14 +2946,29 @@ export async function generateGeminiSpeech(opts: {
 
 // Speech responses carry audio only. The generation record becomes available
 // asynchronously; wait for its native tokens before returning billable audio.
+const OPENROUTER_SPEECH_USAGE_POLL_TIMEOUT_MS = 30_000;
+const OPENROUTER_SPEECH_USAGE_DEADLINE_MS = 120_000;
+const OPENROUTER_SPEECH_USAGE_MAX_BYTES = 1 * 1024 * 1024;
+const OPENROUTER_SPEECH_AUDIO_MAX_BYTES = 64 * 1024 * 1024;
+const OPENROUTER_SPEECH_TIMEOUT_MS = 120_000;
+
 export async function readOpenRouterSpeechUsage(
     generationId: string,
     apiKey: string,
 ) {
     const endpoint = `https://openrouter.ai/api/v1/generation?id=${encodeURIComponent(generationId)}`;
+    const deadline = Date.now() + OPENROUTER_SPEECH_USAGE_DEADLINE_MS;
     for (let attempt = 0; attempt < 30; attempt++) {
+        if (Date.now() > deadline)
+            throw new UpstreamError(502, {
+                message: "OpenRouter speech usage is not available",
+                requestUrl: new URL(endpoint),
+                upstreamStatus: 404,
+                upstreamHeaders: { "x-generation-id": generationId },
+            });
         const response = await fetch(endpoint, {
             headers: { Authorization: `Bearer ${apiKey}` },
+            signal: AbortSignal.timeout(OPENROUTER_SPEECH_USAGE_POLL_TIMEOUT_MS),
         });
         if (response.status === 404) {
             await response.body?.cancel();
@@ -2963,6 +2978,24 @@ export async function readOpenRouterSpeechUsage(
             continue;
         }
         await ensureUpstreamOk(response, endpoint);
+        const body = await readResponseText(
+            response,
+            OPENROUTER_SPEECH_USAGE_MAX_BYTES,
+            (total) =>
+                new UpstreamError(502, {
+                    message: `OpenRouter speech usage response is too large: ${total} bytes`,
+                    requestUrl: new URL(endpoint),
+                }),
+        );
+        let parsedJson: unknown;
+        try {
+            parsedJson = JSON.parse(body);
+        } catch {
+            throw new UpstreamError(502, {
+                message: "OpenRouter returned invalid speech usage",
+                requestUrl: new URL(endpoint),
+            });
+        }
         const parsed = z
             .object({
                 data: z.object({
@@ -2971,7 +3004,7 @@ export async function readOpenRouterSpeechUsage(
                     total_cost: z.number().nonnegative(),
                 }),
             })
-            .safeParse(await response.json());
+            .safeParse(parsedJson);
         if (!parsed.success)
             throw new UpstreamError(502, {
                 message: "OpenRouter returned invalid speech usage",
@@ -3033,28 +3066,58 @@ export async function generateOpenRouterGeminiSpeech(opts: {
                     allow_fallbacks: false,
                 },
             }),
+            signal: AbortSignal.timeout(OPENROUTER_SPEECH_TIMEOUT_MS),
         }),
         OPENROUTER_SPEECH_ENDPOINT,
     );
-    const pcm = new Uint8Array(await response.arrayBuffer());
+    const pcm = await readResponseBytes(
+        response,
+        OPENROUTER_SPEECH_AUDIO_MAX_BYTES,
+        (total) =>
+            new UpstreamError(502, {
+                message: `OpenRouter speech audio is too large: ${total} bytes`,
+                requestUrl: new URL(OPENROUTER_SPEECH_ENDPOINT),
+            }),
+    );
     const generationId = response.headers.get("x-generation-id");
     if (!pcm.length || pcm.length % 2 !== 0 || !generationId)
         throw new UpstreamError(502, {
             message:
                 "OpenRouter returned incomplete speech audio or no generation ID",
         });
-    const usage = await readOpenRouterSpeechUsage(generationId, apiKey);
-    return new Response(responseFormat === "pcm" ? pcm : pcmToWav(pcm, 24000), {
-        headers: {
-            "Content-Type":
-                responseFormat === "pcm"
-                    ? "audio/pcm;rate=24000;channels=1"
-                    : "audio/wav",
-            ...buildUsageHeaders(modelName, usage),
-            "x-tts-voice": voice,
-            "x-generation-id": generationId,
-        },
-    });
+    // The synthesis POST already succeeded, so OpenRouter has billed it. If the
+    // usage record never becomes readable, settle the input text as a
+    // conservative receipt instead of reporting an unbilled failure.
+    const inputBytes = new TextEncoder().encode(text).byteLength;
+    try {
+        const usage = await readOpenRouterSpeechUsage(generationId, apiKey);
+        return new Response(
+            responseFormat === "pcm" ? pcm : pcmToWav(pcm, 24000),
+            {
+                headers: {
+                    "Content-Type":
+                        responseFormat === "pcm"
+                            ? "audio/pcm;rate=24000;channels=1"
+                            : "audio/wav",
+                    ...buildUsageHeaders(modelName, usage),
+                    "x-tts-voice": voice,
+                    "x-generation-id": generationId,
+                },
+            },
+        );
+    } catch (error) {
+        if (!(error instanceof UpstreamError)) throw error;
+        throw new UpstreamError(error.status, {
+            message: error.message,
+            cause: error,
+            requestUrl: error.requestUrl,
+            upstreamStatus: error.upstreamStatus,
+            responseBody: error.responseBody,
+            upstreamHeaders: error.upstreamHeaders,
+            errorCode: error.errorCode,
+            billedUsage: createAudioTokenUsage(inputBytes),
+        });
+    }
 }
 
 export async function generateXaiSpeech(opts: {
