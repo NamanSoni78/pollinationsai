@@ -29,6 +29,7 @@ export async function generateCacheKey(
     safeHeader?: string | null,
     requiredSafetyFeatures: readonly SafetyFeature[] = [],
     modelCacheVersion?: string,
+    privateScope?: string,
 ): Promise<string> {
     const normalizedUrl = new URL(url);
     const hasQuerySafe = normalizedUrl.searchParams.has("safe");
@@ -58,6 +59,9 @@ export async function generateCacheKey(
     }
     if (modelCacheVersion) {
         normalizedUrl.searchParams.append("__model_cache", modelCacheVersion);
+    }
+    if (privateScope) {
+        normalizedUrl.searchParams.append("__private_scope", privateScope);
     }
 
     const fullPath = normalizedUrl.pathname + normalizedUrl.search;

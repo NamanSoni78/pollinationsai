@@ -41,7 +41,10 @@ const textCacheAdapter: GenerationCacheAdapter = {
         }
 
         const variables = c.var as typeof c.var &
-            Partial<AuthVariables & ModelVariables>;
+            Partial<
+                AuthVariables &
+                    ModelVariables & { track?: { streamRequested?: boolean } }
+            >;
         // seed -1 asks for a fresh generation, so each request gets its own entry.
         const seed =
             c.req.method === "GET" || c.req.method === "HEAD"
@@ -51,19 +54,33 @@ const textCacheAdapter: GenerationCacheAdapter = {
                           | { seed?: number }
                           | undefined
                   )?.seed;
-        if (variables.model?.requested?.includes(",") || seed === -1) {
+        // Agent runs are unique; private/owner-reserved models belong strictly
+        // to their owner; caller lists are stable per key.
+        const cacheScope = variables.model?.cacheScope;
+        const privateOwnerId = variables.model?.privateOwnerId;
+        const isSingleUseRun = Boolean(cacheScope) || seed === -1;
+        if (
+            variables.model?.requested?.includes(",") ||
+            isSingleUseRun ||
+            Boolean(privateOwnerId)
+        ) {
             c.set("generationCachePrivate", true);
         }
-        // Agent runs are unique; caller lists are stable per key because their
-        // choices depend on that key's permissions and available budget.
-        const cacheScope = variables.model?.cacheScope;
-        const partition = cacheScope
+        if (isSingleUseRun && variables.track?.streamRequested === true) {
+            c.set("generationCacheSkipWrite", true);
+        }
+        const basePartition = cacheScope
             ? `${cacheScope}:key:${variables.auth?.apiKey?.id ?? "anonymous"}:run:${c.var.requestId}`
             : seed === -1
               ? `random-seed:${crypto.randomUUID()}`
               : variables.model?.requested?.includes(",")
                 ? `caller-list:${callerListCacheScope(variables.auth, variables.model)}`
                 : undefined;
+        const partition = privateOwnerId
+            ? basePartition
+                ? `private:${privateOwnerId}:${basePartition}`
+                : `private:${privateOwnerId}`
+            : basePartition;
         const cacheVersions = [
             variables.model?.definition.cacheVersion,
             ...(variables.model?.fallbackEntries?.map(
