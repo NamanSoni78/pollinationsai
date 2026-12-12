@@ -9566,3 +9566,17 @@ Issues **298–301 consumed-then-withdrawn** (branches deleted; numbers retired 
 **Dedup notes:** issue 187/PR #213 (unmerged) added only `AbortSignal`s to the same two call sites; its scope line records nothing about caps or settlement, and this round's branches are additive at the same sites (trivial `signal` merge if both land upstream). Issue 123 covered `generateMaiSpeech`/`generateGeminiSpeech`/`generateLyria35` only — `generateLyria3Clip` is the separate Vertex interactions leg (audio.ts:3693 dispatch). Issues 98/113/120/124 covered the fal Lyria download, the OpenRouter *image* receipt, and the transcription fleet.
 
 **Spend:** `$0` live spend (strictly offline source audit & isolated unit tests; bounty key unused).
+
+---
+
+## Round 133 — 2026-12-12 (offline source audit on `upstream/main` `4378408`) → **issues 311–313 delivered** (fork PRs #348–#350)
+
+**Sync & Dedup:** Re-synced `upstream/main` (`4378408`) and audited untouched `enter.pollinations.ai/src/routes/integrations.ts`, `gen.pollinations.ai/src/routes/sandbox-discord.ts`, and `enter.pollinations.ai/src/routes/quest-leaderboard.ts`. Verified zero overlap against all existing `fork/issues_mds` entries through #310; filed as **issues 311–313** (`solution311`–`solution313`).
+
+| # | Finding | Severity | Verification | Fix branch | PR |
+|---|---|---|---|---|---|
+| 311 | `enter.pollinations.ai/src/routes/integrations.ts`: `DELETE /:id` dot-segment path traversal (`.`/`..`), missing `bodyLimit` on `POST /`, missing Composio timeout, unbounded error `response.json()` read without body cancel | Medium–High | Offline `esbuild` + `node --test` (`2/2` pass, `$0` live) | `solution311-integrations-id-validation-and-error-caps` (`b5c0742`) | fork [#348](https://github.com/NamanSoni78/pollinationsai/pull/348) |
+| 312 | `gen.pollinations.ai/src/routes/sandbox-discord.ts`: dot-segment `interaction.token` (`.`/`..`) webhook URL traversal, unhandled 500 on malformed `publicKey`, `redirect: "manual"` without `finally` cancel | Medium–High | Offline RED→GREEN `esbuild` + `node --test` (`3/3` pass, `$0` live) | `solution312-sandbox-discord-token-traversal-and-pubkey-guard` (`7fad438`) | fork [#349](https://github.com/NamanSoni78/pollinationsai/pull/349) |
+| 313 | `enter.pollinations.ai/src/routes/quest-leaderboard.ts`: `copyRewardsToTinybird()` sends bearer token without `redirect: "error"`, unbounded `response.json()`, leaks `response.body` on non-2xx | Medium–High | Offline `esbuild` + `node --test` (`1/1` pass, `$0` live) | `solution313-quest-leaderboard-tinybird-redirect-and-body-cap` (`ec376b8`) | fork [#350](https://github.com/NamanSoni78/pollinationsai/pull/350) |
+
+**Spend:** `$0` live spend (100% offline source audit and isolated unit tests; bounty key unused).
