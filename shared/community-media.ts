@@ -62,7 +62,25 @@ export async function firstCommunityImageBytes(
             typeof image.b64_json === "string" &&
             image.b64_json.length > 0
         ) {
-            return decodeCommunityBase64(image.b64_json);
+            // Mirror firstCommunityVideoBytes: reject oversized inline payloads
+            // before decoding so an untrusted endpoint cannot force a large
+            // temporary allocation inside the Worker.
+            if (
+                image.b64_json.length >
+                Math.ceil((MAX_COMMUNITY_IMAGE_BYTES * 4) / 3) + 128
+            ) {
+                throw UpstreamError.fromProvider(502, {
+                    message: "Endpoint image is larger than 20 MB",
+                });
+            }
+            const bytes = decodeCommunityBase64(image.b64_json);
+            if (!bytes) continue;
+            if (bytes.byteLength > MAX_COMMUNITY_IMAGE_BYTES) {
+                throw UpstreamError.fromProvider(502, {
+                    message: "Endpoint image is larger than 20 MB",
+                });
+            }
+            return bytes;
         }
         if (
             "url" in image &&
@@ -144,6 +162,41 @@ export function decodeCommunityBase64(value: string): Uint8Array | null {
     }
 }
 
+const MAX_ERROR_BODY_BYTES = 16 * 1024;
+
+async function readTruncatedErrorBody(
+    response: Response,
+): Promise<string | undefined> {
+    if (!response.body) {
+        const text = await response.text().catch(() => undefined);
+        return text ? text.slice(0, MAX_ERROR_BODY_BYTES) : text;
+    }
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    const chunks: string[] = [];
+    let total = 0;
+    try {
+        while (total < MAX_ERROR_BODY_BYTES) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            const remaining = MAX_ERROR_BODY_BYTES - total;
+            const slice =
+                value.byteLength > remaining
+                    ? value.subarray(0, remaining)
+                    : value;
+            chunks.push(decoder.decode(slice, { stream: true }));
+            total += slice.byteLength;
+            if (value.byteLength >= remaining) break;
+        }
+        chunks.push(decoder.decode());
+        return chunks.join("");
+    } catch {
+        return undefined;
+    } finally {
+        await reader.cancel().catch(() => undefined);
+    }
+}
+
 async function fetchCommunityImageBytes(
     value: string,
     endpointBaseUrl: string,
@@ -171,7 +224,7 @@ async function fetchCommunityImageBytes(
         throw new UpstreamError(502, {
             message: `Endpoint image URL responded ${response.status}`,
             upstreamStatus: response.status,
-            responseBody: await response.text().catch(() => undefined),
+            responseBody: await readTruncatedErrorBody(response),
             requestUrl: new URL(url),
         });
     }
@@ -206,7 +259,7 @@ async function fetchCommunityVideoBytes(
         throw new UpstreamError(502, {
             message: `Endpoint video URL responded ${response.status}`,
             upstreamStatus: response.status,
-            responseBody: await response.text().catch(() => undefined),
+            responseBody: await readTruncatedErrorBody(response),
             requestUrl: new URL(url),
         });
     }
