@@ -229,3 +229,7 @@
 | Main (deferred-queue graduation) | round-146 items 2+3 with live fal pricing facts (public model pages, read-only) | issue 344 delivered (heygen-video-1 both tiers synced, RED 4/4→GREEN, PR #397) + issue 345 delivered (mirelo cutover getter, RED 2/3→GREEN, PR #398) |
 | Main (kling re-adjudication) | round-146 item 1 vs fal's live pages | BELOW GATE — v3 std 0.084/0.126 + pro 0.112/0.168 + $0.14/unit all exactly at parity today; receipt-less hardening lead re-deferred with evidence (needs a live receipt; questPollenOnly 402s on paidOnly) |
 | Main (audio busy-gate) | round-146 item 4 | still blocked on #21974 merge — not pre-filed |
+
+| Main (recovery queue closure) | 5-item verdict pass at `bdc4791f2c` (bug live? open PR? upstream-fixed?) | reland15 EXIF cap → PR #402 (RED 2/7→GREEN, image 1199/1199); reland135 seedance quote → PR #403 (RED 2/15→GREEN, siblings 351/351); AssemblyAI covered by issue 217's open PR #236; repo-mcp fixed upstream #21380 (+issue 206 residual); 3D-16 fixed upstream — queue CLOSED |
+| Main (lead 86-C) | round-90 handoff: rate-bucket double-count + ip:unknown shared bucket | KILLED — messages dispatches internally with forwarded headers (single count, by design); executor replay stack has no limiter at all; no ip:unknown bucket on any live path |
+| Main (ledger) | Round 147 addendum (re-lands + verdicts + kill evidence) | pushed; $0 live spend; next free index 347 |
