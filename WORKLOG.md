@@ -4467,3 +4467,7 @@ Consumed **244–246** (no remote branches deleted or overwritten). **Next free 
 | New-commit window `15c191d..4378408` (SDK 5.1.0-alpha.50 / CLI 0.1.108 release + its 8 underlying commits) | Clean: release commit is version metadata only; the eight shipped commits are all fail-loud validations (`Array.isArray` listKeys, `releaseLock`, `expires_in` finite check, null-job typed error, 15 s poll caps, strict SSE parser, [DONE]-at-EOF) — no new sink, no route, no billing change. |
 
 **Verdict:** the `4378408` base is saturated — every candidate this session raised maps to an existing registry entry or a control that held under direct code-path verification. No new issue index claimed, no branch cut, no PR opened (fabricating a fix would violate the strict gate). **Residual queue after this round:** the fal-queue poll-loop re-grade (only if upstream ever decouples media generation from the coordinator alarm), and the two floating-tag third-party actions if upstream adopts an actions-lockfile policy. **Spend:** `$0` (bounty key unused).
+
+---
+
+
