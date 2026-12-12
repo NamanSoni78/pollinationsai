@@ -4348,3 +4348,12 @@ Consumed **244–246** (no remote branches deleted or overwritten). **Next free 
 - Missing `AbortSignal.timeout` on `packages/auth/src/server.ts:346-356` (`finishLogin`), `packages/sdk/src/client.ts` (`authorizeDevice`), `packages/sdk/src/react/PolliProvider.tsx`, and `packages/polli-cli/src/lib/{api,errors}.ts`.
 
 **Spend:** `$0` live spend (bounty key unused; strictly offline source audit & isolated unit verification).
+
+---
+
+## Round 114 — upstream `15c191d` audit (OAuth Client Metadata & untouched routes) → **issue 251 delivered** (fork PR #269)
+
+- **Sync:** Fresh clone of `pollinations/pollinations` (`origin/main` at `15c191d`, including `#22026`, `#21375`, `#22025`, `#21930`, `#21397`). Observed `fork/main` actively receiving merged solution PRs (`#231`, `#232`, `#235`) — left `fork/main` intact to preserve merged fixes.
+- **Delivered:**
+  - **#251** (`solution251-client-metadata-pollinations-app-spoof`, `ac21a71`, PR [#269](https://github.com/NamanSoni78/pollinationsai/pull/269)): blocked `*.pollinations.app` user-deployed sites in `enter.pollinations.ai/src/services/client-metadata.ts` and cancelled non-200 `response.body` streams.
+- **Next free index:** 252. Live probe spend: $0.
