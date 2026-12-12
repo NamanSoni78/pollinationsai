@@ -1,4 +1,4 @@
-# Issue #287 — shared GitHub Client Family: No Fetch Deadline, No Redirect Pinning, Unbounded Error-Body Reads on Credential-Bearing Calls
+# Issue #289 — shared GitHub Client Family: No Fetch Deadline, No Redirect Pinning, Unbounded Error-Body Reads on Credential-Bearing Calls
 
 - **Severity:** Medium (availability of the shared enter control-plane; credential-redirect hardening)
 - **Target:** `shared/github/{client.ts,app-auth.ts}`

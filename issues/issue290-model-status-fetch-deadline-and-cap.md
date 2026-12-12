@@ -1,4 +1,4 @@
-# Issue #288 — `/models/status` and `/models/stats`: Deadline-less Tinybird Fetches with Unbounded Body Reads on an Unauthenticated Route
+# Issue #290 — `/models/status` and `/models/stats`: Deadline-less Tinybird Fetches with Unbounded Body Reads on an Unauthenticated Route
 
 - **Severity:** Medium (availability of a public diagnostic route; unbounded buffering)
 - **Target:** `gen.pollinations.ai/src/routes/model-status.ts`, `shared/utils/model-stats.ts`
