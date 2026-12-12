@@ -4404,3 +4404,12 @@ Consumed **244–246** (no remote branches deleted or overwritten). **Next free 
 ## Round 116 (Base: `4378408`)
 - **#260** `solution260-azure-port-wake-alarm-starvation-and-queue-cap` (`81bb100`, [PR #279](https://github.com/NamanSoni78/pollinationsai/pull/279)): Prevented `AzurePortWake` Discord alarm starvation (`getAlarm() === null`) and capped pending `discord:*` queue at 64 in `gen.pollinations.ai/src/durable-objects/AzurePortWake.ts` (2/2 offline `node --test` RED→GREEN, $0 live spend).
 - **#261** `solution261-enter-discord-and-receipts-fetch-hardening` (`24c606e`, [PR #280](https://github.com/NamanSoni78/pollinationsai/pull/280)): Validated Discord snowflake IDs and added `redirect: "manual"`, `AbortSignal.timeout`, and error-body cancellation in `enter.pollinations.ai/src/services/discord.ts` and `enter.pollinations.ai/src/services/media-library-receipts.ts` (3/3 offline `node --test` RED→GREEN, $0 live spend).
+
+---
+
+## Round 123 — upstream `437840881` audit (Cloudflare Sites & Dispatch-Script API Hardening) → **issue 262 delivered** (fork PR #281)
+
+- **Sync:** Re-fetched `upstream/main` (`437840881`) and `fork` (`solution261` latest). Claimed free index **262** without touching any sibling branches.
+- **Delivered:**
+  - **#262** (`solution262-sites-dispatch-fetch-timeouts-redirects-and-error-cap`, `74782cf31`, PR [#281](https://github.com/NamanSoni78/pollinationsai/pull/281)): Added `cloudflareFetch` (`redirect: "manual"`, `AbortSignal.timeout`, `HTTPException(502)` wrapping) and bounded `readBoundedText` (`64 KiB` cap + stream cancellation in `finally`) to `enter.pollinations.ai/src/services/dispatch-script.ts`; migrated all 5 Cloudflare API calls in `enter.pollinations.ai/src/services/sites.ts` to `cloudflareFetch` (60s upload timeout, 30s default) and cancelled 404 bodies in `deleteSite`; added `enter.pollinations.ai/test/sites-dispatch-hardening.test.ts`.
+- **Verification:** Offline RED → GREEN verification in Node 18 (`$0` live spend).
