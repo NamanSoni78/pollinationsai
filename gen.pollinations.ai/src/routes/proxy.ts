@@ -74,6 +74,7 @@ import {
     errorResponseDescriptions,
     mediaResponseHeaders,
 } from "@shared/utils/api-docs.ts";
+import { bodyLimit } from "hono/body-limit";
 import { createFactory } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
@@ -1220,6 +1221,18 @@ export const proxyRoutes = new Hono<Env>()
                 ...errorResponseDescriptions(400, 401, 402, 403, 429, 500),
             },
         }),
+        // resolveModel and the JSON validator parse the whole request body
+        // before generationAccess can reject an anonymous caller, so the cap
+        // comes first — 50 MB bodies plus multipart room, matching the
+        // transcriptions cap (upstream PR #22064 / issue 304 family).
+        bodyLimit({
+            maxSize: 51 * 1024 * 1024,
+            onError: () => {
+                throw new HTTPException(413, {
+                    message: "Image request must be 50 MB or smaller.",
+                });
+            },
+        }),
         validator(
             "param",
             z.object({
@@ -1332,6 +1345,17 @@ export const proxyRoutes = new Hono<Env>()
                 ...errorResponseDescriptions(400, 401, 402, 403, 429, 500),
             },
         }),
+        // The JSON validator buffers the whole request body before
+        // generationAccess can reject an anonymous caller, so the cap comes
+        // first (upstream PR #22064 / issue 304 family).
+        bodyLimit({
+            maxSize: 51 * 1024 * 1024,
+            onError: () => {
+                throw new HTTPException(413, {
+                    message: "Image request must be 50 MB or smaller.",
+                });
+            },
+        }),
         validator("json", CreateImageRequestSchema),
         resolveModel("generate.image"),
         track("generate.image"),
@@ -1386,6 +1410,17 @@ export const proxyRoutes = new Hono<Env>()
                     },
                 },
                 ...errorResponseDescriptions(400, 401, 402, 403, 429, 500),
+            },
+        }),
+        // resolveModel buffers the whole multipart/JSON body before
+        // generationAccess can reject an anonymous caller, so the cap comes
+        // first (upstream PR #22064 / issue 304 family).
+        bodyLimit({
+            maxSize: 51 * 1024 * 1024,
+            onError: () => {
+                throw new HTTPException(413, {
+                    message: "Image request must be 50 MB or smaller.",
+                });
             },
         }),
         // Editing defaults to a cheap model that reads the source image; the
