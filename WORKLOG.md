@@ -4120,7 +4120,7 @@ Consumed **204, 205, 206** (no remote branches deleted or overwritten). **Next f
 
 ---
 
-## Round 117 — 2026-12-12 (parallel offline source audit on `upstream/main` `c936d1f8`): honored sibling `solution217`–`solution221` with zero overlap → **issues 222, 223 delivered** (fork PRs #241, #243)
+## Round 118 — 2026-12-12 (parallel offline source audit on `upstream/main` `c936d1f8`): honored sibling `solution217`–`solution221` with zero overlap → **issues 222, 223 delivered** (fork PRs #241, #243)
 
 **Sync & Concurrency Dedup:** Verified `fork/main` (`cca834df`) is already synced to `upstream/main` (`c936d1f8`). Dispatched parallel read-only offline audit subagents across `enter.pollinations.ai`, `media.pollinations.ai`, `gen.pollinations.ai` sandboxes/live routes, `apps/mcp/*`, `packages/*`, and `shared/*`. Re-checked `git ls-remote --heads fork` before pushing: a sibling agent landed `solution218-community-model-permissions-visibility` (plus `solution219`–`solution221`), so our local `model-permissions.ts` visibility draft was dropped without pushing to prevent any duplicate PR. Pushed our 2 unique, zero-overlap fixes at indices **222** and **223** and recorded them on `issues_mds`. **Next free index: 224.**
 
@@ -4176,3 +4176,31 @@ Consumed **214, 215** (no remote branches deleted or overwritten). **Next free i
 | 221 | `apps/mcp/computer/src/server.ts` concurrent `/tmp` wipe race across overlapping DO tool calls (note: sibling concurrently pushed `solution221-computer-mcp-tmp-cleanup-race`; both preserved) | Medium-High | Offline Node 24 verification + `apps/mcp/computer/test/tmp-concurrency.test.ts` | `solution221-computer-mcp-concurrent-tmp-race` (`4bc92f0`) | fork [#252](https://github.com/NamanSoni78/pollinationsai/pull/252) |
 
 **Spend:** `$0` live spend (bounty key unused; 100% offline source audit and unit tests).
+
+---
+
+## Round 118 — parallel 5-subagent source audit on `upstream/main` (`c936d1f`) → **issues 224–229 delivered**
+
+**Sync & Concurrency:** Audited `pollinations/pollinations` at `origin/main` (`c936d1f`) with 4 completed parallel read-only subagents across app-management/ingestion, auth/sites, gen/image/media, and MCP/CLI. Verified live `fork` branches (`solution218`–`solution223` claimed by sibling agents mid-flight) and renumbered cleanly to **224–229** with zero duplicates and zero remote branch modifications.
+
+### Verified & Delivered Issues (6)
+
+| # | Finding | Severity | Verification | Fix branch | Compare / PR |
+|---|---|---|---|---|---|
+| 224 | App-publication PR closing-keyword injection (`operations/app-management/ingestion/submission.js`, `run-publication.sh`) allows unauthorized issue closure & quest bounty attribution | Critical | Offline Node 24 (`test_218.mjs`) + `bash -n` ($0 live) | `solution224-app-publication-closing-keyword-injection` (`e6bb094`) | [Compare & PR](https://github.com/NamanSoni78/pollinationsai/compare/main...solution224-app-publication-closing-keyword-injection?expand=1) |
+| 225 | Unsigned, unbound, non-expiring `pollinations_oauth_flow` cookie & unbounded token fetch (`packages/auth/src/server.ts`) | High | Offline `esbuild` + Node 24 (`test_219.mjs`, $0 live) | `solution225-auth-oauth-flow-cookie-signing-and-aud` (`4b0dfea`) | [Compare & PR](https://github.com/NamanSoni78/pollinationsai/compare/main...solution225-auth-oauth-flow-cookie-signing-and-aud?expand=1) |
+| 226 | Unvalidated `params.image` URL forwarding across 16+ image/video models (`gen.pollinations.ai/src/image/params.ts`) | High | Offline `esbuild` + Node 24 (`test_220.mjs`, $0 live) | `solution226-image-params-url-validation` (`0fbb9a7`) | [Compare & PR](https://github.com/NamanSoni78/pollinationsai/compare/main...solution226-image-params-url-validation?expand=1) |
+| 227 | `PUT /account/sites/:name` publish/delete & publish/block race + `removeUserSites` early return (`enter.pollinations.ai/src/routes/sites.ts`, `services/sites.ts`) | High | Offline `esbuild` + Node 24 (`test_221.mjs`, $0 live) | `solution227-sites-publish-delete-block-race` (`b7b6b74`) | [Compare & PR](https://github.com/NamanSoni78/pollinationsai/compare/main...solution227-sites-publish-delete-block-race?expand=1) |
+| 228 | Dot-segment path traversal in MCP account tools & cross-origin Bearer forwarding in `getGenerationJob` (`packages/mcp/src/services/accountService.js`, `jobService.js`, `utils/coreUtils.js`) | High | Offline `esbuild` + Node 24 (`test_222.mjs`, $0 live) | `solution228-mcp-account-path-traversal-and-job-origin` (`fffc15f`) | [Compare & PR](https://github.com/NamanSoni78/pollinationsai/compare/main...solution228-mcp-account-path-traversal-and-job-origin?expand=1) |
+| 229 | Account-wide custom-ID namespace hashing breaks BYOP app isolation (`media.pollinations.ai/src/index.ts`) | High | Offline Node 24 (`test_223.mjs`, $0 live) | `solution229-media-custom-id-byop-namespace-isolation` (`6e9b95a`) | [Compare & PR](https://github.com/NamanSoni78/pollinationsai/compare/main...solution229-media-custom-id-byop-namespace-isolation?expand=1) |
+
+### Queued Verified Candidates for Next Round (Not Yet Filed)
+- `gen.pollinations.ai`: unpinned credentialed polling URLs & `redirect: "follow"` in `replicateClient.ts`, `model3d/models/falClient.ts`, and `openRouterVideoModel.ts`.
+- `media.pollinations.ai/src/index.ts`, `media-upload.ts`, `catalog-maintenance.ts`: leaked `beforeStore: true` repair markers on failed uploads starving `retryUploadRecords` (100-key scan cap).
+- `operations/app-management/ingestion/model-proxy.js`: unbounded pre-check body buffering, uncapped `max_tokens`, and missing `AbortSignal.timeout`.
+- `operations/app-management/ingestion/screenshot.js` & `upload-screenshot.js`: unbounded `arrayBuffer()` buffering & missing `screenshotErrors()` check.
+- `packages/polli-cli/src/commands/mcp.ts` & `clients.ts`: `polli mcp remove` never calls `revokeHarnessKeys`; `claude-code`/`gemini` pass `sk_` keys in process `argv`.
+- `gen.pollinations.ai/src/image/utils/fetchUpstream.ts`: missing default `AbortSignal.timeout` and uncapped `response.arrayBuffer()` output downloads.
+
+### Index accounting & safety
+Consumed **224–229** (no remote branches deleted or overwritten). **Next free index: 230** (re-verify via live `git ls-remote` before pushing). Live-probe spend: **$0** — strictly offline source auditing and unit testing; test API key unused.
