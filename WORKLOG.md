@@ -9684,3 +9684,27 @@ Fix journals the existing `0099_docs-oauth-client` migration (idx 99) with a cur
 - `enter.pollinations.ai/src/routes/stripe.ts`: unthrottled Stripe API amplification on `GET /checkout/sessions/:sessionId`, `GET /billing`, and `PATCH /auto-top-up`.
 
 **Spend:** `$0` live spend (100% offline source audit and isolated unit tests; test API key unused).
+
+---
+
+## Round 139 — 2026-12-12 (session web-58e20d22, 6-subagent parallel white-spot audit on `upstream/main` `4378408` + Round-134 residual-queue execution) → **issues 316 and 321 delivered** (fork PRs #356, #365) + IPv6-family residual comment on open PRs #304/#317
+
+- **Sync:** re-fetched both remotes; `fork/main` contains `origin/main` tip (`4378408`) as ancestor (0 behind / 18 ahead — no force-push, sibling branches preserved). `issues_mds` ff-synced to the live tip twice mid-round (siblings landed 307–315 branches + issue docs during this session). Live `ls-remote` claim checks before every push; **two mid-flight index races** (a sibling claimed `solution317-*` between my check and push, then 318/319 likewise) were resolved by re-indexing my own refs (`307→316`, `318→321`; mis-claimed refs deleted immediately — only my own refs touched, zero sibling branches affected).
+- **Audit wave (6 parallel read-only subagents on the never/rarely-audited surfaces):**
+  - apps/mcp/{pollinations,machines,repo,ask-jev}+code-mode residual — **0 gate-passing** (candidates killed as dups: 202/200/201, 243, 206, 136/178, 118, 133-family, 85/160; the one new raw-/128 limiter site at `apps/mcp/pollinations/worker.js:59-60` is issues 275/295's root cause — handled as a PR comment, not a duplicate issue)
+  - apps/agents + discord-bots + mama-barbara + npcs residual — **0 gate-passing** (pr-review-fixer = issue 247; router loops, recursion, hourlyLimit all below gate or filed)
+  - enter newest schema (x402 purchases, wallet holds, device-code, media catalog, quests, action cooldown) — **0 gate-passing** (every D1 read filters by authenticated owner; claimReward/creditPurchase/preparePurchase single-pay atomic; 287/288 already cover device/oauth legs)
+  - packages/sdk + polli-cli (SDK 5.1.0-alpha.50 / CLI 0.1.108 fresh code) — **1 gate-passing → issue 316**
+  - gen + media fresh-fix regression audit (SSE delimiter bound, EOF flush, cancel-unread, rate tables) — **0 gate-passing** (SSE reassembly verified byte-exact vs pre-fix reference; billing multipliers all 1× or filed)
+  - workflows/CI/supply-chain/agent-config — **0 gate-passing** (untrusted-text paths all env/numeric-channeled or isolated; issue 19/306 legs avoided)
+- **Round-134 residual queue executed:** systematic sweep of every gen POST chain with pre-auth body buffering (`scripts/sweep_bodylimit.py`) → 4 chains flagged, 1 false positive (`stem-separation` auths via `.use` before the POST chain), 3 verified live → **issue 321**.
+- **Delivered:**
+
+| # | Finding | Severity | Verification | Fix branch | PR |
+|---|---|---|---|---|---|
+| 316 | `saveCredentials` (`packages/polli-cli/src/lib/config.ts:35-43`) writes the login `sk_` key with creation-only `mode: 0o600` — a pre-existing mode-flattened `~/.pollinations/credentials.json` (scp -r / rsync without -p / FAT archive) stays 0644 while receiving the secret; co-resident users on shared hosts read the account key. Every other CLI secret store uses `writeTextAtomic` (always-0600); `expectOwnerOnly` only checks fresh writes | Medium-High | Offline RED→GREEN (`node --test packages/polli-cli/test/credentials-owner-only-mode.test.mjs`: pristine RED — 0644 kept with secret inside vs `writeTextAtomic` control enforcing 0600; branch GREEN 3/3) | `solution316-cli-credentials-owner-only-mode` (`fc75ebf6`) | fork [#356](https://github.com/NamanSoni78/pollinationsai/pull/356) |
+| 321 | `POST /v1/images/generations`, `POST /v1/images/edits`, and `POST /3d/:prompt` buffer the whole request body (`validator("json")` / `resolveModel`'s `formData()`+JSON parse, `model.ts:274-300`) before `generationAccess` can reject an anonymous caller, with no `bodyLimit` — the #22064/304 family's unpatched routes (Round-134 queue). 52 MiB anonymous probes: control 413 in 0.59 s vs all three fully buffered 400-in-~1.2 s with no 413 | High | Live differential ($0, anonymous) + offline ordering harness (pristine RED 0/4 → branch GREEN 4/4) + vitest `image-preparse-body-limits.test.ts` mirroring issue-304's speech test | `solution321-image-3d-preauth-body-limit` (`c10fa8d5`) | fork [#365](https://github.com/NamanSoni78/pollinationsai/pull/365) |
+
+- **IPv6 family residual (not a new issue, per same-root-cause rule):** `apps/mcp/pollinations/worker.js:59-60` keys `IP_RATE_LIMITER` on the raw `/128` `cf-connecting-ip` (IPv6 /64 IID-rotation evades the pre-auth cap) — same family as issues 275/295, whose fork PRs **#304/#317 are still open**. Commented on both PRs with the missed site; recorded here so a future round extends `rateLimitAddress()` there when those land or rebase.
+- **Index accounting:** issues **316** and **321** consumed (live `ls-remote` re-verified before each push; no sibling branch deleted or rewritten; two of my own mis-indexed refs cleaned up after mid-flight races).
+- **Spend:** `$0` live spend (52 MiB anonymous differential probes only; test API key unused — all findings verifiable without an account).
