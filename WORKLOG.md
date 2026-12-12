@@ -4204,3 +4204,13 @@ Consumed **214, 215** (no remote branches deleted or overwritten). **Next free i
 
 ### Index accounting & safety
 Consumed **224–229** (no remote branches deleted or overwritten). **Next free index: 230** (re-verify via live `git ls-remote` before pushing). Live-probe spend: **$0** — strictly offline source auditing and unit testing; test API key unused.
+
+---
+
+## Round 113 — upstream sync (`c936d1f8`) + untouched webhook & Azure sandbox audit → **issues 230–231 delivered** (fork PRs #255, #256)
+
+- **Sync:** Merged `origin/main` (`c936d1f8`, including `#21999`, `#22004`, `#22006`, `#21945`, `#21964`) cleanly into `fork/main` (`cca834df`, preserving all sibling fixes). Honored sibling indices through #229 (and dropped our duplicate device-flow candidate after detecting sibling `solution219-device-approve-client-and-atomic-state`).
+- **Delivered:**
+  - **#230** (`solution230-github-secret-scanning-body-and-fetch-caps`, `c14523eb`, PR [#255](https://github.com/NamanSoni78/pollinationsai/pull/255)): 256 KiB pre-auth `bodyLimit` + 10s `AbortSignal.timeout` + non-OK body cancel on `enter.pollinations.ai/src/routes/github-secret-scanning.ts`.
+  - **#231** (`solution231-azure-sandboxes-fetch-deadlines-and-drain`, `ceae481e`, PR [#256](https://github.com/NamanSoni78/pollinationsai/pull/256)): `AbortSignal.timeout` deadlines (15s/30s/5s) + response body cancellation across `azureToken`, `aca`, and `waitForEnvd` in `gen.pollinations.ai/src/routes/azure-sandboxes.ts`.
+- **Next free index:** 232. Live probe spend: $0.
