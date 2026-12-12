@@ -4542,3 +4542,15 @@ Consumed **244–246** (no remote branches deleted or overwritten). **Next free 
 - **Delivered:**
   - **#263** (`solution263-infra-watch-probe-body-cap-and-tool-hardening`, `4aecbb6`, PR [#282](https://github.com/NamanSoni78/pollinationsai/pull/282)): Bounded community probe response reads in `operations/monitoring/infra-watch/src/probes.js` (`readBoundedText`, 2 MiB text / 12 MiB image + immediate `!res.ok` body cancellation + `redirect: "error"`), guarded `runTool()` with `Object.hasOwn` + `redirect: "error"` in `investigate.js`, and cancelled non-OK bodies + set `redirect: "error"` in `delivery.js`. Verified **105/105** via `node --experimental-global-webcrypto --test` (`$0` live spend).
   - **#264** (`solution264-app-review-model-proxy-body-cap-and-fetch-guards`, `dec6963`, PR [#293](https://github.com/NamanSoni78/pollinationsai/pull/293)): Moved method/path/quota validation ahead of body reads in `operations/app-management/ingestion/model-proxy.js`, enforced a 2 MiB streaming body cap (`413`), validated plain-object JSON (`400`), and added `redirect: "error"` + `AbortSignal.timeout(120_000)`. Verified **4/4** via `node --test operations/app-management/ingestion/model-proxy.test.js` (`$0` live spend).
+## Round 122 — 2026-12-12 (offline source audit on `upstream/main` `15c191d`): **issues 247–248 delivered** (fork PRs #291–#292)
+
+**Sync & Concurrency Dedup:** Audited queued verified candidates (`apps/agents/pr-review-fixer/agent.ts` and `apps/mcp/code-mode/worker.js`) against `upstream/main` (`15c191d`); verified zero branch or `issues_mds` overlap with all sibling agents via `git ls-remote --heads fork` before pushing.
+
+### Verified & Delivered Issues (2)
+
+| # | Finding | Severity | Verification | Fix branch | PR |
+|---|---|---|---|---|---|
+| 247 | `apps/agents/pr-review-fixer/agent.ts`: `parseRequest()` allows `.` / `..` / `.git` segments in PR and fork URLs (interpolated into authenticated `api.github.com/repos/...` write paths and `raw.githubusercontent.com`), `loadText()` buffers unbounded `raw.text()`, and outbound `github()`/`loadText()` fetches lack `AbortSignal.timeout` | Medium–High | `tsx --test apps/agents/pr-review-fixer/agent.test.ts` — 14/14 passing (offline mocked `fetchImpl`, early stream cancel + traversal + timeout tests) | `solution247-pr-review-fixer-path-timeout-and-load-caps` (`5c75fa6`) | fork [#291](https://github.com/NamanSoni78/pollinationsai/pull/291) |
+| 248 | `apps/mcp/code-mode/worker.js`: `boundedCode()` interpolates unparsed `normalizeCode(code)` into `try { const run = ... } catch`, allowing unbalanced braces to escape the in-sandbox `MAX_RESULT_CHARS` serialization and error-slicing caps before Workers RPC cloning | Medium–High | `node --test apps/mcp/code-mode/sandbox-isolation.test.js` — 4/4 passing (real V8 ES module pair isolation) + `esbuild` bundle check (`5.6kb`) | `solution248-code-mode-sandbox-wrapper-isolation` (`915ed81`) | fork [#292](https://github.com/NamanSoni78/pollinationsai/pull/292) |
+
+**Spend:** `$0` live spend (strictly offline source audit and isolated unit tests).
