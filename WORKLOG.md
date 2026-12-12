@@ -4391,3 +4391,12 @@ Consumed **244–246** (no remote branches deleted or overwritten). **Next free 
 - **Delivered:**
   - **#258** (`solution258-image-direct-fetch-timeouts-redirects-and-error-cap`, `434f93c54`, PR [#273](https://github.com/NamanSoni78/pollinationsai/pull/273)): Added `AZURE_IMAGE_TIMEOUT_MS` / `INFERENCEPORT_IMAGE_TIMEOUT_MS` (`120_000` ms) `AbortSignal.timeout`, `redirect: "manual"`, and `UpstreamError(502)` wrapping across all 5 direct `fetch()` calls in `azureFluxKontextModel.ts`, `azureMaiImageModel.ts`, and `inferencePortImageModel.ts`; replaced unbounded `await response.text()` in `inferencePortImageModel.ts` with `readBoundedErrorBody` (`64 KiB` cap + stream cancellation in `finally`); added `gen.pollinations.ai/test/image/direct-fetch-hardening.test.ts`.
 - **Verification:** Offline RED → GREEN verification in Node 18 (`$0` live spend).
+
+---
+
+## Round 123 — upstream `4378408` audit (`polli-cli` Sandbox SSH) → **issue 259 delivered** (fork PR #274)
+
+- **Sync:** Re-fetched `upstream/main` (`4378408`) and `fork/issues_mds` (`ab6a690`); verified live open fork PRs up to `solution258` and claimed free index **259** without touching any sibling branches. (Note: `fork/main` is currently diverged ahead of `upstream/main` from merged PRs, so left untouched and branched cleanly off `upstream/main`.)
+- **Delivered:**
+  - **#259** (`solution259-polli-cli-sandbox-ssh-proxycommand-hardening`, `2a712a6`, PR [#274](https://github.com/NamanSoni78/pollinationsai/pull/274)): Hardened `packages/polli-cli/src/commands/sandbox/ssh.ts` by adding `posixShellQuote()` and `renderSshConfig()` (single-quoting POSIX `execPath`/`scriptPath`/`'%h'`, adding `Host` multi-label + shell-metacharacter negations for POSIX and Windows, and enforcing `0o600` on `~/.pollinations/ssh/config`), plus hardening `runAsRoot()` with `redirect: "error"`, `AbortSignal.timeout(60_000)`, bounded streaming reads (`4 KiB` error / `16 MiB` response), and strict Connect RPC frame bounds in `parseConnectFrames()`; added unit tests in `packages/polli-cli/src/commands/sandbox/ssh-config.test.ts`.
+- **Verification:** Offline `esbuild` transpile + unit tests + real `OpenSSH_9.2p1` `ssh -G -F` and `/bin/sh -c` verification (`$0` live spend).
