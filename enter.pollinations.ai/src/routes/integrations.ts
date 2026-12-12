@@ -56,6 +56,7 @@ function composioRequest(
         new Request(`https://composio.internal${path}`, {
             ...init,
             headers,
+            signal: init?.signal ?? AbortSignal.timeout(15_000),
         }),
     );
 }
@@ -177,12 +178,19 @@ export const integrationsRoutes = new Hono<Env>()
                 ...authErrors,
             },
         }),
-        async (c) =>
-            forwardComposioResponse(
+        async (c) => {
+            const id = c.req.param("id");
+            if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id)) {
+                throw new HTTPException(400, {
+                    message: "Invalid connection id",
+                });
+            }
+            return forwardComposioResponse(
                 await composioRequest(
                     c,
-                    `/connections/${encodeURIComponent(c.req.param("id"))}`,
+                    `/connections/${encodeURIComponent(id)}`,
                     { method: "DELETE" },
                 ),
-            ),
+            );
+        },
     );
