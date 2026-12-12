@@ -5707,3 +5707,26 @@ Round start: ledger through 350 (round 156's `next free 351`). **Mid-round index
 ### Concurrency discipline
 
 No remote branches deleted or rewritten; sibling branches `solution344…350` and fork PRs #397–#411 untouched. This session pushed: `solution351-monitor-discord-exfil-pin` + `pr18764-base` (mirror of the stack head, new) + fork PR #412 + this append-only ledger entry. Upstream PR creation not attempted this round (the standing 403 from prior rounds). Live-probe spend: **$0** (all verification offline; subagent external reads were public npm tarball + public docs only; bounty test key untouched).
+
+---
+
+## Round 153 — 2026-12-13 (session web-212663ba, task AutonomousBugBountyAudit, Job 535547, cron agent-loop 202612130208): post-recycle re-sync + fresh-PR window #22114–#22121 adjudicated → **0 gate-passing findings; no index claimed**; next free index 352
+
+### Sync
+
+Sandbox recycled — fresh clone at upstream `cb98fd569e` (main flat since round 152; 0 new commits this round); `fork/main` verified **0 behind / 0 ahead** (no sync push needed). Ledger pulled through round 157 (issues through 351 — sibling rounds 153–157 delivered 349/350/351 + PR #410; this session's round-152 issues 347/348 in the ledger, confirmed). `issues_mds` checked out and aligned.
+
+### Wave (1 read-only subagent + first-hand dev-dep adjudication, $0 live spend)
+
+Delta since round 157's window: fresh upstream PRs **#22114 / #22116 / #22119 / #22121** (created 17:37–17:58 UTC). In-flight security PRs #22076/#22082/#22088/#22090 all still open/unmerged; `sec/*` stacks unmoved (k8 `9b154c062`, k12 `a75e58171`, k16 `9c0adcb27`, community-monitor `729143e3c8` — issue 351's base intact).
+
+- **A — #22114 `fix(sdk): honor explicit upload content type for Blob and File` — CLEAN (subagent, detailed).** Pristine: `options.contentType` (`types.ts:729`, documented in JSDoc + README) was consumed only on the **ArrayBuffer** branch (`client.ts:1735`); for Blob/File input it was accepted-but-ignored — a dead option; the part's Content-Type was always the blob's own `type`; never sent as a header (`getHeaders()` argless). The PR's `blob.slice(0, blob.size, options.contentType)` re-types the part when declared ≠ actual; name preserved via the explicit third append arg (pinned by the PR test); exact byte copy, no mutation edge. **Server trust analysis (`media.pollinations.ai`):** the route takes the wire part type verbatim (`multipart-upload.ts:166` → `index.ts:871-878`, extension fallback only when absent/text-plain), but there is **no file-type allowlist** ("Upload a file of any type", `index.ts:531`); serving safety is structural, not trust-based (`media-upload.ts:363-368` forces `X-Content-Type-Options: nosniff` + CSP `default-src 'none'` **last**, so no stored header runs script; `opensInline()` restricts inline rendering to image/audio/video non-XML — HTML/SVG always download; the only byte-sniff is the Sunburst generation-family relabel, not user uploads). The identical request was always constructible via raw HTTP/curl — **the PR passes no gate the pristine server enforced**. Sibling sites all clear: `helpers.ts:417-422` delegates → inherits; audioTransform/separateStems/transcribe have no contentType option; CLI `upload.ts:56-88` and computer-mcp `assets.ts` construct their own types. Ledger dedup: prior upload/contentType entries are all server-side media-worker items (issues 12/13/15/159/105-110/117...); #22084's client.ts hunk is at ~831, no overlap; #22114 is beyond the last ledgered window (#22112) — first adjudication.
+- **B — #22116 / #22119 / #22121 — CLEAN (first-hand).** #22116: calculators `ws` dev-dep lockfile pin (`ws` is `dev: true` in that package-lock hunk — zero runtime surface). #22119: root vitest-plugin's nested `zod` dev-dep alignment (dev-only). #22121: `@tanstack/router-plugin` Zod-4 bump; the `routeTree.gen.ts` ±210 is a **pure import re-sort** (generator output formatting flip — no route added/removed/renamed; every import line reappears verbatim in the opposite order) + lockfile churn; no runtime files.
+
+### Index accounting
+
+Round start: ledger through 351 (round 157's `next free 352`). 0 findings → no file added, no index claimed, no solution branch. **Next free index: 352** (live-verified at push: 0 `issue352*` files on the ledger, 0 `solution352*` refs on the fork).
+
+### Concurrency discipline
+
+No remote branches deleted or rewritten; sibling branches `solution344…351` and fork PRs #397–#412 untouched. This session pushed only this append-only `issues_mds` entry. Live-probe spend: **$0** (offline clone + public read-only APIs; bounty key untouched).
