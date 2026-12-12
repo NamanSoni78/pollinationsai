@@ -1884,8 +1884,22 @@ export function collectErrorData(status: number, error?: Error): ErrorData {
         // analytics can distinguish it from a generic status-derived code.
         errorResponseCode: explicitCode ?? getErrorCode(status),
         errorSource: source,
-        errorMessage: error?.message || getDefaultErrorMessage(status),
+        errorMessage: capErrorMessage(
+            error?.message || getDefaultErrorMessage(status),
+        ),
     };
+}
+
+// Upstream error messages are extracted from raw upstream bodies (community
+// publishers control them on failed, unbilled calls), and the generation-event
+// sink stores them with no TTL. Mirror the error_event sink's
+// MAX_ERROR_MESSAGE_LENGTH so an arbitrarily large upstream error body cannot
+// be persisted forever.
+const MAX_TRACKED_ERROR_MESSAGE_LENGTH = 2000;
+
+function capErrorMessage(message: string): string {
+    if (message.length <= MAX_TRACKED_ERROR_MESSAGE_LENGTH) return message;
+    return `${message.slice(0, MAX_TRACKED_ERROR_MESSAGE_LENGTH)}...`;
 }
 
 /**

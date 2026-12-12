@@ -1191,6 +1191,62 @@ describe("tracking observability", () => {
         });
     });
 
+    it("caps the persisted error message at 2000 characters", async () => {
+        const tinybirdRequests: Request[] = [];
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                tinybirdRequests.push(new Request(input, init));
+                return new Response("ok");
+            },
+        );
+
+        // Upstream messages are extracted from raw upstream bodies, which a
+        // community publisher controls on failed, unbilled calls.
+        const hugeMessage = "E".repeat(5000);
+        const ctx = createExecutionContext();
+        const response = await createTrackedResponseApp(
+            "generate.text",
+            new HTTPException(503, { message: hugeMessage }),
+        ).fetch(
+            new Request("https://gen.pollinations.ai/upstream", {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({
+                    model: "openai/gpt-5.4-nano",
+                    messages: [{ role: "user", content: "test" }],
+                }),
+            }),
+            {
+                DB: env.DB,
+                ENVIRONMENT: "test",
+                LOG_LEVEL: "debug",
+                LOG_FORMAT: "text",
+                BETTER_AUTH_SECRET: "test_secret",
+                TINYBIRD_INGEST_URL:
+                    "https://tinybird.test/v0/events?name=generation_event_v2",
+                TINYBIRD_INGEST_TOKEN: "test_tinybird_token",
+            } as CloudflareBindings,
+            ctx,
+        );
+
+        expect(response.status).toBe(503);
+        await waitOnExecutionContext(ctx);
+
+        const events = await Promise.all(
+            tinybirdRequests.map(async (request) => ({
+                name: new URL(request.url).searchParams.get("name"),
+                body: (await request.json()) as Record<string, unknown>,
+            })),
+        );
+        const generationEvent = events.find(
+            ({ name }) => name === "generation_event_v2",
+        )?.body;
+        const trackedMessage = generationEvent?.errorMessage as string;
+        // Capped, mirroring the error_event sink's MAX_ERROR_MESSAGE_LENGTH.
+        expect(trackedMessage.length).toBe(2003);
+        expect(trackedMessage).toBe(`${"E".repeat(2000)}...`);
+    });
+
     it("tracks usage after a malformed SSE event", async () => {
         const tinybirdRequests: Request[] = [];
         vi.spyOn(globalThis, "fetch").mockImplementation(
