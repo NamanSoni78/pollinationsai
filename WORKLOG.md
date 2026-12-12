@@ -4258,3 +4258,23 @@ Consumed **224–229** (no remote branches deleted or overwritten). **Next free 
 - `apps/agents/pr-review-fixer/agent.ts`: `parseRequest()` permits `.`/`..` in `owner`/`repo` interpolated into GitHub API paths, `loadText()` calls unbounded `raw.text()` before `MAX_LOAD_CHARS`, and `github()`/`loadText()` omit `AbortSignal.timeout`.
 
 **Spend:** `$0` live spend (bounty key unused; 100% offline source audit & isolated unit tests).
+
+---
+
+## Round 121 — remediation of 6 queued verified findings on `upstream/main` (`4090ef7`) → **issues 232–237 delivered**
+
+**Sync & Concurrency:** Synced `origin/main` to `4090ef7`, verified live `fork` branches (`solution230`–`solution231` claimed by sibling agents), and delivered all 6 remaining verified findings from the prior parallel subagent audit at branches `solution232`–`solution237` with zero duplicates and zero remote branch modifications.
+
+### Verified & Delivered Issues (6)
+
+| # | Finding | Severity | Verification | Fix branch | Compare / PR |
+|---|---|---|---|---|---|
+| 232 | Unpinned credentialed polling URLs & `redirect: "follow"` in `replicateClient.ts`, `model3d/models/falClient.ts`, and `openRouterVideoModel.ts` | High | Offline `esbuild` + Node 24 (`test_232.mjs`, $0 live) | `solution232-provider-polling-url-origin-and-redirect-pinning` (`100b773`) | [Compare & PR](https://github.com/NamanSoni78/pollinationsai/compare/main...solution232-provider-polling-url-origin-and-redirect-pinning?expand=1) |
+| 233 | Leaked `beforeStore: true` repair markers on failed uploads starving `retryUploadRecords` (`media.pollinations.ai/src/index.ts`, `media-upload.ts`) | High | Offline Node 24 (`test_233.mjs`, $0 live) | `solution233-media-beforestore-marker-cleanup-on-failure` (`18ba7ba`) | [Compare & PR](https://github.com/NamanSoni78/pollinationsai/compare/main...solution233-media-beforestore-marker-cleanup-on-failure?expand=1) |
+| 234 | Unbounded request buffering, uncapped `max_tokens`, and missing upstream timeout in `operations/app-management/ingestion/model-proxy.js` | High | Offline localhost proxy + Node 24 (`test_234.mjs`, $0 live) | `solution234-app-review-model-proxy-limits-and-timeout` (`9268001`) | [Compare & PR](https://github.com/NamanSoni78/pollinationsai/compare/main...solution234-app-review-model-proxy-limits-and-timeout?expand=1) |
+| 235 | Unbounded `arrayBuffer()` buffering & missing `screenshotErrors()` check in `operations/app-management/ingestion/screenshot.js` & `upload-screenshot.js` | Medium | Offline streaming test + Node 24 (`test_235.mjs`, $0 live) | `solution235-app-screenshot-streaming-cap-and-validation` (`ee1df5c`) | [Compare & PR](https://github.com/NamanSoni78/pollinationsai/compare/main...solution235-app-screenshot-streaming-cap-and-validation?expand=1) |
+| 236 | `polli mcp remove` never revokes minted `mcp-<client>` harness API keys (`packages/polli-cli/src/commands/mcp.ts`) | Medium | Offline `esbuild` + Node 24 (`test_236.mjs`, $0 live) | `solution236-polli-cli-mcp-remove-revoke-keys` (`ef9d1c9`) | [Compare & PR](https://github.com/NamanSoni78/pollinationsai/compare/main...solution236-polli-cli-mcp-remove-revoke-keys?expand=1) |
+| 237 | Missing default `AbortSignal.timeout` in shared `gen.pollinations.ai/src/image/utils/fetchUpstream.ts` | Medium | Offline `esbuild` + Node 24 (`test_237.mjs`, $0 live) | `solution237-image-fetch-upstream-default-timeout` (`ab7ab81`) | [Compare & PR](https://github.com/NamanSoni78/pollinationsai/compare/main...solution237-image-fetch-upstream-default-timeout?expand=1) |
+
+### Index accounting & safety
+Consumed **232–237** (no remote branches deleted or overwritten). **Next free index: 238** (re-verify via live `git ls-remote` before pushing). Live-probe spend: **$0** — strictly offline source auditing and unit testing; test API key unused.
