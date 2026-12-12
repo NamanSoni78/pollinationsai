@@ -9872,3 +9872,15 @@ pip install requests unpinned in 4 workflows incl. apps-review-submissions.yml:1
 - **Issue #330** (`solution330-prompt-agent-mcp-redirect-origin-and-timeouts`, PR #380): Origin-pinned `createScopedAgentFetcher()`, `redirect: "manual"` + 3xx refusal, and bounded MCP discovery/close timeouts in `gen.pollinations.ai/src/text/agents/{client,runtime}.ts` (`3/3` offline tests).
 - **Issue #331** (`solution331-economics-stripe-tax-redirect-and-read-caps`, PR #381): `_NoRedirectHandler`, HTTPS host allowlist, bounded API/CSV reads, and strict `month`/`report_id` validation in `operations/dashboards/economics/ingest/stripe-customer-tax.py` (`5/5` offline tests).
 - **Issue #332** (`solution332-app-ingestion-redirect-pagination-and-body-caps`, PR #382): `allow_redirects=False`, path/pagination/body caps, and ASCII digit checks in `post-review.py` + `redirect: "error"`, `64 KiB` stream cap, and `https://media.pollinations.ai` URL validation in `upload-screenshot.js` (`5/5` Python + `2/2` Node offline tests).
+
+## Round 130 — 2026-12-12 (2-subagent final-wave sweep after sandbox recycle + fresh clone) → **no new qualifying issues; corpus-complete**
+
+**Sync:** Sandbox recycle wiped `.git` (working tree + download/ deliverables intact); fresh clone of upstream @ `4378408810` (0 new upstream commits), fork re-added, siblings advanced through issue 332 mid-round — all honored, nothing duplicated or removed. Corpus rebuilt (371+ docs); GPU infra shell scripts (zonos/deploy/e2b) hand-swept — `curl | sh` only from official rustup URL over TLS with pinned revisions (clean).
+
+**Final-wave audit (2 parallel read-only subagents, $0 live spend, bounty key unused):**
+- **gen/enter final slice (AUDIT-M):** index/api/oauth/admin/session-token/media-library/jobs/messages/well-known + audio routes + utils — every near-miss dedupes to corpus (jsonBodyLimit family 100/117/180/304, redirect 216, model-status AbortSignal, lyria cap, zonos token, stem-hold 181, app-lookup 277, mcp BYOP 118/119/214). Nothing new clears the gate.
+- **MCP/apps/ui/marketing final slice (AUDIT-N):** code-mode/machines/pollinations workers (bearer gates, body caps, deadlines — clean); packages/ui all 124 remaining files (zero sinks, all target=_blank carry rel=noopener); pollinations.ai 56 files (whitelist params, own-blob previews); discord-bots family; mama-barbara non-telegram. Near-misses rejected with evidence: cards.tsx raw href (3 compensating layers, below-gate in corpus), ToolCallDetails linkify (https-only prefix — structurally safe), Analytics utm injection (searchParams-encoded, attribution only).
+
+**Verdict:** After 13+ consecutive rounds and 371+ filed issues, both final-wave subagents independently conclude the surface is corpus-complete at `4378408810`. The remaining recorded action is upstream adoption of the filed fork fixes (PRs open), not new findings.
+
+**Index accounting:** no index consumed. **Next free: 333+** (re-verify live via `ls-remote` before claiming; sibling numbering non-contiguous).
