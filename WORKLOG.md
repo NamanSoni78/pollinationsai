@@ -9344,3 +9344,17 @@ Consumed **244–246** (no remote branches deleted or overwritten). **Next free 
 ### Index accounting & spend
 Issues **285, 286, 295, 296** consumed. Numbering note: 287/288 and 289/290 were each concurrently claimed by sibling `issues_mds` pushes (device-token binding, oauth-keyless redirect-uri, chat-safety, responses cache-control), so this round's third/fourth findings were renumbered to **295/296** against the live ledger. Fix branches keep their pushed names `solution283`-`solution286`; next free issue index **297** - re-verify via live `git ls-remote` before pushing.
  Live-probe spend: **$0** (offline isolated unit verification only; bounty test key unused).
+
+---
+
+## Round 132 — 2026-12-12 (offline source audit on `upstream/main` `43784088`) → **issues 295–297 delivered** (fork PRs #317–#319)
+
+**Sync & Dedup:** Audited untouched `shared/client-ip.ts`, `shared/rate-limit.ts`, `shared/auth/api-key.ts`, `media.pollinations.ai/src/index.ts`, `enter.pollinations.ai/src/routes/device.ts`, `enter.pollinations.ai/src/routes/app-lookup.ts`, and `apps/discord-bots/family/azure/interactions.ts` against `upstream/main` (`43784088`). Verified zero overlap against all existing `fork/issues_mds` entries through #294; filed as **issues 295–297** (`solution295`–`solution297`).
+
+| # | Finding | Severity | Verification | Fix branch | PR |
+|---|---|---|---|---|---|
+| 295 | `shared/client-ip.ts`, `shared/rate-limit.ts`, `shared/auth/api-key.ts`, `media.pollinations.ai/src/index.ts`, `enter.pollinations.ai/src/routes/device.ts`: IPv6 `/64` rate-limit & key-guessing bypass + IPv4-mapped `::ffff:` bucket collision & `expandIPv6` `RangeError` | High | Offline `esbuild` + `node --test` (`3/3` pass) + 6-file transpile check (`$0` live) | `solution295-ipv6-rate-limit-and-key-guessing-prefix` (`2f81f61`) | fork [#317](https://github.com/NamanSoni78/pollinationsai/pull/317) |
+| 296 | `enter.pollinations.ai/src/routes/app-lookup.ts`: validates `redirect_uri` before owner ban/existence check, leaking banned-key status and registered `redirect_uri` allowlists | Medium–High | Offline `esbuild` + `node --test` (`2/2` pass, `$0` live) | `solution296-app-lookup-ban-check-before-redirect` (`bc7332c`) | fork [#318](https://github.com/NamanSoni78/pollinationsai/pull/318) |
+| 297 | `apps/discord-bots/family/azure/interactions.ts`: dot-segment `interaction.token` (`"."`/`".."`) webhook URL path traversal + unbounded `processed` map/timers & concurrent `generate()` executions | Medium–High | Offline RED→GREEN `esbuild` + `node --test` on loopback (`2/2` pass, `$0` live) | `solution297-discord-interactions-token-traversal-and-bounds` (`75b9d53`) | fork [#319](https://github.com/NamanSoni78/pollinationsai/pull/319) |
+
+**Spend:** `$0` live spend (100% offline source audit and isolated unit tests; bounty key unused).
