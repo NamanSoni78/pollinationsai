@@ -320,3 +320,159 @@ test("includes toolkit descriptions with connected accounts", async () => {
         toolkits: ["github"],
     });
 });
+
+test("passes AbortSignal timeouts to both Composio API and MCP router fetches", async () => {
+    const inits = [];
+    const worker = createWorker({
+        fetchImpl: async (url, init) => {
+            inits.push({ url: String(url), init });
+            if (String(url).includes("/tool_router/session")) {
+                return Response.json({
+                    session_id: "sess_timeout_check",
+                    mcp: { url: "https://app.composio.test/mcp" },
+                });
+            }
+            return Response.json(
+                { jsonrpc: "2.0", id: 1, result: { protocolVersion: "2025-06-18" } },
+                { headers: { "mcp-session-id": "upstream-1" } },
+            );
+        },
+    });
+
+    const response = await worker.fetch(
+        new Request("https://composio.internal/", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                [MCP_USER_ID_HEADER]: "user-timeout",
+            },
+            body: JSON.stringify({
+                jsonrpc: "2.0",
+                id: 1,
+                method: "initialize",
+                params: {
+                    protocolVersion: "2025-06-18",
+                    capabilities: {},
+                    clientInfo: { name: "test", version: "1" },
+                },
+            }),
+        }),
+        { COMPOSIO_API_KEY: "test-key" },
+    );
+
+    assert.equal(response.status, 200);
+    assert.equal(inits.length, 2);
+    assert.ok(inits[0].init.signal instanceof AbortSignal);
+    assert.equal(inits[0].init.redirect, "manual");
+    assert.ok(inits[1].init.signal instanceof AbortSignal);
+    assert.equal(inits[1].init.redirect, "manual");
+});
+
+test("aborts stalled Composio MCP router fetch and emits zero-cost 502 receipt", async () => {
+    let mcpCalls = 0;
+    const worker = createWorker({
+        mcpTimeoutMs: 25,
+        fetchImpl: async (url, init) => {
+            if (String(url).includes("/tool_router/session")) {
+                return Response.json({
+                    session_id: "sess_stall",
+                    config: { user_id: "user-stall" },
+                    mcp: { url: "https://app.composio.test/mcp" },
+                });
+            }
+            mcpCalls += 1;
+            if (mcpCalls === 1) {
+                return Response.json(
+                    { jsonrpc: "2.0", id: 1, result: { protocolVersion: "2025-06-18" } },
+                    { headers: { "mcp-session-id": "upstream-stall" } },
+                );
+            }
+            return new Promise((_resolve, reject) => {
+                init.signal.addEventListener("abort", () => {
+                    reject(init.signal.reason ?? new Error("aborted"));
+                });
+            });
+        },
+    });
+
+    const initResp = await worker.fetch(
+        new Request("https://composio.internal/", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                [MCP_USER_ID_HEADER]: "user-stall",
+            },
+            body: JSON.stringify({
+                jsonrpc: "2.0",
+                id: 1,
+                method: "initialize",
+                params: {
+                    protocolVersion: "2025-06-18",
+                    capabilities: {},
+                    clientInfo: { name: "test", version: "1" },
+                },
+            }),
+        }),
+        { COMPOSIO_API_KEY: "test-key" },
+    );
+    const sessionId = initResp.headers.get("mcp-session-id");
+
+    const response = await worker.fetch(
+        new Request("https://composio.internal/", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                [MCP_USER_ID_HEADER]: "user-stall",
+                "mcp-session-id": sessionId,
+            },
+            body: JSON.stringify({
+                jsonrpc: "2.0",
+                id: 2,
+                method: "tools/call",
+                params: { name: "COMPOSIO_MULTI_EXECUTE_TOOL", arguments: {} },
+            }),
+        }),
+        { COMPOSIO_API_KEY: "test-key" },
+    );
+
+    assert.equal(response.status, 502);
+    assert.equal(response.headers.get("x-pollinations-mcp-status"), "502");
+    assert.equal(response.headers.get("x-pollinations-mcp-cost"), "0");
+});
+
+test("cancels oversized Composio API response stream before full buffering", async () => {
+    let chunksPulled = 0;
+    let cancelled = false;
+    const worker = createWorker({
+        maxApiResponseBytes: 1024,
+        fetchImpl: async () => {
+            const stream = new ReadableStream(
+                {
+                    pull(controller) {
+                        chunksPulled += 1;
+                        controller.enqueue(new Uint8Array(512).fill(65));
+                    },
+                    cancel() {
+                        cancelled = true;
+                    },
+                },
+                { highWaterMark: 1 },
+            );
+            return new Response(stream, {
+                status: 200,
+                headers: { "Content-Type": "application/json" },
+            });
+        },
+    });
+
+    const response = await worker.fetch(
+        new Request("https://composio.internal/connections", {
+            headers: { [MCP_USER_ID_HEADER]: "user-oom" },
+        }),
+        { COMPOSIO_API_KEY: "test-key" },
+    );
+
+    assert.equal(response.status, 502);
+    assert.equal(cancelled, true);
+    assert.ok(chunksPulled <= 6, `expected <= 6 chunks, got ${chunksPulled}`);
+});
