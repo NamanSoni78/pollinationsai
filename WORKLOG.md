@@ -4214,3 +4214,20 @@ Consumed **224–229** (no remote branches deleted or overwritten). **Next free 
   - **#230** (`solution230-github-secret-scanning-body-and-fetch-caps`, `c14523eb`, PR [#255](https://github.com/NamanSoni78/pollinationsai/pull/255)): 256 KiB pre-auth `bodyLimit` + 10s `AbortSignal.timeout` + non-OK body cancel on `enter.pollinations.ai/src/routes/github-secret-scanning.ts`.
   - **#231** (`solution231-azure-sandboxes-fetch-deadlines-and-drain`, `ceae481e`, PR [#256](https://github.com/NamanSoni78/pollinationsai/pull/256)): `AbortSignal.timeout` deadlines (15s/30s/5s) + response body cancellation across `azureToken`, `aca`, and `waitForEnvd` in `gen.pollinations.ai/src/routes/azure-sandboxes.ts`.
 - **Next free index:** 232. Live probe spend: $0.
+
+---
+
+## Round 119 — 2026-12-12 (4-domain parallel offline source audit on `upstream/main` `c936d1f`) → **issues 218–221 delivered** (fork PRs #240, #242, #244, #245)
+
+**Sync & Concurrency Dedup:** Audited `apps/mcp/*` (including upstream commit `c936d1f` on `composio`, verified clean), `shared/registry/model-permissions.ts`, `enter.pollinations.ai/src/routes/`, `gen.pollinations.ai/src/`, and `packages/polli-cli/`. Dedup-checked against `fork/issues_mds` before pushing (dropping `fetchUserImage` redirect #14, `web_fetch_exa` caps #145, and `ffmpeg` source deadline #149 as already tracked). Delivered 4 branches at indices **218–221** with zero filename collisions on `issues_mds` (sibling Round 118 also landed PR #247 for `model-permissions`; PR #240 was opened first and additionally enforces `isUserBanned` + offline unit tests). **Next free index: 224.**
+
+### Verified & Delivered Issues (4)
+
+| # | Finding | Severity | Verification | Fix branch | PR |
+|---|---|---|---|---|---|
+| 218 | `shared/registry/model-permissions.ts` (`communityModels`) ignores `ownerUserId`, effective visibility, and `isUserBanned` — private/banned model existence & modality oracle + cross-tenant key scoping | High | Offline `esbuild` transpile + `node --test` (`2/2` pass, `$0` live) | `solution218-community-model-permissions-visibility` (`943648e`) | fork [#240](https://github.com/NamanSoni78/pollinationsai/pull/240) |
+| 219 | `enter.pollinations.ai/src/routes/device.ts` (`POST /api/device/approve`) skips live `clientId` re-validation and uses non-atomic `pending` updates with concurrent `KV.put` | Medium–High | Offline `esbuild` transpile + `node --test` (`2/2` pass, `$0` live) | `solution219-device-approve-client-and-atomic-state` (`8459cd0`) | fork [#242](https://github.com/NamanSoni78/pollinationsai/pull/242) |
+| 220 | `packages/polli-cli/src/lib/play.ts` (`playAudio`) interpolates resolved path into Windows PowerShell `-Command` escaping only ASCII `'`, vulnerable to Unicode single-quote command injection | Medium–High | Offline `esbuild` transpile + `node --test` (`1/1` pass, `$0` live) | `solution220-polli-cli-play-powershell-env-arg` (`3e0b6ca`) | fork [#244](https://github.com/NamanSoni78/pollinationsai/pull/244) |
+| 221 | `apps/mcp/computer/src/server.ts` unconditionally wipes `/tmp` in `finally` while concurrent calls in the same Durable Object are still executing | Medium–High | Offline `esbuild` transpile + `node --test` (`1/1` pass, `$0` live) | `solution221-computer-mcp-tmp-cleanup-race` (`8be53d7`) | fork [#245](https://github.com/NamanSoni78/pollinationsai/pull/245) |
+
+**Spend:** `$0` live spend (100% offline source audit & unit tests; bounty key unused).
