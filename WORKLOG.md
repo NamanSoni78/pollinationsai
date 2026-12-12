@@ -9580,3 +9580,20 @@ Issues **298–301 consumed-then-withdrawn** (branches deleted; numbers retired 
 | 313 | `enter.pollinations.ai/src/routes/quest-leaderboard.ts`: `copyRewardsToTinybird()` sends bearer token without `redirect: "error"`, unbounded `response.json()`, leaks `response.body` on non-2xx | Medium–High | Offline `esbuild` + `node --test` (`1/1` pass, `$0` live) | `solution313-quest-leaderboard-tinybird-redirect-and-body-cap` (`ec376b8`) | fork [#350](https://github.com/NamanSoni78/pollinationsai/pull/350) |
 
 **Spend:** `$0` live spend (100% offline source audit and isolated unit tests; bounty key unused).
+
+---
+
+## Round 124 — 2026-12-12 (2-subagent parallel offline audit on `upstream/main` `4378408`): honored sibling `solution256`–`solution271` with zero overlap → **issues 272–275 delivered** (fork PRs #340–#343)
+
+**Sync & Concurrency Dedup:** Synced `origin/main` to `4378408`, audited untouched `enter.pollinations.ai` routes and untouched MCP servers + realtime/proxy routes via 2 parallel read-only subagents, verified live `git ls-remote --heads fork` (siblings claimed up to `solution271`), and delivered 4 zero-overlap fixes at `solution272`–`solution275`.
+
+### Verified & Delivered Issues (4)
+
+| # | Finding | Severity | Verification | Fix branch | PR |
+|---|---|---|---|---|---|
+| 272 | Early-disconnect 0-pollen billing bypass + unbounded Scribe audio queue & handshake hangs in `gen.pollinations.ai/src/routes/realtime.ts` | Critical | Offline Node 18 verification + `gen.pollinations.ai/test/realtime-hardening.test.ts` ($0 live) | `solution272-realtime-drain-and-scribe-queue-caps` (`c28d8c7`) | fork [#340](https://github.com/NamanSoni78/pollinationsai/pull/340) |
+| 273 | Device-flow TOCTOU races (`/approve` vs `/deny`, double-redemption), RFC 8628 `client_id` bypass, and non-constant-time PKCE (`device.ts`, `oauth.ts`) | High | Offline Node 18 verification + `enter.pollinations.ai/test/device-and-oauth-hardening.test.ts` ($0 live) | `solution273-device-flow-atomic-state-and-client-binding` (`e3cd639`) | fork [#341](https://github.com/NamanSoni78/pollinationsai/pull/341) |
+| 274 | Partial MCP & missing proxy JSON body limits (`mcp.ts`, `proxy.ts`) + FFmpeg MCP DNS-rebinding SSRF & missing timeout (`apps/mcp/ffmpeg`) | High | Offline Node 18 verification + `gen.pollinations.ai/test/mcp-proxy-and-ffmpeg-hardening.test.ts` ($0 live) | `solution274-mcp-proxy-body-limits-and-ffmpeg-ssrf` (`45cc030`) | fork [#342](https://github.com/NamanSoni78/pollinationsai/pull/342) |
+| 275 | Unpinned credentialed Tinybird fetches (`referral.ts`, `quest-leaderboard.ts`) & internal service-binding dot-segment traversal (`integrations.ts`) | High | Offline Node 18 verification + `enter.pollinations.ai/test/tinybird-and-integrations-hardening.test.ts` ($0 live) | `solution275-enter-tinybird-and-integrations-hardening` (`c47474a`) | fork [#343](https://github.com/NamanSoni78/pollinationsai/pull/343) |
+
+**Spend:** `$0` live spend (bounty key unused; strictly offline source audit & isolated unit verification).
