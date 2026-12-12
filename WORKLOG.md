@@ -4014,3 +4014,28 @@ Round start: ledger through 194 (round 110), next free 195 — this session init
 ### Concurrency discipline
 
 No remote branches deleted or rewritten; the sibling's `solution195-198` branches observed intact and untouched. This session pushed: the two fork/main sync merges (`6e61ac0d84`, `07666f809f`), `pr21915-base` (mirror of upstream #21915's head), `solution199-visuals-close-deadline`, fork PR #226 (created against the mirror), and this append-only `issues_mds` entry + `issue199` filing (on the sibling's `eeb274d73e` head observed immediately before this push). Upstream PR creation not attempted (standing 403, token scope `pull_requests:read`). Live-probe spend: **$0** — all verification offline through the repo's own node --test harnesses (basline 33/33, RED 3/3, GREEN 39/39, suite 36/36) and read-only GitHub API reads; the bounty key was not used.
+
+---
+
+## Round 113 — 2026-12-12 (5 parallel read-only subagents on upstream `55c52b2`): delivered issues 206–210 (billing hold bypass, key debt erasure, API-key consent attribution, code-agent outbound SSRF/path scope, audio safety guardrail bypass)
+
+**Sync & concurrency:** Cloned `upstream/main` (`55c52b2`), fetched `fork/issues_mds` (`9e06805`) and `fork/main` (`07666f8`). Pre-push `git ls-remote` observed sibling branches occupying `200–205` (`machines-mcp`, `realtime-apikey-budget`, `computer-egress-ssrf`, `repo-mcp-read-file-deadline`, `cli-keys-id`, `stripe-routes`, `oauth-code-banned-client-pk`). Honored all sibling branches untouched and claimed free indices **206–210** with zero overlap.
+
+### Verified & Delivered Issues (5)
+
+| # | Finding | Severity | Verification | Fix Branch |
+|---|---|---|---|---|
+| 206 | `textAttemptCost` preflight hold-sizing collapse via `.passthrough()` (`max_output_tokens` on Chat Completions + `type: "image_url"` on message objects) | High | Offline Node 18 + `esbuild` against `openai/gpt-5.4-nano`: **RED** (`0.01536 -> 0.0000046`, `0.01500 -> 0.000618`) → **GREEN 4/4** | `solution206-text-attempt-cost-passthrough-bypass` (`08392fd`) |
+| 207 | `PATCH /api/account/keys/:id` `extendsExpiry` substitutes `updatedBudget` over `budgetChange`, erasing negative key debt for `$0` | High | Offline formula verification (`RED -> GREEN 4/4`) + `esbuild` clean | `solution207-patch-key-extends-expiry-debt-erasure` (`08a874e`) |
+| 208 | `POST /api/account/keys` accepts `consent` from API-key callers, enabling unauthorized 25% BYOP markup binding & referral hijacking | High | Code-verified + updated `account-keys.test.ts` + `esbuild` clean | `solution208-api-key-consent-attribution-block` (`5a34bcc`) |
+| 209 | `code-agent-outbound.ts` attaches `Bearer ag_` to `/account/*` and allows unvalidated cross-origin SSRF with `redirect: "follow"` | High | Offline Node 18 + `esbuild`: **RED** (200 on `/account/key`, `127.0.0.1`, `enter.pollinations.ai`) → **GREEN 5/5** | `solution209-code-agent-outbound-ssrf-and-path-scope` (`8d873ee`) |
+| 210 | `audio.ts` `generateAudioFromSpeechRequest` skips `applySafetyToInput` on `composition_plan`, `instructions`, and `negative_prompt` while emitting `X-Safety-Applied` | High | Offline round-trip redaction test (`GREEN 2/2`) + `esbuild` clean | `solution210-audio-safety-auxiliary-fields-guard` (`201d573`) |
+
+### Next-round candidates flagged (not yet branched)
+- `gen.pollinations.ai/src/durable-objects/GenerationCoordinator.ts`: cross-account refusal/error leakage & stale `ownerIds` carryover in async jobs (`Prefer: respond-async`).
+- `gen.pollinations.ai/src/utils/generation-access.ts` (`requireAccountFunds`): concurrent API key budget bypass on `/e2b` and `/mcp` (`apiKeyReservedAmount: 0`).
+- `packages/sdk/src/react/chat-transport.ts`: unvalidated `response.output` replayed verbatim into top-level `input` (React SDK counterpart to CLI #175).
+- `enter.pollinations.ai/src/services/code-agent.ts`: `loadCodeAgentSource` buffers decompressed body before 64 KiB check + missing `AbortSignal.timeout` on unauthenticated `/sync`.
+
+### Index accounting & concurrency discipline
+Consumed **206–210** (verified free via `git ls-remote` immediately before pushing). **Next free index: 211.** No sibling branches modified or removed; `fork/main` untouched; `$0` live-probe spend (all verification 100% offline).
