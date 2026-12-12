@@ -9534,3 +9534,15 @@ Issues **298–301 consumed-then-withdrawn** (branches deleted; numbers retired 
 | 312 | `apps/discord-bots/polli/bot.js` & `context.js`: raw LLM-emitted attachment URLs fetched concurrently by `discord.js` without byte cap, timeout, `Content-Type` check, or redirect blocking + unsplit fallback | High | Offline `node --test apps/discord-bots/polli/context.test.js` (`16/16` passing, `$0` live) | `solution312-polli-discord-bot-bounded-attachments` (`21528ca1`) | fork [#347](https://github.com/NamanSoni78/pollinationsai/pull/347) |
 
 **Spend:** `$0` live spend (100% offline source audit & isolated unit tests; bounty key unused).
+## Round 134 — 2026-12-12 (2-domain parallel offline source audit on `upstream/main` `4378408`) → **fork PRs #327–#328 delivered**
+
+**Sync & Concurrency Dedup:** Synced `upstream/main` (`4378408`) and verified `fork/issues_mds` + `git ls-remote --heads fork` before every push. Dropped local `solution275`–`solution277` drafts cleanly upon seeing sibling branches land; audited untouched `apps/mama-barbara/mama.ts`, `apps/mcp/composio/worker.js`, `apps/agents/`, `gen.pollinations.ai/src/routes/`, and `enter.pollinations.ai/src/routes/`.
+
+### Verified & Delivered Fixes (2)
+
+| Branch | Finding | Severity | Verification | PR |
+|---|---|---|---|---|
+| `solution295-composio-connections-bounds-and-proxy-header-strip` (`185a03a`) | `apps/mcp/composio/worker.js`: unbounded `POST /connections` JSON body, unvalidated `toolkit` / `callbackUrl` (non-HTTPS schemes), and `proxyRouter()` forwarding caller `Authorization` / `Cookie` headers to third-party MCP endpoints | Medium–High | `tsx --test apps/mcp/composio/worker.test.js` — **18/18 passing** (`$0` live spend) | fork [#327](https://github.com/NamanSoni78/pollinationsai/pull/327) |
+| `solution296-mama-barbara-fetch-timeouts-and-bounded-reads` (`d4c71a3`) | `apps/mama-barbara/mama.ts`: missing `AbortSignal.timeout`, missing `redirect: "error"`, and unbounded `.json()` / `.text()` / `.blob()` reads across `tg()`, `gen()`, `signIn()`, `botLinkView()`, and `setPhoto()` in the shared 128 MiB DO isolate | Medium–High | `tsx --test apps/mama-barbara/mama.test.ts` — **6/6 passing** (`$0` live spend) | fork [#328](https://github.com/NamanSoni78/pollinationsai/pull/328) |
+
+**Spend:** `$0` live spend (strictly offline source audit and isolated unit tests).
