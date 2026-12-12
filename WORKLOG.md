@@ -9721,3 +9721,21 @@ Fix journals the existing `0099_docs-oauth-client` migration (idx 99) with a cur
 - **Spend:** `$0` (bounty key unused; strictly offline source audit + bun harness).
 - **Residual queue for future rounds:** PR #22062's `secretEqual` fix needs `await secretEquals(...)` (name-only fix = silent webhook auth bypass — flag on the upstream PR); PR #22061 stem cap should be ≤ ~60 MiB to be enforceable; PR #22064's own test is red after its 11:04 restructure; watch #22064's merge scope (JSON-side completion remains #100/#321); sibling solution321 re-landed the image/3d pre-auth body limit — verify upstream PR linkage when it opens; floating-tag actions-lockfile items still stand.
 
+
+## Round 129 — 2026-12-12 (4-subagent parallel offline source audit on `upstream/main` `4378408810`) → **issue 311 delivered** (fork PR #369)
+
+**Sync & Dedup:** No new upstream commits since `4378408810`; siblings advanced to `solution309` / issue docs 310 mid-round (honored). Corpus rebuilt (310 docs); uncovered surface: MCP tool servers, GPU infra Python, agent routers, polli-cli commands. Next free index 311 (verified live before push).
+
+**Audit (4 parallel read-only subagents, $0 live spend, bounty key unused):**
+- **MCP execution services (computer/ffmpeg/repo/ask-jev/composio/exa/visuals):** argv-array exec everywhere, per-user DO isolation, offline ephemeral containers, exact-string credential matching — clean. Below-gate informational: ffmpeg container-local arbitrary read (bare offline container — no impact); exa `maxCharacters` unbounded; composio `callbackUrl` unvalidated (inherent Composio design).
+- **MCP fetch/data tools (network/news/packages/research/calculators):** rdap.js siblings do NOT share the unfixed pattern — dns.js/http.js/news-fetch/packages-fetch all hardened (manual redirects, per-hop publicUrl validation, timeouts, byte caps); `global_fetch_strictly_public` platform backstop. Clean.
+- **GPU infra Python (flux/moss/zimage/klein/dreamshaper):** all `/generate` endpoints token-gated fail-closed; queues capped; no pickle/eval/traversal. Below-gate: non-constant-time token compare in 4/5 servers (`!=` vs moss's `hmac.compare_digest`); unauthenticated `/health`+`/docs` on internet-facing flux/dreamshaper ports; flux OOM `sys.exit(1)` no-op.
+- **Agent routers + CLI + embeddings:** cerberus/frugal/polyrouter/tiered/triage/jev-trimmer/nomic verified clean; embeddings cohereAzure/hosted/openai still carry the unmerged issue-254 patterns (already filed, not re-reported).
+
+### Delivered
+
+| # | Finding | Verification | Fix branch | PR |
+|---|---|---|---|---|
+| 311 | `polli auth login --token sk_...` passes the budget-bearing key in argv (CWE-214/598) — harvestable from `/proc/<pid>/cmdline`/`ps` on shared boxes/CI; `hideHelp()` hides docs not argv; `--with-token` stdin path already exists in the same command; sibling class of issue 268 (different file, no corpus entry) | tsc clean; commander rejects removed option | `solution311-polli-auth-token-argv-keys` | fork [#369](https://github.com/NamanSoni78/pollinationsai/pull/369) |
+
+**Index accounting:** next free index **312** (re-verify live before claiming). **Spend:** $0 live (bounty key unused).
