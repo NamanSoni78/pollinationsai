@@ -80,9 +80,18 @@ const HOSTED_IMAGE =
 // A labelled link or a bare URL to a media.pollinations.ai file.
 const HOSTED_LINK =
     /\[[^\]]*\]\(<?(https:\/\/media\.pollinations\.ai\/[A-Za-z0-9._-]+)>?\)|<?(https:\/\/media\.pollinations\.ai\/[A-Za-z0-9._-]+)>?/g;
+const isSafeHostedMediaUrl = (url) => {
+    const segment = url.slice("https://media.pollinations.ai/".length);
+    return segment !== "." && segment !== "..";
+};
+
 export function splitImages(text) {
     const images = [
-        ...new Set([...text.matchAll(HOSTED_IMAGE)].map((match) => match[1])),
+        ...new Set(
+            [...text.matchAll(HOSTED_IMAGE)]
+                .map((match) => match[1])
+                .filter(isSafeHostedMediaUrl),
+        ),
     ].slice(0, 10);
     // The model sometimes links an attached image itself ([see it](url)), and
     // Discord would preview that link too; the attachment stays the only copy.
@@ -99,15 +108,40 @@ export function splitImages(text) {
 }
 
 // Allows each id at most `limit` calls in any rolling hour.
-export function hourlyLimit(limit, now = () => Date.now()) {
+// Prunes expired keys and enforces a bounded map size so long-running bots
+// cannot exhaust memory under high unique-user churn.
+export function hourlyLimit(limit, now = () => Date.now(), maxEntries = 10_000) {
     const calls = new Map();
-    return (id) => {
-        const hourAgo = now() - 3_600_000;
+    const prune = (hourAgo) => {
+        for (const [key, timestamps] of calls) {
+            const active = timestamps.filter((at) => at > hourAgo);
+            if (active.length === 0) {
+                calls.delete(key);
+            } else if (active.length !== timestamps.length) {
+                calls.set(key, active);
+            }
+        }
+        while (calls.size > maxEntries) {
+            const oldestKey = calls.keys().next().value;
+            if (oldestKey === undefined) break;
+            calls.delete(oldestKey);
+        }
+    };
+    const check = (id) => {
+        const currentTime = now();
+        const hourAgo = currentTime - 3_600_000;
         const recent = (calls.get(id) ?? []).filter((at) => at > hourAgo);
-        if (recent.length >= limit) return false;
-        calls.set(id, [...recent, now()]);
+        if (recent.length >= limit) {
+            calls.set(id, recent);
+            return false;
+        }
+        calls.delete(id);
+        calls.set(id, [...recent, currentTime]);
+        if (calls.size > maxEntries) prune(hourAgo);
         return true;
     };
+    check._size = () => calls.size;
+    return check;
 }
 
 // Splits a reply into Discord-sized messages, at paragraph or line breaks

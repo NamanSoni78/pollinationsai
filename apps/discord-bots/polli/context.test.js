@@ -198,3 +198,27 @@ test("each person gets at most the hourly limit, and the hour rolls", () => {
     now = 3_600_001;
     assert.equal(allowed("ana"), true);
 });
+
+test("splitImages ignores dot-segment paths on media.pollinations.ai", () => {
+    const { images, text } = splitImages(
+        "Look ![a](https://media.pollinations.ai/..) and ![b](https://media.pollinations.ai/.) and ![ok](https://media.pollinations.ai/abc123.png)",
+    );
+    assert.deepEqual(images, ["https://media.pollinations.ai/abc123.png"]);
+    assert.match(text, /media\.pollinations\.ai\/\.\./);
+    assert.match(text, /media\.pollinations\.ai\/\./);
+});
+
+test("hourlyLimit evicts expired entries and enforces maxEntries ceiling", () => {
+    let t = 0;
+    const allowed = hourlyLimit(2, () => t, 3);
+    assert.equal(allowed("u1"), true);
+    assert.equal(allowed("u2"), true);
+    assert.equal(allowed("u3"), true);
+    t = 3_600_001;
+    assert.equal(allowed("u4"), true);
+    assert.equal(allowed._size(), 1);
+    assert.equal(allowed("u5"), true);
+    assert.equal(allowed("u6"), true);
+    assert.equal(allowed("u7"), true);
+    assert.ok(allowed._size() <= 3);
+});
