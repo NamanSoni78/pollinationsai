@@ -16,6 +16,8 @@ import {
     saveCheckoutCardAsDefault,
 } from "../utils/stripe-billing/index.ts";
 import { recordStripeCardFingerprintAttempt } from "../utils/stripe-card-gate.ts";
+import { recordStripeRefundTotal } from "../utils/stripe-refund-totals.ts";
+import * as schema from "@shared/db/better-auth.ts";
 
 interface StripeEventData {
     eventType: string;
@@ -102,6 +104,51 @@ function readUserIdFromMetadata(
     metadata: Stripe.Metadata | null | undefined,
 ): string {
     return metadata?.userId || metadata?.pollinations_user_id || "";
+}
+
+/**
+ * Nets one completed refund out of the quest "bought" gates (referral,
+ * census, top-up quests). Resolves the pack checkout session behind the
+ * refunded PaymentIntent when there is one — its metadata names the buyer
+ * and its amount_total scales the pack credit's share of the refunded cents
+ * (service fees must not over-net). Refunds without a resolvable session fall
+ * back to the refund's own metadata, and only the raw USD is netted.
+ * Errors propagate so Stripe retries the delivery.
+ */
+async function netRefundOutOfQuestGates(
+    env: CloudflareBindings,
+    stripe: Stripe,
+    refund: Stripe.Refund,
+): Promise<void> {
+    let userId = readUserIdFromMetadata(refund.metadata);
+    let sessionId: string | null = null;
+    let sessionTotalCents: number | null = null;
+
+    const paymentIntentId =
+        typeof refund.payment_intent === "string"
+            ? refund.payment_intent
+            : refund.payment_intent?.id;
+    if (paymentIntentId) {
+        const sessions = await stripe.checkout.sessions.list({
+            payment_intent: paymentIntentId,
+            limit: 1,
+        });
+        const session = sessions.data[0];
+        if (session) {
+            sessionId = session.id;
+            sessionTotalCents = session.amount_total ?? null;
+            userId ||= session.metadata?.userId || "";
+        }
+    }
+    if (!userId) return;
+
+    await recordStripeRefundTotal(drizzle(env.DB, { schema }), {
+        refundId: refund.id,
+        userId,
+        sessionId,
+        refundAmountCents: refund.amount,
+        sessionTotalCents,
+    });
 }
 
 async function recordCardFingerprintFromCharge({
@@ -905,6 +952,13 @@ export const stripeWebhooksRoutes = new Hono<Env>()
                 case "refund.failed": {
                     const refund = event.data.object as Stripe.Refund;
                     console.log(`Refund ${event.type}: ${refund.id}`);
+                    if (refund.status === "succeeded") {
+                        // Money-back events must net out of the quest "bought"
+                        // gates, or refunded purchases keep paying top-up and
+                        // referral quest Pollen. Errors propagate so Stripe
+                        // retries the delivery.
+                        await netRefundOutOfQuestGates(c.env, stripe, refund);
+                    }
                     c.executionCtx.waitUntil(
                         sendStripeEventToTinybird(c.env, {
                             eventType: event.type,

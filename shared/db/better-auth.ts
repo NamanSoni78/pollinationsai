@@ -504,6 +504,7 @@ export const userRelations = relations(user, ({ many }) => ({
   accounts: many(account),
   stripeAutoTopUpAttempts: many(stripeAutoTopUpAttempt),
   stripeCardFingerprintAttempts: many(stripeCardFingerprintAttempt),
+  stripeRefundTotals: many(stripeRefundTotals),
   communityEndpoints: many(communityEndpoint),
 }));
 
@@ -588,6 +589,25 @@ export const stripeCheckoutCredits = sqliteTable("stripe_checkout_credits", {
     .notNull(),
 }, (table) => [
   index("idx_stripe_checkout_credits_user_id").on(table.userId),
+]);
+
+// Completed Stripe refunds, netted out of the quest "bought" gates
+// (pollenBoughtSql and the launch-scoped top-up sums) so a refunded
+// purchase stops paying top-up and referral quest rewards. One row per
+// refund id: webhook redeliveries no-op on the primary key.
+export const stripeRefundTotals = sqliteTable("stripe_refund_totals", {
+  refundId: text("refund_id").primaryKey(),
+  userId: text("user_id")
+    .notNull()
+    .references(() => user.id, { onDelete: "cascade" }),
+  sessionId: text("session_id"),
+  amountUsd: real("amount_usd").notNull(),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .defaultNow()
+    .notNull(),
+}, (table) => [
+  index("idx_stripe_refund_totals_user_id").on(table.userId),
+  index("idx_stripe_refund_totals_session_id").on(table.sessionId),
 ]);
 
 export const polarCheckoutCredits = sqliteTable("polar_checkout_credits", {
