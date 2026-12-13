@@ -139,7 +139,9 @@ async function generateSeedanceVideo(
         await videoResponse.arrayBuffer().catch((error: unknown) => {
             // The prediction succeeded, so Replicate billed its output seconds; a failed body read still settles them.
             throw Object.assign(error as object, {
-                billedUsage: { completionVideoSeconds: actualDurationSeconds ?? duration },
+                billedUsage: {
+                    completionVideoSeconds: actualDurationSeconds ?? duration,
+                },
             });
         }),
     );

@@ -63,13 +63,13 @@ async function runReplicateImage(
         });
         return {
             buffer: Buffer.from(
-        await response.arrayBuffer().catch((error: unknown) => {
-            // The prediction succeeded, so Replicate billed the flat per-image charge; a failed body read still settles it.
-            throw Object.assign(error as object, {
-                billedUsage: { completionImageTokens: 1 },
-            });
-        }),
-    ),
+                await response.arrayBuffer().catch((error: unknown) => {
+                    // The prediction succeeded, so Replicate billed the flat per-image charge; a failed body read still settles it.
+                    throw Object.assign(error as object, {
+                        billedUsage: { completionImageTokens: 1 },
+                    });
+                }),
+            ),
             imageInputMegapixels,
             imageOutputMegapixels,
         };
