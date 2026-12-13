@@ -1,3 +1,4 @@
+import { isPrepaidKey } from "@shared/auth/api-key-metadata.ts";
 import { validator } from "@shared/middleware/validator.ts";
 import { getPublicOrigin } from "@shared/public-origin.ts";
 import { errorResponseDescriptions } from "@shared/utils/api-docs.ts";
@@ -44,8 +45,15 @@ function jobBody(c: Context<Env>, id: string, record: AsyncJobRecord) {
 }
 
 async function ownedJob(c: Context<Env>, id: string): Promise<AsyncJobRecord> {
-    const userId = c.var.auth.requireUser().id;
-    const job = await c.env.GENERATION_COORDINATOR.getByName(id).status(userId);
+    const apiKey = c.var.auth.apiKey;
+    // All x402 prepaid keys resolve to the shared holding account, so a
+    // prepaid buyer's job ownership is decided by key id, never by the user
+    // id every prepaid buyer shares.
+    const job = await c.env.GENERATION_COORDINATOR.getByName(id).status(
+        apiKey && isPrepaidKey(apiKey)
+            ? { userId: c.var.auth.requireUser().id, prepaidKeyId: apiKey.id }
+            : { userId: c.var.auth.requireUser().id },
+    );
     if (!job) throw new HTTPException(404, { message: "Job not found" });
     return job;
 }

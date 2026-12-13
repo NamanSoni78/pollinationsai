@@ -1,11 +1,14 @@
 import { DurableObject } from "cloudflare:workers";
+import { isPrepaidKey } from "@shared/auth/api-key-metadata.ts";
 import type {
     AsyncJobRecord,
     GenerationCacheIdentity,
     GenerationJob,
     GenerationJobHead,
     GenerationOutcome,
+    JobOwnerIdentity,
 } from "@/middleware/generation-deduplication.ts";
+import { jobOwnerIdentity } from "@/middleware/generation-deduplication.ts";
 import {
     executeGeneration,
     GENERATION_HANDOFF_HEADER,
@@ -182,6 +185,18 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
             const ownerIds = [
                 ...new Set([...(previous?.ownerIds ?? []), job.auth.user.id]),
             ];
+            // All x402 prepaid keys resolve to the shared holding account, so
+            // buyer separation rides on the submitting key id instead.
+            const prepaidKey =
+                job.auth.apiKey && isPrepaidKey(job.auth.apiKey)
+                    ? job.auth.apiKey
+                    : undefined;
+            const ownerKeyIds = [
+                ...new Set([
+                    ...(previous?.ownerKeyIds ?? []),
+                    ...(prepaidKey ? [prepaidKey.id] : []),
+                ]),
+            ];
             status = cachePresent ? "succeeded" : "pending";
             if (cachePresent) {
                 await body?.cancel();
@@ -193,6 +208,7 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
             }
             await this.ctx.storage.put<AsyncJobRecord>(ASYNC_KEY, {
                 ownerIds,
+                ...(ownerKeyIds.length > 0 && { ownerKeyIds }),
                 cache: job.cache,
                 status,
                 createdAt: sameRun ? previous.createdAt : Date.now(),
@@ -206,10 +222,22 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
         return status;
     }
 
-    /** Other accounts see a 404, even if they can guess the request hash. */
-    async status(userId: string): Promise<AsyncJobRecord | null> {
+    /**
+     * Other accounts see a 404, even if they can guess the request hash.
+     * Prepaid callers resolve to the shared holding account, so their
+     * membership is decided by key id: one prepaid buyer never reads
+     * another prepaid buyer's job, while identical prepaid submissions
+     * still share the one record they both paid for.
+     */
+    async status(
+        owner: string | JobOwnerIdentity,
+    ): Promise<AsyncJobRecord | null> {
+        const { userId, prepaidKeyId } = jobOwnerIdentity(owner);
         const record = await this.readRecord();
-        return record?.ownerIds.includes(userId) ? record : null;
+        if (!record) return null;
+        if (prepaidKeyId != null)
+            return record.ownerKeyIds?.includes(prepaidKeyId) ? record : null;
+        return record.ownerIds.includes(userId) ? record : null;
     }
 
     private async readRecord(): Promise<AsyncJobRecord | null> {

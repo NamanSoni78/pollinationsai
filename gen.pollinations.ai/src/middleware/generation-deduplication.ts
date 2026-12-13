@@ -72,12 +72,37 @@ export type GenerationOutcome =
 export type AsyncJobRecord = {
     /** All accounts that actually submitted this identical request. */
     ownerIds: string[];
+    /**
+     * The x402 prepaid key ids that submitted this identical request. All
+     * prepaid keys resolve to the shared holding account, so `ownerIds` alone
+     * cannot tell buyers apart; prepaid ownership is decided by key id.
+     * Absent on records written before the split (and for jobs with no
+     * prepaid submitter).
+     */
+    ownerKeyIds?: string[];
     cache: GenerationCacheIdentity;
     status: "pending" | "succeeded" | "failed";
     createdAt: number;
     completedAt?: number;
     error?: { httpStatus: number; message: string };
 };
+
+/**
+ * A caller's job-ownership identity. `prepaidKeyId` is set when the caller
+ * authenticated with an x402 prepaid key: all prepaid keys share the holding
+ * account, so ownership is decided by key id instead of the shared user id.
+ */
+export type JobOwnerIdentity = { userId: string; prepaidKeyId?: string };
+
+/**
+ * Normalizes a `status` argument: a bare user id is a normal account whose
+ * membership in `ownerIds` decides visibility.
+ */
+export function jobOwnerIdentity(
+    owner: string | JobOwnerIdentity,
+): JobOwnerIdentity {
+    return typeof owner === "string" ? { userId: owner } : owner;
+}
 
 type DeduplicationEnv = {
     Bindings: CloudflareBindings;
