@@ -1,11 +1,7 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-
-const src = readFileSync(
-    resolve(import.meta.dirname, "../src/routes/e2b.ts"),
-    "utf8",
-);
+// ?raw keeps the source-text assertions working in the Workers test pool,
+// where node:fs cannot read the working tree.
+import src from "../src/routes/e2b.ts?raw";
 
 describe("e2b.ts control/proxy hardening", () => {
     it("rejects non-finite and oversized timeout values in extendLease", () => {
@@ -17,14 +13,16 @@ describe("e2b.ts control/proxy hardening", () => {
         expect(src).toContain(
             "withFetchDeadline(init.signal, E2B_CONTROL_TIMEOUT_MS)",
         );
-        expect(src).toContain("AbortSignal.timeout(E2B_LOGIN_TIMEOUT_MS)");
+        expect(src).toContain("AbortSignal.timeout(ENVD_LOGIN_TIMEOUT_MS)");
         expect(
             (src.match(/redirect: "manual"/g) || []).length,
         ).toBeGreaterThanOrEqual(2);
     });
 
     it("bounds 502 response prefix inspection and validates Content-Length strictly", () => {
-        expect(src).toContain("readBoundedTextPrefix(response.clone())");
+        // Upstream's convergent hardening cancels the error body instead of
+        // reading a prefix: no unbounded upstream read either way.
+        expect(src).toContain("await response.body?.cancel().catch(() => {})");
         expect(src).toContain("/^\\d+$/.test(length)");
     });
 });
