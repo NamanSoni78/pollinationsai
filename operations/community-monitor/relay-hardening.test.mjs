@@ -17,7 +17,8 @@ import { test } from "node:test";
 // import.
 process.env.DISCORD_TOKEN =
     "fake-discord-bot-token-abcdefghijklmnopqrstuvwxyz0123456789";
-process.env.POLLI_TOKEN = "fake-polli-token-abcdefghijklmnopqrstuvwxyz0123456789";
+process.env.POLLI_TOKEN =
+    "fake-polli-token-abcdefghijklmnopqrstuvwxyz0123456789";
 process.env.TB_TOKEN =
     "fake-tinybird-token-abcdefghijklmnopqrstuvwxyz0123456789";
 process.env.RELAY_NO_MAIN = "1";
