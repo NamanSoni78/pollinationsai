@@ -77,12 +77,12 @@ async function fetchKlingRead(
             )
                 throw error;
             const remaining = deadline - Date.now();
-        if (remaining <= 0) {
-            throw UpstreamError.fromProvider(504, {
-                message: "Kling generation timed out",
-            });
-        }
-        await sleep(Math.min(KLING_POLL_INTERVAL_MS, remaining));
+            if (remaining <= 0) {
+                throw UpstreamError.fromProvider(504, {
+                    message: "Kling generation timed out",
+                });
+            }
+            await sleep(Math.min(KLING_POLL_INTERVAL_MS, remaining));
         }
     }
 }

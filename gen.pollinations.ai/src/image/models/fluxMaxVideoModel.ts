@@ -65,12 +65,12 @@ async function fetchFluxMaxRead(
             )
                 throw error;
             const remaining = deadline - Date.now();
-        if (remaining <= 0) {
-            throw UpstreamError.fromProvider(504, {
-                message: `${label} generation timed out`,
-            });
-        }
-        await sleep(Math.min(FLUX_MAX_POLL_INTERVAL_MS, remaining));
+            if (remaining <= 0) {
+                throw UpstreamError.fromProvider(504, {
+                    message: `${label} generation timed out`,
+                });
+            }
+            await sleep(Math.min(FLUX_MAX_POLL_INTERVAL_MS, remaining));
         }
     }
 }
