@@ -226,44 +226,33 @@ export function openaiUsageToUsage(openaiUsage: {
         rejected_prediction_tokens?: number | null;
     } | null;
 }): Usage {
-    const promptTokens = toNonNegativeTokens(openaiUsage.prompt_tokens);
-    const completionTokens = toNonNegativeTokens(openaiUsage.completion_tokens);
-    const totalTokens = toNonNegativeTokens(openaiUsage.total_tokens);
-
     const promptCachedTokens =
-        toNonNegativeTokens(openaiUsage.prompt_tokens_details?.cached_tokens) ||
-        toNonNegativeTokens(openaiUsage.cached_input_tokens) ||
-        toNonNegativeTokens(openaiUsage.cache_read_input_tokens);
-    const promptCacheWriteTokens = toNonNegativeTokens(
+        openaiUsage.prompt_tokens_details?.cached_tokens ||
+        openaiUsage.cached_input_tokens ||
+        openaiUsage.cache_read_input_tokens ||
+        0;
+    const promptCacheWriteTokens =
         openaiUsage.prompt_tokens_details?.cache_write_tokens ??
-            openaiUsage.prompt_tokens_details?.cache_creation_input_tokens ??
-            openaiUsage.cache_creation_input_tokens,
-    );
+        openaiUsage.prompt_tokens_details?.cache_creation_input_tokens ??
+        openaiUsage.cache_creation_input_tokens ??
+        0;
     const promptDetails = [
         promptCachedTokens,
         promptCacheWriteTokens,
-        toNonNegativeTokens(openaiUsage.prompt_tokens_details?.audio_tokens),
-        toNonNegativeTokens(openaiUsage.prompt_tokens_details?.image_tokens),
-        toNonNegativeTokens(openaiUsage.prompt_tokens_details?.video_tokens),
+        openaiUsage.prompt_tokens_details?.audio_tokens || 0,
+        openaiUsage.prompt_tokens_details?.image_tokens || 0,
+        openaiUsage.prompt_tokens_details?.video_tokens || 0,
     ];
 
     const rawCompletionReasoningTokens =
-        toNonNegativeTokens(
-            openaiUsage.completion_tokens_details?.reasoning_tokens,
-        ) || toNonNegativeTokens(openaiUsage.reasoning_tokens);
+        openaiUsage.completion_tokens_details?.reasoning_tokens ||
+        openaiUsage.reasoning_tokens ||
+        0;
     const completionDetails = [
-        toNonNegativeTokens(
-            openaiUsage.completion_tokens_details?.accepted_prediction_tokens,
-        ),
-        toNonNegativeTokens(
-            openaiUsage.completion_tokens_details?.rejected_prediction_tokens,
-        ),
-        toNonNegativeTokens(
-            openaiUsage.completion_tokens_details?.audio_tokens,
-        ),
-        toNonNegativeTokens(
-            openaiUsage.completion_tokens_details?.image_tokens,
-        ),
+        openaiUsage.completion_tokens_details?.accepted_prediction_tokens || 0,
+        openaiUsage.completion_tokens_details?.rejected_prediction_tokens || 0,
+        openaiUsage.completion_tokens_details?.audio_tokens || 0,
+        openaiUsage.completion_tokens_details?.image_tokens || 0,
         rawCompletionReasoningTokens,
     ];
 
@@ -271,11 +260,7 @@ export function openaiUsageToUsage(openaiUsage: {
     const completionDetailTokens = sumTokens(completionDetails);
     const { promptDetailsAreAdditive, completionDetailsAreAdditive } =
         detectUsageConvention(
-            {
-                prompt_tokens: promptTokens,
-                completion_tokens: completionTokens,
-                total_tokens: totalTokens,
-            },
+            openaiUsage,
             promptDetailTokens,
             completionDetailTokens,
             rawCompletionReasoningTokens,
@@ -283,18 +268,18 @@ export function openaiUsageToUsage(openaiUsage: {
 
     const cappedPromptDetails = promptDetailsAreAdditive
         ? promptDetails
-        : capDetailsToTotal(promptTokens, promptDetails);
+        : capDetailsToTotal(openaiUsage.prompt_tokens, promptDetails);
     const cappedCompletionDetails = completionDetailsAreAdditive
         ? completionDetails
-        : capDetailsToTotal(completionTokens, completionDetails);
+        : capDetailsToTotal(openaiUsage.completion_tokens, completionDetails);
 
     const promptTextTokens = promptDetailsAreAdditive
-        ? promptTokens
-        : Math.max(0, promptTokens - sumTokens(cappedPromptDetails));
+        ? openaiUsage.prompt_tokens
+        : openaiUsage.prompt_tokens - sumTokens(cappedPromptDetails);
 
     const completionTextTokens = completionDetailsAreAdditive
-        ? completionTokens
-        : Math.max(0, completionTokens - sumTokens(cappedCompletionDetails));
+        ? openaiUsage.completion_tokens
+        : openaiUsage.completion_tokens - sumTokens(cappedCompletionDetails);
 
     const [
         cappedPromptCachedTokens,
@@ -373,16 +358,10 @@ function sumTokens(tokens: readonly number[]): number {
     return tokens.reduce((sum, token) => sum + token, 0);
 }
 
-function toNonNegativeTokens(value: unknown): number {
-    return typeof value === "number" && Number.isFinite(value) && value > 0
-        ? value
-        : 0;
-}
-
 function capDetailsToTotal(totalTokens: number, details: number[]): number[] {
-    let remaining = toNonNegativeTokens(totalTokens);
+    let remaining = totalTokens;
     return details.map((token) => {
-        const capped = Math.min(toNonNegativeTokens(token), remaining);
+        const capped = Math.min(token, remaining);
         remaining -= capped;
         return capped;
     });
@@ -486,12 +465,8 @@ export function parseUsageHeaders(
         if (value) {
             // buildUsageHeaders writes String(number), and Number() is its
             // exact inverse: integer token counts and fractional units
-            // (seconds, megapixels) parse alike. Ignore non-finite or
-            // non-positive values so malformed headers cannot poison billing.
-            const parsed = Number(value);
-            if (Number.isFinite(parsed) && parsed > 0) {
-                usage[usageType as UsageType] = parsed;
-            }
+            // (seconds, megapixels) parse alike.
+            usage[usageType as UsageType] = Number(value);
         }
     }
 

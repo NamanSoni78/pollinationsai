@@ -237,6 +237,20 @@ const imageVideoHandlers = factory.createHandlers(
     generateImageVideo,
 );
 
+// resolveModel and the JSON/multipart validators buffer the whole request
+// body before generationAccess can reject an anonymous caller, so the cap
+// comes first — 50 MB bodies plus multipart room, matching the transcriptions
+// cap (upstream PR #22064 / issue 304 family). Mounted as path-scoped use()
+// so the typed route chains stay byte-identical to upstream.
+const imageBodyLimit = bodyLimit({
+    maxSize: 51 * 1024 * 1024,
+    onError: () => {
+        throw new HTTPException(413, {
+            message: "Image request must be 50 MB or smaller.",
+        });
+    },
+});
+
 // 3D shares the image event type to avoid changing Tinybird consumers.
 const model3dHandlers = factory.createHandlers(
     resolveModel("generate.image", { defaultModel: DEFAULT_3D_MODEL }),
@@ -507,6 +521,15 @@ export const proxyRoutes = new Hono<Env>()
     .use("/audio/models", auth())
     .use("/embeddings/models", auth())
     .use("/models", auth())
+    // Fork hardening (issue 304 family): resolveModel and the JSON/multipart
+    // validators buffer the whole request body before generationAccess can
+    // reject an anonymous caller. Path-scoped caps so the typed route chains
+    // stay byte-identical to upstream.
+    .use("/3d/:prompt{[\\s\\S]+}", textBodyLimit)
+    .use("/3d/:prompt{[\\s\\S]+}", imageBodyLimit)
+    .use("/v1/images/generations", textBodyLimit)
+    .use("/v1/images/generations", imageBodyLimit)
+    .use("/v1/images/edits", imageBodyLimit)
     .get(
         "/v1/models",
         describeRoute({
@@ -1221,18 +1244,6 @@ export const proxyRoutes = new Hono<Env>()
                 ...errorResponseDescriptions(400, 401, 402, 403, 429, 500),
             },
         }),
-        // resolveModel and the JSON validator parse the whole request body
-        // before generationAccess can reject an anonymous caller, so the cap
-        // comes first — 50 MB bodies plus multipart room, matching the
-        // transcriptions cap (upstream PR #22064 / issue 304 family).
-        bodyLimit({
-            maxSize: 51 * 1024 * 1024,
-            onError: () => {
-                throw new HTTPException(413, {
-                    message: "Image request must be 50 MB or smaller.",
-                });
-            },
-        }),
         validator(
             "param",
             z.object({
@@ -1255,7 +1266,6 @@ export const proxyRoutes = new Hono<Env>()
                 })
                 .strict(),
         ),
-        textBodyLimit,
         validator("json", Generate3dRequestBodySchema),
         resolveModel("generate.image", { defaultModel: DEFAULT_3D_MODEL }),
         track("generate.image"),
@@ -1346,18 +1356,6 @@ export const proxyRoutes = new Hono<Env>()
                 ...errorResponseDescriptions(400, 401, 402, 403, 429, 500),
             },
         }),
-        textBodyLimit,
-        // The JSON validator buffers the whole request body before
-        // generationAccess can reject an anonymous caller, so the cap comes
-        // first (upstream PR #22064 / issue 304 family).
-        bodyLimit({
-            maxSize: 51 * 1024 * 1024,
-            onError: () => {
-                throw new HTTPException(413, {
-                    message: "Image request must be 50 MB or smaller.",
-                });
-            },
-        }),
         validator("json", CreateImageRequestSchema),
         resolveModel("generate.image"),
         track("generate.image"),
@@ -1412,17 +1410,6 @@ export const proxyRoutes = new Hono<Env>()
                     },
                 },
                 ...errorResponseDescriptions(400, 401, 402, 403, 429, 500),
-            },
-        }),
-        // resolveModel buffers the whole multipart/JSON body before
-        // generationAccess can reject an anonymous caller, so the cap comes
-        // first (upstream PR #22064 / issue 304 family).
-        bodyLimit({
-            maxSize: 51 * 1024 * 1024,
-            onError: () => {
-                throw new HTTPException(413, {
-                    message: "Image request must be 50 MB or smaller.",
-                });
             },
         }),
         // Editing defaults to a cheap model that reads the source image; the

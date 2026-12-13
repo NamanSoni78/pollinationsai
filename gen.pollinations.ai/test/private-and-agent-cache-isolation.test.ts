@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vitest";
 import { Hono } from "hono";
 import { imageCache } from "../src/middleware/media-cache.ts";
 import { textCache } from "../src/middleware/text-cache.ts";
@@ -70,7 +70,7 @@ function makeMediaBinding() {
         async get(key: string) {
             const entry = store.get(key);
             if (!entry) return null;
-            return new Response(entry.body, {
+            return new Response(entry.body as unknown as BodyInit, {
                 status: 200,
                 headers: new Headers(entry.headers),
             });

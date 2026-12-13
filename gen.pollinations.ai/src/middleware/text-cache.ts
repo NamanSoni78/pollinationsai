@@ -83,11 +83,14 @@ const textCacheAdapter: GenerationCacheAdapter = {
                           | undefined
                   )?.seed;
         const listScope = callerListCacheScope(variables.auth, variables.model);
-        if (listScope || seed === -1) {
+        // Agent runs (cacheScope) and owner-only private models
+        // (privateOwnerId) are single-tenant: their responses must never
+        // carry a shared-cache Cache-Control header even though their cache
+        // keys are unique.
+        const cacheScope = variables.model?.cacheScope;
+        const privateOwnerId = variables.model?.privateOwnerId;
+        if (listScope || cacheScope || privateOwnerId || seed === -1) {
             c.set("generationCachePrivate", true);
-        }
-        if (isSingleUseRun && variables.track?.streamRequested === true) {
-            c.set("generationCacheSkipWrite", true);
         }
         // The cache lookup runs before the auth middleware, so the identity
         // variables are not populated yet: authenticate here (the same
@@ -98,15 +101,28 @@ const textCacheAdapter: GenerationCacheAdapter = {
         // A keyed generation belongs to the key that paid for it: replay it
         // only to that caller, mirroring the agent-run partition below.
         if (cacheAuth) c.set("generationCachePrivate", true);
-        // Agent runs are unique; private/owner-reserved models belong strictly
-        // to their owner; caller lists are stable per key.
-        const basePartition = cacheScope
+        const isSingleUseRun = Boolean(cacheScope) || seed === -1;
+        if (isSingleUseRun && variables.track?.streamRequested === true) {
+            c.set("generationCacheSkipWrite", true);
+        }
+        // Agent runs are unique; caller lists are stable per key because their
+        // choices depend on that key's permissions and available budget.
+        const scopedPartition = cacheScope
             ? `${cacheScope}:key:${variables.auth?.apiKey?.id ?? "anonymous"}:run:${c.var.requestId}`
             : seed === -1
               ? `random-seed:${crypto.randomUUID()}`
               : listScope
                 ? `caller-list:${listScope}`
-                : undefined;
+                : cacheAuth
+                  ? `caller:${cacheAuth}`
+                  : undefined;
+        // An owner-only private model's answers live in the owner's
+        // partition: a model published later must not replay them.
+        const partition = privateOwnerId
+            ? scopedPartition
+                ? `private:${privateOwnerId}:${scopedPartition}`
+                : `private:${privateOwnerId}`
+            : scopedPartition;
         const cacheVersions = [
             variables.model?.definition.cacheVersion,
             ...(variables.model?.fallbackEntries?.map(

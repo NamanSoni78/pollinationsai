@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { setImageEnv } from "../../src/image/env.ts";
+import { syncImageEnv } from "../../src/image/env.ts";
 import {
     callAzureFlux11Pro,
     callAzureFlux2,
@@ -41,10 +41,13 @@ afterEach(() => {
 
 describe("Direct image provider fetch hardening", () => {
     it("pins redirect: manual and AbortSignal timeout on Azure Flux, Azure MAI, and InferencePort image calls", async () => {
-        setImageEnv({
+        syncImageEnv({
             AZURE_MYCELI_PROD_API_KEY: "test-azure-key",
             INFERENCEPORT_API_KEY: "test-ip-key",
-        } as unknown as CloudflareBindings);
+        } as unknown as CloudflareBindings, [
+            "AZURE_MYCELI_PROD_API_KEY",
+            "INFERENCEPORT_API_KEY",
+        ] as (keyof CloudflareBindings)[]);
 
         const providerInits: (RequestInit | undefined)[] = [];
         vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
@@ -67,6 +70,9 @@ describe("Direct image provider fetch hardening", () => {
             }
             return Response.json({
                 data: [{ b64_json: Buffer.from("png").toString("base64") }],
+                // Azure FLUX models bill by megapixels and reject answers
+                // without request_meta (upstream hardening).
+                request_meta: { input_mp: 1, output_mp: 1 },
             });
         });
 
@@ -96,10 +102,13 @@ describe("Direct image provider fetch hardening", () => {
     });
 
     it("wraps network/timeout failures as UpstreamError 502 and caps oversized InferencePort error bodies", async () => {
-        setImageEnv({
+        syncImageEnv({
             AZURE_MYCELI_PROD_API_KEY: "test-azure-key",
             INFERENCEPORT_API_KEY: "test-ip-key",
-        } as unknown as CloudflareBindings);
+        } as unknown as CloudflareBindings, [
+            "AZURE_MYCELI_PROD_API_KEY",
+            "INFERENCEPORT_API_KEY",
+        ] as (keyof CloudflareBindings)[]);
 
         vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
             if (String(input).includes("contentsafety")) {

@@ -67,6 +67,10 @@ function mediaCacheAdapter(config: MediaCacheConfig): GenerationCacheAdapter {
                 c.set("generationCachePrivate", true);
                 cacheUrl.searchParams.set("__caller_list_key", listScope);
             }
+            // Owner-only models are private regardless of list scope.
+            if (variables.model?.privateOwnerId) {
+                c.set("generationCachePrivate", true);
+            }
             if (c.var.generationCacheBody) {
                 cacheUrl.searchParams.set(
                     "__request_body",
@@ -95,7 +99,12 @@ function mediaCacheAdapter(config: MediaCacheConfig): GenerationCacheAdapter {
                 c.req.header(SAFETY_HEADER_NAME),
                 getRequiredSafetyFeatures(variables.model),
                 variables.model?.definition.cacheVersion,
-                privateOwnerId ? `private:${privateOwnerId}` : undefined,
+                // A private community endpoint or reserved model is
+                // owner-only: its cached media must never replay to
+                // another tenant.
+                variables.model?.privateOwnerId
+                    ? `private:${variables.model.privateOwnerId}`
+                    : undefined,
             );
         },
         async get(c, cacheKey) {

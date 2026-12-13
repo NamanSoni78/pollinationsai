@@ -13,7 +13,6 @@ import { isUserBanned } from "@shared/auth/ban.ts";
 import { payerBucketToMeter } from "@shared/billing/balance.ts";
 import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
 import { handleBalanceDeduction } from "@shared/billing/track-helpers.ts";
-import { releaseWalletHold } from "@shared/billing/wallet-holds.ts";
 import { bytesToHex } from "@shared/client-ip.ts";
 import { apikey, user } from "@shared/db/better-auth.ts";
 import { sandboxKeep, sandboxPort } from "@shared/db/sandbox.ts";
@@ -63,7 +62,6 @@ import {
     requireAccountFunds,
     requiresPaidBalance,
 } from "@/utils/generation-access.ts";
-import type { WalletHold } from "@/utils/wallet-hold.ts";
 import { MAX_RUNNING_PER_USER } from "../durable-objects/SandboxCapacity.ts";
 import {
     azureConfigured,
@@ -458,7 +456,7 @@ const capacity = (c: E2bContext) =>
 async function rollbackUnpaidSandbox(
     c: E2bContext,
     id: string,
-    hold: WalletHold | undefined,
+    hold: AccountFundsHold | undefined,
     operation: "create" | "resume",
 ) {
     // Cleanup failures belong in the logs. The caller receives the original error.

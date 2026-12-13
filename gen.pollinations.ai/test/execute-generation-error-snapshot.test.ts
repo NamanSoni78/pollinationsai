@@ -34,7 +34,7 @@ describe("captureError", () => {
             },
         });
 
-        const snapshot = await captureError(response);
+        const snapshot = await captureError(response, undefined);
 
         expect(snapshot.httpStatus).toBe(502);
         expect(snapshot.body.byteLength).toBeLessThanOrEqual(64 * 1024);
@@ -57,7 +57,7 @@ describe("captureError", () => {
             },
         });
 
-        const snapshot = await captureError(response);
+        const snapshot = await captureError(response, undefined);
 
         expect(snapshot.httpStatus).toBe(429);
         expect(snapshot.body).toEqual(body);

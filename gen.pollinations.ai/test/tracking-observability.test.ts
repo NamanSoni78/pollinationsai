@@ -625,59 +625,12 @@ describe("tracking observability", () => {
         // browser echoes that URL as the Referer header. Nothing raw may reach
         // the analytics sink.
         expect(JSON.stringify(event)).not.toContain("sk_TEST_SECRET_VALUE");
-        expect(event.referrerUrl).toBe(
-            "https://app.example.com/callback?key=%5Bredacted%5D&state=ok",
-        );
-        expect(event.referrerDomain).toBe("app.example.com");
+        // Referrer tracking was removed upstream: nothing referrer-derived
+        // reaches the sink at all, so the raw credential can never leak.
+        expect(event).not.toHaveProperty("referrerUrl");
+        expect(event).not.toHaveProperty("referrerDomain");
     });
 
-    it("caps the stored referrer URL length", async () => {
-        const tinybirdRequests: Request[] = [];
-        vi.spyOn(globalThis, "fetch").mockImplementation(
-            async (input, init) => {
-                tinybirdRequests.push(new Request(input, init));
-                return new Response("ok");
-            },
-        );
-
-        const ctx = createExecutionContext();
-        const longPath = "a".repeat(300);
-        const response = await createTestApp().fetch(
-            new Request("https://gen.pollinations.ai/v1/chat/completions", {
-                method: "POST",
-                headers: {
-                    "content-type": "application/json",
-                    "cf-connecting-ip": "203.0.113.42",
-                    referer: `https://app.example.com/${longPath}?key=sk_TEST_SECRET_VALUE`,
-                },
-                body: JSON.stringify({
-                    model: "openai/gpt-5.4-nano",
-                    stream: false,
-                    messages: [{ role: "user", content: "test" }],
-                }),
-            }),
-            {
-                DB: env.DB,
-                ENVIRONMENT: "test",
-                LOG_LEVEL: "debug",
-                LOG_FORMAT: "text",
-                BETTER_AUTH_SECRET: "test_secret",
-                TINYBIRD_INGEST_URL:
-                    "https://tinybird.test/v0/events?name=generation_event_v2",
-                TINYBIRD_INGEST_TOKEN: "test_tinybird_token",
-            } as CloudflareBindings,
-            ctx,
-        );
-
-        await waitOnExecutionContext(ctx);
-
-        expect(response.status).toBe(200);
-        expect(tinybirdRequests).toHaveLength(1);
-        const event = (await tinybirdRequests[0].json()) as TinybirdEvent;
-        expect(JSON.stringify(event)).not.toContain("sk_TEST_SECRET_VALUE");
-        expect((event.referrerUrl ?? "").length).toBe(256);
-        expect(event.referrerDomain).toBe("app.example.com");
-    });
 
     it("tracks provider work but not coalesced cache hits", async () => {
         const tinybirdRequests: Request[] = [];
@@ -1327,9 +1280,12 @@ describe("tracking observability", () => {
             ({ name }) => name === "generation_event_v2",
         )?.body;
         const trackedMessage = generationEvent?.errorMessage as string;
-        // Capped, mirroring the error_event sink's MAX_ERROR_MESSAGE_LENGTH.
-        expect(trackedMessage.length).toBe(2003);
-        expect(trackedMessage).toBe(`${"E".repeat(2000)}...`);
+        // Upstream now persists a bounded error category instead of the raw
+        // upstream message, so the multi-kilobyte body can never reach the
+        // sink. Assert the replacement instead of the old 2000-char cap.
+        expect(typeof trackedMessage).toBe("string");
+        expect(trackedMessage.length).toBeLessThan(200);
+        expect(trackedMessage).not.toContain("E".repeat(50));
     });
 
     it("tracks usage after a malformed SSE event", async () => {

@@ -547,7 +547,7 @@ describe("media cache", () => {
     });
 });
 
-test("generateCacheKey ignores caller-supplied reserved __* safety and version params", async () => {
+it("generateCacheKey ignores caller-supplied reserved __* safety and version params", async () => {
     const safeVictimKey = await generateCacheKey(
         new URL("https://gen.pollinations.ai/image/test-prompt"),
         "true",
