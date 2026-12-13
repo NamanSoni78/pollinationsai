@@ -632,81 +632,115 @@ export const stripeWebhooksRoutes = new Hono<Env>()
 
             const payload = await c.req.text();
 
-        let event: Stripe.Event;
+            let event: Stripe.Event;
 
-        try {
-            event = await verifyWebhookSignature(
-                stripe,
-                payload,
-                signature,
-                webhookSecret,
-            );
-        } catch (err) {
-            console.error("Webhook signature verification failed:", err);
-            return c.json({ error: "Invalid signature" }, 400);
-        }
-
-        if (event.livemode !== (c.env.STRIPE_MODE === "live")) {
-            console.warn("Stripe webhook mode mismatch:", {
-                eventId: event.id,
-                livemode: event.livemode,
-                stripeMode: c.env.STRIPE_MODE,
-            });
-            return c.json({ received: true });
-        }
-
-        console.log(`Stripe webhook received: ${event.type} (${event.id})`);
-
-        switch (event.type) {
-            case "charge.succeeded": {
-                // The Charge IS the event payload, so we can read
-                // payment_method_details + card.country + risk_score directly
-                // without an additional Stripe API call. Pack credit still
-                // happens via checkout.session.completed. The card fingerprint
-                // feeds the new-card gate ledger so a tester rotating stolen
-                // cards that happen to work locks the gate like failed ones.
-                const charge = event.data.object as Stripe.Charge;
-                const snapshot = snapshotFromCharge(charge);
-                await recordCardFingerprintFromCharge({
-                    env: c.env,
-                    event,
-                    charge,
-                    snapshot,
-                });
-                c.executionCtx.waitUntil(
-                    sendStripeEventToTinybird(c.env, {
-                        eventType: event.type,
-                        eventId: event.id,
-                        sessionId: charge.id,
-                        userId: charge.metadata?.userId || "",
-                        amountCents: charge.amount || 0,
-                        currency: charge.currency || "usd",
-                        paymentStatus: charge.status || "succeeded",
-                        paymentMethod: snapshot.paymentMethod,
-                        paymentMethodRaw: snapshot.paymentMethodRaw,
-                        paymentMethodWallet: snapshot.paymentMethodWallet,
-                        cardCountry: snapshot.cardCountry,
-                        cardBrand: snapshot.cardBrand,
-                        cardNetwork: snapshot.cardNetwork,
-                        riskLevel: snapshot.riskLevel,
-                        riskScore: snapshot.riskScore,
-                        customerEmail:
-                            charge.billing_details?.email ||
-                            charge.receipt_email ||
-                            "",
-                        livemode: event.livemode,
-                        payload: event,
-                    }).catch((err) =>
-                        console.error("TinyBird Stripe send failed:", err),
-                    ),
+            try {
+                event = await verifyWebhookSignature(
+                    stripe,
+                    payload,
+                    signature,
+                    webhookSecret,
                 );
-                break;
+            } catch (err) {
+                console.error("Webhook signature verification failed:", err);
+                return c.json({ error: "Invalid signature" }, 400);
             }
 
-            case "checkout.session.completed": {
-                const session = event.data.object as Stripe.Checkout.Session;
+            if (event.livemode !== (c.env.STRIPE_MODE === "live")) {
+                console.warn("Stripe webhook mode mismatch:", {
+                    eventId: event.id,
+                    livemode: event.livemode,
+                    stripeMode: c.env.STRIPE_MODE,
+                });
+                return c.json({ received: true });
+            }
 
-                if (session.payment_status === "paid") {
+            console.log(`Stripe webhook received: ${event.type} (${event.id})`);
+
+            switch (event.type) {
+                case "charge.succeeded": {
+                    // The Charge IS the event payload, so we can read
+                    // payment_method_details + card.country + risk_score directly
+                    // without an additional Stripe API call. Pack credit still
+                    // happens via checkout.session.completed. The card fingerprint
+                    // feeds the new-card gate ledger so a tester rotating stolen
+                    // cards that happen to work locks the gate like failed ones.
+                    const charge = event.data.object as Stripe.Charge;
+                    const snapshot = snapshotFromCharge(charge);
+                    await recordCardFingerprintFromCharge({
+                        env: c.env,
+                        event,
+                        charge,
+                        snapshot,
+                    });
+                    c.executionCtx.waitUntil(
+                        sendStripeEventToTinybird(c.env, {
+                            eventType: event.type,
+                            eventId: event.id,
+                            sessionId: charge.id,
+                            userId: charge.metadata?.userId || "",
+                            amountCents: charge.amount || 0,
+                            currency: charge.currency || "usd",
+                            paymentStatus: charge.status || "succeeded",
+                            paymentMethod: snapshot.paymentMethod,
+                            paymentMethodRaw: snapshot.paymentMethodRaw,
+                            paymentMethodWallet: snapshot.paymentMethodWallet,
+                            cardCountry: snapshot.cardCountry,
+                            cardBrand: snapshot.cardBrand,
+                            cardNetwork: snapshot.cardNetwork,
+                            riskLevel: snapshot.riskLevel,
+                            riskScore: snapshot.riskScore,
+                            customerEmail:
+                                charge.billing_details?.email ||
+                                charge.receipt_email ||
+                                "",
+                            livemode: event.livemode,
+                            payload: event,
+                        }).catch((err) =>
+                            console.error("TinyBird Stripe send failed:", err),
+                        ),
+                    );
+                    break;
+                }
+
+                case "checkout.session.completed": {
+                    const session = event.data
+                        .object as Stripe.Checkout.Session;
+
+                    if (session.payment_status === "paid") {
+                        const result = await handleCheckoutSessionCompleted(
+                            event,
+                            session,
+                            c.env,
+                        );
+
+                        if (result.success) {
+                            await saveCheckoutCardAsDefault(stripe, session);
+                        }
+
+                        if (result.duplicate) {
+                            break;
+                        }
+
+                        emitCheckoutSessionAnalytics(
+                            c,
+                            event,
+                            session,
+                            result,
+                            "Failed to process checkout:",
+                        );
+                    } else {
+                        console.log(
+                            `Checkout session ${session.id} not yet paid (status: ${session.payment_status})`,
+                        );
+                    }
+                    break;
+                }
+
+                case "checkout.session.async_payment_succeeded": {
+                    const session = event.data
+                        .object as Stripe.Checkout.Session;
+
                     const result = await handleCheckoutSessionCompleted(
                         event,
                         session,
@@ -726,198 +760,186 @@ export const stripeWebhooksRoutes = new Hono<Env>()
                         event,
                         session,
                         result,
-                        "Failed to process checkout:",
+                        "Failed to process async payment:",
                     );
-                } else {
-                    console.log(
-                        `Checkout session ${session.id} not yet paid (status: ${session.payment_status})`,
-                    );
-                }
-                break;
-            }
-
-            case "checkout.session.async_payment_succeeded": {
-                const session = event.data.object as Stripe.Checkout.Session;
-
-                const result = await handleCheckoutSessionCompleted(
-                    event,
-                    session,
-                    c.env,
-                );
-
-                if (result.success) {
-                    await saveCheckoutCardAsDefault(stripe, session);
-                }
-
-                if (result.duplicate) {
                     break;
                 }
 
-                emitCheckoutSessionAnalytics(
-                    c,
-                    event,
-                    session,
-                    result,
-                    "Failed to process async payment:",
-                );
-                break;
-            }
-
-            case "checkout.session.async_payment_failed": {
-                const session = event.data.object as Stripe.Checkout.Session;
-                console.log(`Async payment failed for session ${session.id}`);
-                c.executionCtx.waitUntil(
-                    sendStripeEventToTinybird(
-                        c.env,
-                        checkoutSessionEventData(
-                            event,
-                            session,
-                            session.payment_status || "unpaid",
-                            (session.payment_method_types ?? []).join(","),
-                        ),
-                    ).catch((err) =>
-                        console.error("TinyBird Stripe send failed:", err),
-                    ),
-                );
-                break;
-            }
-
-            case "checkout.session.expired": {
-                const session = event.data.object as Stripe.Checkout.Session;
-                console.log(`Checkout session expired: ${session.id}`);
-                c.executionCtx.waitUntil(
-                    sendStripeEventToTinybird(
-                        c.env,
-                        checkoutSessionEventData(event, session, "expired"),
-                    ).catch((err) =>
-                        console.error("TinyBird Stripe send failed:", err),
-                    ),
-                );
-                break;
-            }
-
-            case "payment_intent.succeeded": {
-                const paymentIntent = event.data.object as Stripe.PaymentIntent;
-                console.log(`Payment intent succeeded: ${paymentIntent.id}`);
-                // Analytics-only path: the charge fetch + Tinybird send both
-                // happen inside waitUntil so the webhook ACK is not blocked
-                // by a Stripe RTT. Dashboards join checkout sessions to this
-                // event for the real payment_method. The credit-grant path
-                // (checkout.session.completed) intentionally does NOT do
-                // this fetch.
-                emitPaymentIntentAnalytics(c, stripe, event, paymentIntent, {
-                    paymentStatus: paymentIntent.status || "succeeded",
-                    customerEmail:
-                        paymentIntent.receipt_email ||
-                        (
-                            paymentIntent as unknown as {
-                                customer_email?: string;
-                            }
-                        ).customer_email ||
-                        "",
-                });
-                break;
-            }
-
-            case "invoice.paid":
-            case "invoice.payment_succeeded": {
-                const invoice = event.data.object as Stripe.Invoice;
-                const result = await creditAutoTopUpInvoice(c.env, invoice);
-                if (result.credited) {
+                case "checkout.session.async_payment_failed": {
+                    const session = event.data
+                        .object as Stripe.Checkout.Session;
                     console.log(
-                        `Stripe auto top-up invoice credited: ${invoice.id} (+$${result.pollenCredited})`,
+                        `Async payment failed for session ${session.id}`,
                     );
+                    c.executionCtx.waitUntil(
+                        sendStripeEventToTinybird(
+                            c.env,
+                            checkoutSessionEventData(
+                                event,
+                                session,
+                                session.payment_status || "unpaid",
+                                (session.payment_method_types ?? []).join(","),
+                            ),
+                        ).catch((err) =>
+                            console.error("TinyBird Stripe send failed:", err),
+                        ),
+                    );
+                    break;
                 }
-                // The credit outcome, so a paid invoice with no balance credit
-                // shows up next to its payment.
-                c.executionCtx.waitUntil(
-                    sendStripeEventToTinybird(c.env, {
-                        eventType: event.type,
-                        eventId: event.id,
-                        sessionId: invoice.id,
-                        userId: invoice.metadata?.[METADATA_USER_ID] || "",
-                        amountCents: invoice.amount_paid || 0,
-                        currency: invoice.currency || "usd",
-                        paymentStatus: result.credited
-                            ? "credited"
-                            : result.reason,
-                        paymentMethod: "unknown",
-                        customerEmail: invoice.customer_email || "",
-                        livemode: event.livemode,
-                        payload: event,
-                    }),
-                );
-                break;
+
+                case "checkout.session.expired": {
+                    const session = event.data
+                        .object as Stripe.Checkout.Session;
+                    console.log(`Checkout session expired: ${session.id}`);
+                    c.executionCtx.waitUntil(
+                        sendStripeEventToTinybird(
+                            c.env,
+                            checkoutSessionEventData(event, session, "expired"),
+                        ).catch((err) =>
+                            console.error("TinyBird Stripe send failed:", err),
+                        ),
+                    );
+                    break;
+                }
+
+                case "payment_intent.succeeded": {
+                    const paymentIntent = event.data
+                        .object as Stripe.PaymentIntent;
+                    console.log(
+                        `Payment intent succeeded: ${paymentIntent.id}`,
+                    );
+                    // Analytics-only path: the charge fetch + Tinybird send both
+                    // happen inside waitUntil so the webhook ACK is not blocked
+                    // by a Stripe RTT. Dashboards join checkout sessions to this
+                    // event for the real payment_method. The credit-grant path
+                    // (checkout.session.completed) intentionally does NOT do
+                    // this fetch.
+                    emitPaymentIntentAnalytics(
+                        c,
+                        stripe,
+                        event,
+                        paymentIntent,
+                        {
+                            paymentStatus: paymentIntent.status || "succeeded",
+                            customerEmail:
+                                paymentIntent.receipt_email ||
+                                (
+                                    paymentIntent as unknown as {
+                                        customer_email?: string;
+                                    }
+                                ).customer_email ||
+                                "",
+                        },
+                    );
+                    break;
+                }
+
+                case "invoice.paid":
+                case "invoice.payment_succeeded": {
+                    const invoice = event.data.object as Stripe.Invoice;
+                    const result = await creditAutoTopUpInvoice(c.env, invoice);
+                    if (result.credited) {
+                        console.log(
+                            `Stripe auto top-up invoice credited: ${invoice.id} (+$${result.pollenCredited})`,
+                        );
+                    }
+                    // The credit outcome, so a paid invoice with no balance credit
+                    // shows up next to its payment.
+                    c.executionCtx.waitUntil(
+                        sendStripeEventToTinybird(c.env, {
+                            eventType: event.type,
+                            eventId: event.id,
+                            sessionId: invoice.id,
+                            userId: invoice.metadata?.[METADATA_USER_ID] || "",
+                            amountCents: invoice.amount_paid || 0,
+                            currency: invoice.currency || "usd",
+                            paymentStatus: result.credited
+                                ? "credited"
+                                : result.reason,
+                            paymentMethod: "unknown",
+                            customerEmail: invoice.customer_email || "",
+                            livemode: event.livemode,
+                            payload: event,
+                        }),
+                    );
+                    break;
+                }
+
+                case "invoice.payment_failed": {
+                    const invoice = event.data.object as Stripe.Invoice;
+                    await markAutoTopUpInvoiceFailed(
+                        c.env,
+                        invoice,
+                        "Stripe could not charge the default payment method.",
+                    );
+                    break;
+                }
+
+                case "invoice.voided":
+                case "invoice.marked_uncollectible": {
+                    const invoice = event.data.object as Stripe.Invoice;
+                    await markAutoTopUpInvoiceFailed(
+                        c.env,
+                        invoice,
+                        "Stripe invoice can no longer be collected.",
+                        { cleanupInvoice: false, disableAutoTopUp: false },
+                    );
+                    break;
+                }
+
+                case "payment_intent.payment_failed": {
+                    const paymentIntent = event.data
+                        .object as Stripe.PaymentIntent;
+                    console.log(`Payment intent failed: ${paymentIntent.id}`);
+                    // Analytics-only: same shape as payment_intent.succeeded.
+                    // Stripe doesn't fire charge.succeeded on a failed payment, so
+                    // we retrieve the failed Charge here to capture card_country
+                    // and Radar fields for the decline. Fetch + send live inside
+                    // waitUntil so the webhook ACK isn't blocked.
+                    emitPaymentIntentAnalytics(
+                        c,
+                        stripe,
+                        event,
+                        paymentIntent,
+                        {
+                            paymentStatus: "failed",
+                            customerEmail: paymentIntent.receipt_email || "",
+                            recordFailedCardFingerprint: true,
+                        },
+                    );
+                    break;
+                }
+
+                case "refund.created":
+                case "refund.updated":
+                case "refund.failed": {
+                    const refund = event.data.object as Stripe.Refund;
+                    console.log(`Refund ${event.type}: ${refund.id}`);
+                    c.executionCtx.waitUntil(
+                        sendStripeEventToTinybird(c.env, {
+                            eventType: event.type,
+                            eventId: event.id,
+                            sessionId:
+                                refund.payment_intent?.toString() || refund.id,
+                            userId: refund.metadata?.userId || "",
+                            amountCents: refund.amount || 0,
+                            currency: refund.currency || "usd",
+                            paymentStatus: refund.status || "unknown",
+                            paymentMethod: "refund",
+                            customerEmail: "",
+                            livemode: event.livemode,
+                            payload: event,
+                        }).catch((err) =>
+                            console.error("TinyBird Stripe send failed:", err),
+                        ),
+                    );
+                    break;
+                }
+
+                default:
+                    console.log(`Unhandled Stripe event type: ${event.type}`);
             }
 
-            case "invoice.payment_failed": {
-                const invoice = event.data.object as Stripe.Invoice;
-                await markAutoTopUpInvoiceFailed(
-                    c.env,
-                    invoice,
-                    "Stripe could not charge the default payment method.",
-                );
-                break;
-            }
-
-            case "invoice.voided":
-            case "invoice.marked_uncollectible": {
-                const invoice = event.data.object as Stripe.Invoice;
-                await markAutoTopUpInvoiceFailed(
-                    c.env,
-                    invoice,
-                    "Stripe invoice can no longer be collected.",
-                    { cleanupInvoice: false, disableAutoTopUp: false },
-                );
-                break;
-            }
-
-            case "payment_intent.payment_failed": {
-                const paymentIntent = event.data.object as Stripe.PaymentIntent;
-                console.log(`Payment intent failed: ${paymentIntent.id}`);
-                // Analytics-only: same shape as payment_intent.succeeded.
-                // Stripe doesn't fire charge.succeeded on a failed payment, so
-                // we retrieve the failed Charge here to capture card_country
-                // and Radar fields for the decline. Fetch + send live inside
-                // waitUntil so the webhook ACK isn't blocked.
-                emitPaymentIntentAnalytics(c, stripe, event, paymentIntent, {
-                    paymentStatus: "failed",
-                    customerEmail: paymentIntent.receipt_email || "",
-                    recordFailedCardFingerprint: true,
-                });
-                break;
-            }
-
-            case "refund.created":
-            case "refund.updated":
-            case "refund.failed": {
-                const refund = event.data.object as Stripe.Refund;
-                console.log(`Refund ${event.type}: ${refund.id}`);
-                c.executionCtx.waitUntil(
-                    sendStripeEventToTinybird(c.env, {
-                        eventType: event.type,
-                        eventId: event.id,
-                        sessionId:
-                            refund.payment_intent?.toString() || refund.id,
-                        userId: refund.metadata?.userId || "",
-                        amountCents: refund.amount || 0,
-                        currency: refund.currency || "usd",
-                        paymentStatus: refund.status || "unknown",
-                        paymentMethod: "refund",
-                        customerEmail: "",
-                        livemode: event.livemode,
-                        payload: event,
-                    }).catch((err) =>
-                        console.error("TinyBird Stripe send failed:", err),
-                    ),
-                );
-                break;
-            }
-
-            default:
-                console.log(`Unhandled Stripe event type: ${event.type}`);
-        }
-
-        return c.json({ received: true });
+            return c.json({ received: true });
         },
     );
