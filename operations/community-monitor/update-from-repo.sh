@@ -44,9 +44,15 @@ install_from_main probe-schedule.mjs 0644
 install_from_main probe.mjs 0755
 install_from_main loop.sh 0755
 install_from_main healthcheck.sh 0755
+install_from_main discord-relay.mjs 0755
 install_from_main .claude/settings.json 0644
 install_from_main leaderboard/build-leaderboard.mjs 0644
 install_from_main leaderboard/build-image-leaderboard.mjs 0644
+
+# A planted CLAUDE.md / CLAUDE.local.md would be loaded as trusted launch
+# instructions by every later cycle; the sandbox denies writing them, and this
+# sweep removes any planted before the deny landed.
+rm -f "$MONITOR/CLAUDE.md" "$MONITOR/CLAUDE.local.md"
 
 # Do not replace the transition-aware live copy with the legacy updater before
 # the move lands. Once main exposes the primary source, future updater changes

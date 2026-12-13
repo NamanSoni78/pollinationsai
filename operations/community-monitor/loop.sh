@@ -18,13 +18,17 @@ status=0
 # writes to this runtime's code or .env, and network only to the hosts it needs.
 # It reads and writes files through that shell only: the Read and Write tools
 # run outside the sandbox. dontAsk refuses anything else instead of prompting.
+# Discord access goes through the pinned relay (discord-relay.mjs): fixed
+# channels, no attachments, and outbound messages screened against the box's
+# secret values — the stock mcp-discord tools accept any channel id and would
+# bypass the network allowlist as an exfil channel.
 claude -p "$(cat CYCLE.md)" \
     --model claude-opus-5-5 --effort medium \
     --no-session-persistence \
     --permission-mode dontAsk \
-    --allowedTools "Bash,mcp__discord__discord_read_messages,mcp__discord__discord_send" \
+    --allowedTools "Bash,mcp__discord-relay__discord_read,mcp__discord-relay__discord_post" \
     --disallowedTools "Read,Write,Edit,NotebookEdit,WebFetch,WebSearch,Task" \
     >/dev/null 2>&1 || status=$?
-rm -rf /home/ubuntu/.cache/claude-cli-nodejs/-home-ubuntu-monitor/mcp-logs-discord
+rm -rf /home/ubuntu/.cache/claude-cli-nodejs/-home-ubuntu-monitor/mcp-logs-discord-relay
 echo "=== cycle end $(date -u +%FT%TZ) exit=$status ===" | tee -a "$LOG"
 exit "$status"

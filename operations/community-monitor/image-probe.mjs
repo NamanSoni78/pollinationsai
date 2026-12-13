@@ -9,6 +9,25 @@ export function nextImageOperation(model, previousOperation) {
         : "generate";
 }
 
+// Upstream error text is attacker-influenced (community-model owners control
+// their endpoint), so it gets the same redaction the text-probe path applies
+// in chat-stream.mjs before it is persisted into probe results and the next
+// cycle's context: no URLs, no Bearer values, no key-shaped fragments, and no
+// control characters.
+export function safeErrorText(value) {
+    return typeof value === "string"
+        ? value
+              .replace(/https?:\/\/[^\s"<>]+/gi, "[URL]")
+              .replace(/Bearer\s+[^\s"<>]+/gi, "Bearer [redacted]")
+              .replace(
+                  /\b(?:sk_|pk_|sk-|ghp_|github_pat_)[A-Za-z0-9_-]+/g,
+                  "[redacted]",
+              )
+              .replace(/[\r\n\t]+/g, " ")
+              .slice(0, 300)
+        : null;
+}
+
 export function imageProbeRequest(model, marker, operation) {
     const edit = operation === "edit";
     return {
@@ -53,7 +72,7 @@ export function imageProbeResult(response, body, requestedModel) {
                 ? undefined
                 : "successful response did not contain a valid b64_json image"
             : typeof parsed?.error?.message === "string"
-              ? parsed.error.message.slice(0, 300)
+              ? safeErrorText(parsed.error.message)
               : `image request failed with HTTP ${response.status}`,
     };
 }
