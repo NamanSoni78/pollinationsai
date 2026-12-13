@@ -55,7 +55,10 @@ async function fetchSource(source, fetchImpl, createFixedLengthStream) {
     let url = validateSourceUrl(source);
     let response;
     for (let redirects = 0; ; redirects += 1) {
-        response = await fetchImpl(url, { redirect: "manual" });
+        response = await fetchImpl(url, {
+            redirect: "manual",
+            signal: AbortSignal.timeout(15_000),
+        });
         if (response.status < 300 || response.status >= 400) break;
 
         const location = response.headers.get("location");
@@ -171,7 +174,40 @@ async function probeTool(params, env, dependencies, reportUsage) {
     };
 }
 
+/**
+ * FFmpeg argument guard: the tool's contract says arguments reference
+ * downloaded sources by name (input0, input1, ...) and contain no URLs or
+ * output paths, but nothing enforced it — an argument like
+ * "file:///etc/passwd" or "https://evil/x" in an -i position makes ffmpeg
+ * read a local container file or fetch an arbitrary URL, bypassing the
+ * validated-sources policy entirely (the fetch-side HTTPS+redirect
+ * revalidation never sees them). Enforce the contract: input references
+ * are inputN names only, and no argument may carry a protocol or a path.
+ */
+const INPUT_REFERENCE_PATTERN = /^input\d+$/;
+const PROTOCOL_PATTERN = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
+const PATH_LIKE_PATTERN = /^(\/|\\|\.\.?[\\/])/;
+
+function validateFfmpegArgs(args) {
+    for (const arg of args) {
+        if (INPUT_REFERENCE_PATTERN.test(arg)) continue;
+        if (PROTOCOL_PATTERN.test(arg)) {
+            throw new ToolFailure(
+                400,
+                "FFmpeg arguments must not contain URLs. Reference downloaded sources as input0, input1, ...",
+            );
+        }
+        if (PATH_LIKE_PATTERN.test(arg)) {
+            throw new ToolFailure(
+                400,
+                "FFmpeg arguments must not contain file paths. Reference downloaded sources as input0, input1, ...",
+            );
+        }
+    }
+}
+
 async function runTool(params, env, dependencies, reportUsage) {
+    validateFfmpegArgs(params.args);
     const inputs = await Promise.all(
         params.sources.map((source) =>
             fetchSource(

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, relative, resolve, sep } from "node:path";
 import { setTimeout } from "node:timers/promises";
 import chalk from "chalk";
@@ -75,6 +75,15 @@ export function collectSiteFiles(dir: string): SiteFile[] {
     return files;
 }
 
+/** The folder to publish, with a clear error instead of walk()'s raw ENOENT. */
+export function siteRoot(dir: string): string {
+    const root = resolve(dir);
+    if (!statSync(root, { throwIfNoEntry: false })?.isDirectory()) {
+        throw new Error(`Not a directory: ${root}`);
+    }
+    return root;
+}
+
 /** As wrangler uploads assets, an unknown type is sent as "application/null",
  * which serves no Content-Type instead of forcing a download. */
 export function assetType(file: string) {
@@ -89,7 +98,10 @@ export async function verifySiteFiles(
     retryDelayMs = 5_000,
 ) {
     for (const file of files) {
-        const path = file.path.split("/").map(encodeURIComponent).join("/");
+        const path = file.path
+            .split("/")
+            .map((seg) => encodePathSegment(seg, "file path segment"))
+            .join("/");
         for (let attempt = 0; ; attempt++) {
             try {
                 const response = await fetch(new URL(path, siteUrl), {
@@ -175,16 +187,16 @@ const deploy = new Command("deploy")
     .option("--verify", "Check every published file against the local build")
     .action(async (dir: string, opts: { name: string; verify?: boolean }) => {
         const key = requireKey();
-        const files = collectSiteFiles(resolve(dir));
-        const manifest = Object.fromEntries(
-            files.map((file) => [
-                file.path,
-                { hash: file.hash, size: file.size },
-            ]),
-        );
         let site: Site | undefined;
         try {
-            const path = `/account/sites/${encodeURIComponent(opts.name)}`;
+            const files = collectSiteFiles(siteRoot(dir));
+            const manifest = Object.fromEntries(
+                files.map((file) => [
+                    file.path,
+                    { hash: file.hash, size: file.size },
+                ]),
+            );
+            const path = `/account/sites/${encodePathSegment(opts.name, "site name")}`;
             const session = await gen<UploadSession>(`${path}/upload`, {
                 method: "POST",
                 body: { manifest },
@@ -252,10 +264,13 @@ const remove = new Command("delete")
     .action(async (name: string) => {
         const key = requireKey();
         try {
-            await gen(`/account/sites/${encodeURIComponent(name)}`, {
-                method: "DELETE",
-                apiKey: key,
-            });
+            await gen(
+                `/account/sites/${encodePathSegment(name, "site name")}`,
+                {
+                    method: "DELETE",
+                    apiKey: key,
+                },
+            );
             printSuccess(`Site deleted: ${name}`);
             if (getOutputMode() === "json") printResult({ name });
         } catch (error) {

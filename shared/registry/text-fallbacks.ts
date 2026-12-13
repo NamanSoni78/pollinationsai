@@ -13,6 +13,41 @@ import type { FallbackMap } from "./merge-fallbacks";
 import { perMillion } from "./price-helpers";
 import { CHAT_PARAMETERS } from "./text-parameters";
 
+// Google's Gemini 3.7/3.8 Flash introductory pricing runs through
+// 2026-12-31; list rates double on 2027-01-01 (see the matching getter in
+// text.ts). Read the rates at request time so warm workers also quote the
+// cutover.
+const GEMINI_FLASH_INTRO_END = Date.parse("2027-01-01T00:00:00Z");
+
+function geminiFlashRouteCost() {
+    const introRate = (intro: number) => () =>
+        perMillion(intro * (Date.now() < GEMINI_FLASH_INTRO_END ? 1 : 2)) *
+        1.055;
+    return {
+        get promptTextTokens() {
+            return introRate(0.75)();
+        },
+        get promptCachedTokens() {
+            return introRate(0.075)();
+        },
+        get promptCacheWriteTokens() {
+            return introRate(0.75)();
+        },
+        get promptAudioTokens() {
+            return introRate(0.75)();
+        },
+        get promptImageTokens() {
+            return introRate(0.75)();
+        },
+        get promptVideoTokens() {
+            return introRate(0.75)();
+        },
+        get completionTextTokens() {
+            return introRate(3.75)();
+        },
+    };
+}
+
 // Public chat-audio voices also accepted by direct OpenAI; amuch/dan are Azure-only.
 const OPENAI_CHAT_AUDIO_VOICES = [
     "alloy",
@@ -221,6 +256,7 @@ export const TEXT_FALLBACKS = {
             provider: "vercel",
             cost: {
                 promptTextTokens: perMillion(1),
+                promptImageTokens: perMillion(1),
                 promptCachedTokens: perMillion(0.1),
                 completionTextTokens: perMillion(2.7),
             },
@@ -239,6 +275,7 @@ export const TEXT_FALLBACKS = {
             provider: "vercel",
             cost: {
                 promptTextTokens: perMillion(0.2),
+                promptImageTokens: perMillion(0.2),
                 promptCachedTokens: perMillion(0.04),
                 completionTextTokens: perMillion(1.15),
             },
@@ -437,6 +474,12 @@ export const TEXT_FALLBACKS = {
             cost: {
                 promptTextTokens: perMillion(1.75),
                 promptCachedTokens: perMillion(0.175),
+                // The direct-OpenAI Responses host reports cache writes as an
+                // input-token subtype, same as the Azure parent for this
+                // checkpoint: price them at the input rate. A route cost
+                // replaces the parent's wholesale, so omitting the line would
+                // settle every cache write at $0 on the cost ledger.
+                promptCacheWriteTokens: perMillion(1.75),
                 completionTextTokens: perMillion(14),
             },
         },
@@ -664,23 +707,27 @@ export const TEXT_FALLBACKS = {
             provider: "alibaba",
             supportedParameters: CHAT_PARAMETERS.alibabaQwen,
             addedDate: new Date("2026-10-24").getTime(),
-            // Direct Alibaba (International), limited-time 20% off list.
-            // Explicit-cache reads cost 10% of input; recorded at the implicit 20%.
+            // Direct Alibaba (International), the same list OpenRouter shows
+            // for its Alibaba endpoint (verified 2026-12-08, when the list
+            // dropped from the 20%-off prices first recorded here). The base
+            // sheet pays OpenRouter's 5.5% fee on the same list, so a
+            // fallback-served request still earns that fee as margin.
+            // Explicit-cache reads cost ~20% of input on this list too.
             cost: {
-                promptTextTokens: perMillion(0.32),
-                promptCachedTokens: perMillion(0.064),
-                promptCacheWriteTokens: perMillion(0.4),
-                promptImageTokens: perMillion(0.32),
-                completionTextTokens: perMillion(1.28),
+                promptTextTokens: perMillion(0.2208),
+                promptCachedTokens: perMillion(0.0448),
+                promptCacheWriteTokens: perMillion(0.2752),
+                promptImageTokens: perMillion(0.2208),
+                completionTextTokens: perMillion(0.8808),
             },
             ...defineCostVariants(
                 {
                     long_context: {
-                        promptTextTokens: perMillion(0.96),
-                        promptCachedTokens: perMillion(0.192),
-                        promptCacheWriteTokens: perMillion(1.2),
-                        promptImageTokens: perMillion(0.96),
-                        completionTextTokens: perMillion(3.84),
+                        promptTextTokens: perMillion(0.6608),
+                        promptCachedTokens: perMillion(0.1328),
+                        promptCacheWriteTokens: perMillion(0.8256),
+                        promptImageTokens: perMillion(0.6608),
+                        completionTextTokens: perMillion(2.6408),
                     },
                 },
                 longContextAbove(256_000),
@@ -867,6 +914,7 @@ export const TEXT_FALLBACKS = {
             // https://deepinfra.com/tencent/Hy4-flash/api
             cost: {
                 promptTextTokens: perMillion(0.07),
+                promptImageTokens: perMillion(0.07),
                 promptCachedTokens: perMillion(0.003),
                 completionTextTokens: perMillion(0.281),
             },
@@ -884,6 +932,7 @@ export const TEXT_FALLBACKS = {
             // without the OpenRouter credit fee in the public quote.
             cost: {
                 promptTextTokens: perMillion(0.075),
+                promptImageTokens: perMillion(0.075),
                 completionTextTokens: perMillion(0.2),
             },
         },
@@ -1222,15 +1271,7 @@ export const TEXT_FALLBACKS = {
             provider: "openrouter",
             priceMultiplier: 1,
             addedDate: new Date("2026-09-21").getTime(),
-            cost: {
-                promptTextTokens: perMillion(0.75) * 1.055,
-                promptCachedTokens: perMillion(0.075) * 1.055,
-                promptCacheWriteTokens: perMillion(0.75) * 1.055,
-                promptAudioTokens: perMillion(0.75) * 1.055,
-                promptImageTokens: perMillion(0.75) * 1.055,
-                promptVideoTokens: perMillion(0.75) * 1.055,
-                completionTextTokens: perMillion(3.75) * 1.055,
-            },
+            cost: geminiFlashRouteCost(),
             billing: openRouterGeminiBilling({
                 searchCostPerThousandRequests: 14 * 1.055,
                 storageCostPerMillionTokenHours: 0.5 * 1.055,
@@ -1243,15 +1284,7 @@ export const TEXT_FALLBACKS = {
             provider: "openrouter",
             priceMultiplier: 1,
             addedDate: new Date("2026-09-21").getTime(),
-            cost: {
-                promptTextTokens: perMillion(0.75) * 1.055,
-                promptCachedTokens: perMillion(0.075) * 1.055,
-                promptCacheWriteTokens: perMillion(0.75) * 1.055,
-                promptAudioTokens: perMillion(0.75) * 1.055,
-                promptImageTokens: perMillion(0.75) * 1.055,
-                promptVideoTokens: perMillion(0.75) * 1.055,
-                completionTextTokens: perMillion(3.75) * 1.055,
-            },
+            cost: geminiFlashRouteCost(),
             billing: openRouterGeminiBilling({
                 searchCostPerThousandRequests: 14 * 1.055,
                 storageCostPerMillionTokenHours: 0.5 * 1.055,
@@ -1464,6 +1497,7 @@ export const TEXT_FALLBACKS = {
             priceMultiplier: 1,
             cost: {
                 promptTextTokens: perMillion(0.15) * 1.055,
+                promptImageTokens: perMillion(0.15) * 1.055,
                 completionTextTokens: perMillion(0.6) * 1.055,
             },
         },

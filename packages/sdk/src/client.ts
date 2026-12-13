@@ -135,8 +135,23 @@ export function getEnvVar(name: string): string | undefined {
 }
 
 // Sleep helper for device-flow polling
-function sleep(ms: number): Promise<void> {
-    return new Promise((resolve) => setTimeout(resolve, ms));
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+    return new Promise((resolve, reject) => {
+        if (signal?.aborted) {
+            reject(signal.reason);
+            return;
+        }
+        const abort = () => {
+            clearTimeout(timer);
+            signal?.removeEventListener("abort", abort);
+            reject(signal?.reason);
+        };
+        const timer = setTimeout(() => {
+            signal?.removeEventListener("abort", abort);
+            resolve();
+        }, ms);
+        signal?.addEventListener("abort", abort, { once: true });
+    });
 }
 
 // Fetch with timeout using AbortController
@@ -277,6 +292,24 @@ function parseChatStreamData(data: string): ChatStreamChunk {
  * const client = new Pollinations();
  * ```
  */
+/** Encode a single URL path segment and reject dot-segment traversal ('.', '..'). */
+export function encodePathSegment(value: string, label: string): string {
+    if (
+        typeof value !== "string" ||
+        value.length === 0 ||
+        value === "." ||
+        value === ".." ||
+        value.includes("\0")
+    ) {
+        throw new PollinationsError(
+            `Invalid ${label}: must be a non-empty path segment (not '.' or '..')`,
+            "INVALID_INPUT",
+            400,
+        );
+    }
+    return encodeURIComponent(value);
+}
+
 export class Pollinations {
     private apiKey: string;
     private baseUrl: string;
@@ -332,8 +365,19 @@ export class Pollinations {
     private async getJson<T>(
         url: string,
         signal?: AbortSignal,
-        read: (response: Response) => Promise<T> = (response) =>
-            response.json() as Promise<T>,
+        read: (response: Response) => Promise<T> = async (response) => {
+            const body = (await response.json()) as T;
+            // Every default-read caller expects an object or array; a null
+            // body is a malformed envelope, not a value of type T.
+            if (body === null) {
+                throw new PollinationsError(
+                    "Invalid response",
+                    "INVALID_RESPONSE",
+                    502,
+                );
+            }
+            return body;
+        },
     ): Promise<T> {
         return fetchWithTimeout(
             url,
@@ -544,7 +588,7 @@ export class Pollinations {
             },
         );
 
-        const item = json.data?.[0];
+        const item = json?.data?.[0];
         if (!item) {
             throw new PollinationsError(
                 "No image data in response",
@@ -624,7 +668,7 @@ export class Pollinations {
             },
         );
 
-        const [item] = json.data || [];
+        const [item] = json?.data || [];
         if (!item) {
             throw new PollinationsError(
                 "No image data in response",
@@ -643,21 +687,60 @@ export class Pollinations {
         invalidResponseMessage = "Unexpected image item shape in response",
     ): Promise<ImageResponse> {
         if (item.url) {
-            const url = item.url;
-            return fetchWithTimeout(
-                url,
-                {},
-                this.imageTimeout,
-                signal,
-                async (imgResponse) => {
-                    if (!imgResponse.ok) {
-                        await this.handleErrorResponse(imgResponse);
-                    }
-                    const buffer = await imgResponse.arrayBuffer();
-                    const contentType =
-                        imgResponse.headers.get("content-type") || "image/png";
-                    return { buffer, contentType, url };
-                },
+            let currentUrl = assertSafeImageUrl(item.url);
+            for (let hop = 0; hop <= MAX_IMAGE_REDIRECTS; hop++) {
+                const hopUrl = currentUrl.toString();
+                const outcome = await fetchWithTimeout(
+                    hopUrl,
+                    { redirect: "manual" },
+                    this.imageTimeout,
+                    signal,
+                    async (imgResponse) => {
+                        if (
+                            imgResponse.type === "opaqueredirect" ||
+                            (imgResponse.status >= 300 &&
+                                imgResponse.status < 400)
+                        ) {
+                            const location =
+                                imgResponse.headers.get("location");
+                            await imgResponse.body?.cancel();
+                            if (!location || hop === MAX_IMAGE_REDIRECTS) {
+                                throw new PollinationsError(
+                                    "Image URL redirected too many times or lacked a Location header",
+                                    "INVALID_RESPONSE",
+                                    502,
+                                );
+                            }
+                            return {
+                                nextUrl: assertSafeImageUrl(
+                                    new URL(location, currentUrl).toString(),
+                                ),
+                            };
+                        }
+                        if (!imgResponse.ok) {
+                            await this.handleErrorResponse(imgResponse);
+                        }
+                        const buffer = await readBoundedArrayBuffer(
+                            imgResponse,
+                            MAX_IMAGE_RESPONSE_BYTES,
+                        );
+                        const contentType =
+                            imgResponse.headers.get("content-type") ||
+                            "image/png";
+                        return {
+                            result: { buffer, contentType, url: hopUrl },
+                        };
+                    },
+                );
+                if ("result" in outcome) {
+                    return outcome.result;
+                }
+                currentUrl = outcome.nextUrl;
+            }
+            throw new PollinationsError(
+                "Image URL redirected too many times",
+                "INVALID_RESPONSE",
+                502,
             );
         }
         if (item.b64_json) {
@@ -831,10 +914,18 @@ export class Pollinations {
             signal,
             async (response) => {
                 if (response.status === 202) {
-                    const job = (await response.json()) as Record<
-                        string,
-                        unknown
-                    >;
+                    // An empty or non-JSON body is the same malformed
+                    // envelope as a null one: let the typed check below
+                    // reject it instead of leaking a SyntaxError.
+                    let job: Record<string, unknown> | null = null;
+                    try {
+                        job = (await response.json()) as Record<
+                            string,
+                            unknown
+                        >;
+                    } catch {
+                        job = null;
+                    }
                     if (
                         typeof job?.id !== "string" ||
                         !/^[0-9a-f]{64}$/.test(job.id) ||
@@ -1113,6 +1204,13 @@ export class Pollinations {
                 }
 
                 const data = (await response.json()) as ChatResponse;
+                if (!data || typeof data !== "object" || Array.isArray(data)) {
+                    throw new PollinationsError(
+                        "Invalid chat completion response",
+                        "INVALID_RESPONSE",
+                        502,
+                    );
+                }
                 const error = chatCompletionError(data);
                 if (error) throw error;
                 return data;
@@ -1731,7 +1829,9 @@ export class Pollinations {
         // has none, so a File keeps its own name.
         formData.append(
             "file",
-            blob,
+            options.contentType && blob.type !== options.contentType
+                ? blob.slice(0, blob.size, options.contentType)
+                : blob,
             options.name || (blob as Partial<File>).name || "upload",
         );
         if (options.tags?.length) {
@@ -1831,14 +1931,22 @@ export class Pollinations {
         const clientId = options.clientId || DEVICE_FLOW_CLIENT_ID;
         const scope = options.scope || DEVICE_FLOW_DEFAULT_SCOPE;
 
+        const deviceRequestSignal = () => {
+            const timeout = AbortSignal.timeout(15_000);
+            return options.signal
+                ? AbortSignal.any([options.signal, timeout])
+                : timeout;
+        };
+
         const response = await fetch(`${AUTH_BASE_URL}/api/device/code`, {
             method: "POST",
+            redirect: "manual",
             headers: { "Content-Type": "application/x-www-form-urlencoded" },
             body: new URLSearchParams({
                 client_id: clientId,
                 scope,
             }).toString(),
-            signal: options.signal,
+            signal: deviceRequestSignal(),
         });
 
         if (!response.ok) {
@@ -1871,15 +1979,30 @@ export class Pollinations {
                 "CANCELLED",
                 499,
             );
+        const expired = () =>
+            new PollinationsError(
+                "Device code expired. Call Pollinations.authorizeDevice() again.",
+                "EXPIRED_TOKEN",
+                400,
+            );
         const poll = async (): Promise<string> => {
-            while (Date.now() < expiresAt.getTime()) {
-                await sleep(pollMs);
+            while (true) {
                 if (options.signal?.aborted) throw cancelled();
+                const remaining = expiresAt.getTime() - Date.now();
+                if (!(remaining > 0)) throw expired();
+                await sleep(Math.min(pollMs, remaining), options.signal).catch(
+                    () => {
+                        throw cancelled();
+                    },
+                );
+                if (options.signal?.aborted) throw cancelled();
+                if (Date.now() >= expiresAt.getTime()) throw expired();
 
-                const tokenRes = await fetch(
+                const { tokenRes, body } = await fetchWithTimeout(
                     `${AUTH_BASE_URL}/api/oauth/token`,
                     {
                         method: "POST",
+                        redirect: "manual",
                         headers: {
                             "Content-Type": "application/x-www-form-urlencoded",
                         },
@@ -1889,20 +2012,26 @@ export class Pollinations {
                             device_code: code.device_code,
                             client_id: clientId,
                         }).toString(),
-                        signal: options.signal,
                     },
+                    DEFAULT_TIMEOUT,
+                    options.signal,
+                    async (tokenRes) => ({
+                        tokenRes,
+                        body: (await tokenRes
+                            .json()
+                            .catch(() => ({}))) as DeviceTokenResponse,
+                    }),
                 ).catch((error) => {
-                    throw options.signal?.aborted ? cancelled() : error;
+                    if (options.signal?.aborted) throw cancelled();
+                    if (Date.now() >= expiresAt.getTime()) throw expired();
+                    throw error;
                 });
-
-                const body = (await tokenRes
-                    .json()
-                    .catch(() => ({}))) as DeviceTokenResponse;
                 if (options.signal?.aborted) throw cancelled();
-
+                // Expiry stops new polls, not successful in-flight responses.
                 if (tokenRes.ok && body.access_token) {
                     return body.access_token;
                 }
+                if (Date.now() >= expiresAt.getTime()) throw expired();
                 if (body.error === "authorization_pending") {
                     continue;
                 }
@@ -1919,11 +2048,6 @@ export class Pollinations {
                     tokenRes.status,
                 );
             }
-            throw new PollinationsError(
-                "Device code expired. Call Pollinations.authorizeDevice() again.",
-                "EXPIRED_TOKEN",
-                400,
-            );
         };
 
         return {
@@ -2254,7 +2378,7 @@ export class Pollinations {
         options: RequestOptions = {},
     ): Promise<Site> {
         return fetchWithTimeout(
-            `${this.baseUrl}/account/sites/${encodeURIComponent(name)}`,
+            `${this.baseUrl}/account/sites/${encodePathSegment(name, "site name")}`,
             {
                 method: "PUT",
                 headers: this.getHeaders("application/json"),
@@ -2282,7 +2406,7 @@ export class Pollinations {
         options: RequestOptions = {},
     ): Promise<void> {
         return fetchWithTimeout(
-            `${this.baseUrl}/account/sites/${encodeURIComponent(name)}`,
+            `${this.baseUrl}/account/sites/${encodePathSegment(name, "site name")}`,
             { method: "DELETE", headers: this.getHeaders() },
             this.textTimeout,
             options.signal,
@@ -2313,7 +2437,7 @@ export class Pollinations {
         }
 
         return fetchWithTimeout(
-            `${this.baseUrl}/account/keys/${encodeURIComponent(id)}`,
+            `${this.baseUrl}/account/keys/${encodePathSegment(id, "key id")}`,
             {
                 method: "DELETE",
                 headers: this.getHeaders(),
@@ -2328,4 +2452,117 @@ export class Pollinations {
             },
         );
     }
+}
+
+const MAX_IMAGE_RESPONSE_BYTES = 50 * 1024 * 1024;
+const MAX_IMAGE_REDIRECTS = 3;
+
+function isDisallowedImageHost(hostname: string): boolean {
+    const host = hostname
+        .replace(/\.$/, "")
+        .replace(/^\[|\]$/g, "")
+        .toLowerCase();
+    if (
+        !host ||
+        host === "localhost" ||
+        host.endsWith(".localhost") ||
+        host.endsWith(".local") ||
+        host.endsWith(".internal") ||
+        host.includes(":")
+    ) {
+        return true;
+    }
+    const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+    if (!ipv4) return false;
+    const [a, b] = [Number(ipv4[1]), Number(ipv4[2])];
+    return (
+        a === 0 ||
+        a === 10 ||
+        a === 127 ||
+        (a === 100 && b >= 64 && b <= 127) ||
+        (a === 169 && b === 254) ||
+        (a === 172 && b >= 16 && b <= 31) ||
+        (a === 192 && b === 168) ||
+        a >= 224
+    );
+}
+
+function assertSafeImageUrl(raw: string): URL {
+    let url: URL;
+    try {
+        url = new URL(raw);
+    } catch {
+        throw new PollinationsError(
+            "Invalid image URL in response",
+            "INVALID_RESPONSE",
+            400,
+        );
+    }
+    if (
+        url.protocol !== "https:" ||
+        url.username ||
+        url.password ||
+        isDisallowedImageHost(url.hostname)
+    ) {
+        throw new PollinationsError(
+            "Blocked unsafe image URL in response",
+            "INVALID_RESPONSE",
+            400,
+        );
+    }
+    return url;
+}
+
+async function readBoundedArrayBuffer(
+    response: Response,
+    maxBytes: number,
+): Promise<ArrayBuffer> {
+    const contentLength = Number(response.headers.get("content-length"));
+    if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+        await response.body?.cancel();
+        throw new PollinationsError(
+            `Image response exceeded maximum size of ${maxBytes} bytes`,
+            "RESPONSE_TOO_LARGE",
+            413,
+        );
+    }
+    if (!response.body) {
+        const buffer = await response.arrayBuffer();
+        if (buffer.byteLength > maxBytes) {
+            throw new PollinationsError(
+                `Image response exceeded maximum size of ${maxBytes} bytes`,
+                "RESPONSE_TOO_LARGE",
+                413,
+            );
+        }
+        return buffer;
+    }
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    try {
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            total += value.byteLength;
+            if (total > maxBytes) {
+                await reader.cancel();
+                throw new PollinationsError(
+                    `Image response exceeded maximum size of ${maxBytes} bytes`,
+                    "RESPONSE_TOO_LARGE",
+                    413,
+                );
+            }
+            chunks.push(value);
+        }
+    } finally {
+        await reader.cancel().catch(() => undefined);
+    }
+    const combined = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+        combined.set(chunk, offset);
+        offset += chunk.byteLength;
+    }
+    return combined.buffer;
 }

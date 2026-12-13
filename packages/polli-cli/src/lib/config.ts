@@ -1,4 +1,5 @@
 import {
+    chmodSync,
     existsSync,
     mkdirSync,
     readFileSync,
@@ -24,9 +25,12 @@ export interface PolliCredentials {
 export const loadCredentials = (): PolliCredentials => {
     if (!existsSync(CREDENTIALS_FILE)) return {};
     try {
-        return JSON.parse(
+        const parsed = JSON.parse(
             readFileSync(CREDENTIALS_FILE, "utf-8"),
-        ) as PolliCredentials;
+        ) as PolliCredentials | null;
+        return typeof parsed?.apiKey === "string"
+            ? { apiKey: parsed.apiKey }
+            : {};
     } catch {
         return {};
     }
@@ -40,6 +44,10 @@ export const saveCredentials = (creds: PolliCredentials) => {
         encoding: "utf-8",
         mode: 0o600,
     });
+    // writeFileSync applies `mode` only at creation; a pre-existing file
+    // (e.g. after a mode-flattening home copy or restore) keeps its old
+    // permissions, so the owner-only guarantee is enforced on every write.
+    chmodSync(CREDENTIALS_FILE, 0o600);
 };
 
 export const clearCredentials = () => {

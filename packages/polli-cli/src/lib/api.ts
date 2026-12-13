@@ -1,3 +1,19 @@
+/** Encode a single URL path segment and reject dot-segment traversal ('.', '..'). */
+export function encodePathSegment(value: string, label = "identifier"): string {
+    if (
+        typeof value !== "string" ||
+        value.length === 0 ||
+        value === "." ||
+        value === ".." ||
+        value.includes("\0")
+    ) {
+        throw new Error(
+            `Invalid ${label}: must be a non-empty path segment (not '.' or '..')`,
+        );
+    }
+    return encodeURIComponent(value);
+}
+
 import { POLLI_CLIENT } from "./client.js";
 import { BASE_URL, ENTER_URL, resolveApiKey } from "./config.js";
 import { fail, printError } from "./output.js";
@@ -77,11 +93,16 @@ const send = async (
     };
     if (key) headers.Authorization = `Bearer ${key}`;
 
+    const defaultTimeout = AbortSignal.timeout(60_000);
+    const effectiveSignal = signal
+        ? AbortSignal.any([signal, defaultTimeout])
+        : defaultTimeout;
+
     const res = await fetch(`${baseUrl}${path}`, {
         method,
         headers,
         body: body ? JSON.stringify(body) : undefined,
-        signal,
+        signal: effectiveSignal,
     });
 
     if (!res.ok) {

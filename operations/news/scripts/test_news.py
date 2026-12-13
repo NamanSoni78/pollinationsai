@@ -9,11 +9,12 @@ import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import call, patch
+from unittest.mock import MagicMock, call, patch
 
 import requests
 
 sys.path.insert(0, str(Path(__file__).parent))
+import common
 import deliver
 import deploy_posts
 import posts
@@ -1665,6 +1666,57 @@ class DeploymentReadinessTest(unittest.TestCase):
             self.assertEqual(deploy_posts.waiting_for(state["held"]),
                              {"8": [], "9": [f"{legacy}:deploy (text)"]})
 
+    def test_a_squash_commit_github_did_not_link_is_held_through_its_named_pr(self):
+        cutover = {"merged_at": "2026-10-20T00:00:00Z", "merge_commit_sha": "cutover"}
+        api = {
+            "commits": [{"sha": "start"}],
+            "compare/start...master": {"status": "ahead", "commits": [
+                {"sha": "linked", "commit": {"message": "chore: other (#1)"}},
+                {"sha": "squash", "commit": {
+                    "message": "fix: cap free Classic text prompts (#20599)\n\nProvider cost stays out."}},
+                {"sha": "reference", "commit": {"message": "fix a regression from (#999)"}},
+                {"sha": "issue", "commit": {"message": "docs: follow up on (#12345)"}},
+            ]},
+            # GitHub returns only open PRs for this commit on master, not the merged PR.
+            "commits/squash/pulls": [
+                {"number": 1, "base": {"ref": "master"}, "merged_at": None},
+                {"number": 80, "base": {"ref": "master"}, "merged_at": None},
+            ],
+            "commits/linked/pulls": [
+                {"number": 1, "base": {"ref": "master"}, "merged_at": "2025-01-01T00:00:00Z"},
+            ],
+            "commits/reference/pulls": [],
+            "commits/issue/pulls": [],
+            "pulls/1": {"number": 1, "base": {"ref": "master"},
+                        "merged_at": "2025-01-01T00:00:00Z", "merge_commit_sha": "linked"},
+            "pulls/20599": {"number": 20599, "base": {"ref": "master"},
+                            "merged_at": "2026-11-25T16:00:38Z", "merge_commit_sha": "squash"},
+            # The message names another PR, but its merge sha is not this commit.
+            "pulls/999": {"number": 999, "base": {"ref": "master"},
+                          "merged_at": "2026-11-01T00:00:00Z", "merge_commit_sha": "elsewhere"},
+        }
+        def github(path, **params):
+            if path == "pulls/12345":  # the commit names an issue, not a PR
+                error = requests.HTTPError("404")
+                error.response = SimpleNamespace(status_code=404)
+                raise error
+            return api[path]
+
+        files = {"20599": ("", ["text.pollinations.ai/cloudflare-cache/src/index.js"]),
+                 "1": ("", [])}
+        state = {"held": {}}
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "pollinations/pollinations",
+                                     "GITHUB_TOKEN": "test"}), \
+             patch("deploy_posts.github", side_effect=github), \
+             patch("deploy_posts.fetch_pr_files",
+                   side_effect=lambda repo, n, token: files[n]):
+            deploy_posts.discover(state, "master", "master", "master", "start", cutover,
+                                  deploy_posts.legacy_targets)
+        # #1 was merged before the cutover and #999's merge sha doesn't match its commit.
+        self.assertEqual(list(state["held"]), ["20599"])
+        self.assertEqual(state["held"]["20599"]["required"],
+                         [f"{deploy_posts.LEGACY}:deploy (text)"])
+
     def test_legacy_run_queued_before_a_merge_counts_when_its_job_starts_after(self):
         legacy = deploy_posts.LEGACY
         held = {"7": {"merge_sha": "m7", "merged_at": "2026-10-21T10:00:00Z",
@@ -1712,6 +1764,19 @@ class DeploymentReadinessTest(unittest.TestCase):
             self.assertEqual(deploy_posts.waiting_for(held), {"7": []})
 
 
+class DeliverGithubRetryTest(unittest.TestCase):
+    def test_delivery_record_requests_retry_a_transient_error(self):
+        responses = [SimpleNamespace(status_code=502, headers={}),
+                     SimpleNamespace(status_code=200, headers={})]
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "pollinations/pollinations",
+                                     "GITHUB_TOKEN": "test"}), \
+             patch("deliver.requests.request", side_effect=responses) as request, \
+             patch("common.time.sleep") as sleep:
+            self.assertEqual(deliver.github("GET", "held.json").status_code, 200)
+        self.assertEqual(request.call_count, 2)
+        sleep.assert_called_once_with(1)
+
+
 class GithubRetryTest(unittest.TestCase):
     class Response:
         def __init__(self, status, body=None, headers=None):
@@ -1733,7 +1798,7 @@ class GithubRetryTest(unittest.TestCase):
                                  (self.Response(429, headers={"retry-after": "7"}), 7)):
                 with patch("deploy_posts.github_api_request",
                            side_effect=[first, self.Response(200, {"status": "ahead"})]) as api, \
-                     patch("deploy_posts.time.sleep") as sleep:
+                     patch("common.time.sleep") as sleep:
                     self.assertEqual(deploy_posts.github("compare/a...b"), {"status": "ahead"})
                 self.assertEqual(api.call_count, 2)
                 sleep.assert_called_once_with(delay)
@@ -1743,10 +1808,64 @@ class GithubRetryTest(unittest.TestCase):
                                      "GITHUB_TOKEN": "test"}), \
              patch("deploy_posts.github_api_request",
                    return_value=self.Response(404)) as api, \
-             patch("deploy_posts.time.sleep") as sleep:
+             patch("common.time.sleep") as sleep:
             with self.assertRaises(requests.HTTPError):
                 deploy_posts.github("compare/a...b")
         self.assertEqual(api.call_count, 1)
+        sleep.assert_not_called()
+
+    def test_retries_a_dropped_connection_and_raises_the_last_one(self):
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "pollinations/pollinations",
+                                     "GITHUB_TOKEN": "test"}):
+            with patch("deploy_posts.github_api_request",
+                       side_effect=[requests.ConnectionError("reset"),
+                                    self.Response(200, {"status": "ahead"})]) as api, \
+                 patch("common.time.sleep") as sleep:
+                self.assertEqual(deploy_posts.github("compare/a...b"), {"status": "ahead"})
+            self.assertEqual(api.call_count, 2)
+            sleep.assert_called_once_with(1)
+
+            with patch("deploy_posts.github_api_request",
+                       side_effect=requests.ConnectionError("reset")) as api, \
+                 patch("common.time.sleep") as sleep:
+                with self.assertRaises(requests.ConnectionError):
+                    deploy_posts.github("compare/a...b")
+            self.assertEqual(api.call_count, common.GITHUB_RETRY_ATTEMPTS)
+            self.assertEqual([call.args[0] for call in sleep.call_args_list], [1, 2, 4, 8])
+
+    def test_retries_a_transient_held_state_write(self):
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "pollinations/pollinations",
+                                     "GITHUB_TOKEN": "test"}), \
+             patch("deploy_posts.write_news",
+                   side_effect=[self.Response(502),
+                                self.Response(200, {"content": {"sha": "new"}})]) as write, \
+             patch("common.time.sleep") as sleep:
+            self.assertEqual(deploy_posts.save_state({"held": {}}, "old"), "new")
+        self.assertEqual(write.call_count, 2)
+        sleep.assert_called_once_with(1)
+        self.assertEqual(write.call_args.kwargs["json"]["sha"], "old")
+
+    def test_retries_a_dropped_connection_on_the_held_state_write(self):
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "pollinations/pollinations",
+                                     "GITHUB_TOKEN": "test"}), \
+             patch("deploy_posts.write_news",
+                   side_effect=[requests.ConnectionError("reset"),
+                                self.Response(200, {"content": {"sha": "new"}})]) as write, \
+             patch("common.time.sleep") as sleep:
+            self.assertEqual(deploy_posts.save_state({"held": {}}, "old"), "new")
+        self.assertEqual(write.call_count, 2)
+        sleep.assert_called_once_with(1)
+        self.assertEqual(write.call_args.kwargs["json"]["sha"], "old")
+
+    def test_does_not_retry_a_conflicting_held_state_write(self):
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "pollinations/pollinations",
+                                     "GITHUB_TOKEN": "test"}), \
+             patch("deploy_posts.write_news",
+                   return_value=self.Response(409)) as write, \
+             patch("common.time.sleep") as sleep:
+            with self.assertRaises(requests.HTTPError):
+                deploy_posts.save_state({"held": {}}, "stale")
+        self.assertEqual(write.call_count, 1)
         sleep.assert_not_called()
 
 
@@ -1799,3 +1918,71 @@ class DeployPostFailureIsolationTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DeliverMediaUrlGuardTests(unittest.TestCase):
+    def test_is_allowed_media_url_strict_allowlist(self):
+        self.assertTrue(common.is_allowed_media_url("https://media.pollinations.ai/abc123.jpg"))
+        self.assertTrue(
+            common.is_allowed_media_url(
+                "https://raw.githubusercontent.com/pollinations/pollinations/news/0.jpg"
+            )
+        )
+        for bad in (
+            "https://raw.githubusercontent.com/evil/repo/main/0.jpg",
+            "https://raw.githubusercontent.com/pollinations/pollinations/../../evil/repo/0.jpg",
+            "http://media.pollinations.ai/abc123.jpg",
+            "https://evil.example/abc123.jpg",
+            "http://169.254.169.254/latest/meta-data/",
+            "https://media.pollinations.ai@evil.example/x.jpg",
+            "https://media.pollinations.ai:8443/abc.jpg",
+            "file:///etc/passwd",
+            "",
+        ):
+            self.assertFalse(common.is_allowed_media_url(bad), bad)
+
+    def test_pictures_load_rejects_disallowed_urls_and_disables_redirects(self):
+        with patch.object(deliver.requests, "head") as mock_head:
+            self.assertFalse(deliver.pictures_load(["http://169.254.169.254/latest/meta-data/"]))
+            mock_head.assert_not_called()
+
+        mock_resp = MagicMock(status_code=200)
+        with patch.object(deliver.requests, "head", return_value=mock_resp) as mock_head:
+            self.assertTrue(deliver.pictures_load(["https://media.pollinations.ai/pic.jpg"]))
+            mock_head.assert_called_once_with(
+                "https://media.pollinations.ai/pic.jpg",
+                timeout=10,
+                allow_redirects=False,
+            )
+
+    def test_download_blocks_unsafe_urls_redirects_and_oversized_streams(self):
+        with patch.object(deliver.requests, "get") as mock_get:
+            self.assertIsNone(deliver.download("https://evil.example/pic.jpg"))
+            mock_get.assert_not_called()
+
+        # Oversized stream returns None
+        oversized = MagicMock()
+        oversized.status_code = 200
+        oversized.headers = {"content-type": "image/jpeg"}
+        oversized.iter_content.return_value = [b"x" * (6 * 1024 * 1024), b"y" * (5 * 1024 * 1024)]
+        oversized.__enter__.return_value = oversized
+        with patch.object(deliver.requests, "get", return_value=oversized) as mock_get:
+            self.assertIsNone(deliver.download("https://media.pollinations.ai/huge.jpg"))
+            mock_get.assert_called_once_with(
+                "https://media.pollinations.ai/huge.jpg",
+                timeout=30,
+                allow_redirects=False,
+                stream=True,
+            )
+
+        # Valid image under cap returns bytes
+        valid = MagicMock()
+        valid.status_code = 200
+        valid.headers = {"content-type": "image/jpeg"}
+        valid.iter_content.return_value = [b"hello", b"world"]
+        valid.__enter__.return_value = valid
+        with patch.object(deliver.requests, "get", return_value=valid):
+            self.assertEqual(
+                deliver.download("https://media.pollinations.ai/ok.jpg"),
+                b"helloworld",
+            )

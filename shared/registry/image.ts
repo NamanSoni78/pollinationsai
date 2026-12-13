@@ -23,6 +23,8 @@ export const HOTSHOT_XL_SIDE_LENGTH = 512;
 // https://replicate.com/pricing (shared Nvidia L40S)
 export const HOTSHOT_XL_GPU_SECOND_COST = 0.000975;
 const FLUX3_LAUNCH_DISCOUNT_END = Date.parse("2026-10-08T15:00:00Z");
+// fal's mirelo-ai/sfx2.0 launch promo ends after 2026-12-13 (list $0.015/s).
+const MIRELO_SFX_PROMO_END = Date.parse("2026-12-14T00:00:00Z");
 
 // aspectRatio values these models accept; params.ts rejects the rest.
 const GEMINI_OMNI_ASPECT_RATIOS = ["16:9", "9:16"] as const;
@@ -1476,6 +1478,9 @@ const IMAGE_BASE_SERVICES = {
         minDuration: 4,
         maxDuration: 15,
         defaultDuration: 5,
+        // With a reference video and no duration, Replicate picks the output
+        // length (up to maxDuration) and bills each reported second.
+        billedSecondsFollowReferenceWhenDurationOmitted: true,
     },
     "bytedance/seedance-2.0-mini": {
         aliases: ["seedance-2.0-mini"],
@@ -1829,6 +1834,7 @@ const IMAGE_BASE_SERVICES = {
         minDuration: 2,
         maxDuration: 15,
         defaultDuration: 5,
+        billedSecondsFollowReference: true,
     },
     "alibaba/happywan-prime": {
         aliases: [],
@@ -1896,6 +1902,7 @@ const IMAGE_BASE_SERVICES = {
         minDuration: 2,
         maxDuration: 30,
         defaultDuration: 5,
+        billedSecondsFollowReference: true,
     },
     "alibaba/wan-2.7-image": {
         aliases: ["wan2.7-image", "wan-img", "wan-image"],
@@ -2975,16 +2982,17 @@ const IMAGE_BASE_SERVICES = {
         addedDate: new Date("2026-09-30").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
-        // fal heygen/heygen-video: $0.01/s at 480p and 768p until 2026-10-31,
-        // then $0.02/s (2026-10-24). Charges use fal's reported units at its
-        // live endpoint price, and fal doesn't charge the first frame.
+        // fal heygen/heygen-video: the $0.01/s launch promo (480p and 768p)
+        // ended 2026-10-31; live prices since (2026-12-13): $0.02/s at 480p
+        // and $0.035/s at 768p. Charges use fal's reported units at its live
+        // endpoint price, and fal doesn't charge the first frame.
         cost: {
             promptImageTokens: 0,
-            completionVideoSeconds: 0.01, // per sec at 480p
+            completionVideoSeconds: 0.02, // per sec at 480p
         },
         ...defineCostVariants(
             {
-                "768p": { completionVideoSeconds: 0.01 },
+                "768p": { completionVideoSeconds: 0.035 },
             },
             matchResolution("768p"),
             {
@@ -3572,9 +3580,14 @@ const IMAGE_BASE_SERVICES = {
         priceMultiplier: 1,
         paidOnly: true,
         // fal's price per returned second: $0.010 during Mirelo's launch
-        // promo, $0.015 from 2026-12-14. Charges use fal's reported seconds at
-        // its live endpoint price.
-        cost: { completionVideoSeconds: 0.01 },
+        // promo (through 2026-12-13), $0.015 after. Read the rate at request
+        // time so warm workers also quote the cutover. Charges use fal's
+        // reported seconds at its live endpoint price.
+        cost: {
+            get completionVideoSeconds() {
+                return Date.now() < MIRELO_SFX_PROMO_END ? 0.01 : 0.015;
+            },
+        },
         // The output keeps the source video's dimensions.
         resolutions: ["source"],
         title: "Mirelo SFX 2.0",

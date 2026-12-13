@@ -28,10 +28,20 @@ import {
  * also when they fixed it themselves.
  * Both are read from the quest issue: app submissions earn the quest's label,
  * else 5, and quest PRs merged before REWARDS_START earn the quest's label.
+ * Security reports arrive privately; once a maintainer publishes the advisory,
+ * each credited finder earns the amount for its severity.
  */
 
 const PR_REWARD = 5;
 const ISSUE_REPORT_REWARD = 2;
+// The maintainer sets an advisory's severity before publishing it. A low one
+// pays the same as a reported issue that gets fixed.
+const ADVISORY_REWARDS: Record<string, number> = {
+    low: ISSUE_REPORT_REWARD,
+    medium: 10,
+    high: 25,
+    critical: 25,
+};
 // PRs merged before this earn the old one-time first-PR reward instead. Same
 // date as REWARDS_START in apps/agents/weaver/organizer.py.
 const REWARDS_START = "2026-11-05T00:00:00Z";
@@ -127,6 +137,20 @@ const reportedIssueQuest: QuestDefinition = {
     rewardAmount: ISSUE_REPORT_REWARD,
     balanceBucket: "tier",
     url: `https://github.com/${REPO}/issues/new/choose`,
+};
+
+const securityReportQuest: QuestDefinition = {
+    id: "security_report",
+    title: "Report a security vulnerability",
+    description: `[Report a vulnerability privately](https://github.com/${REPO}/security/advisories/new). We pay only for reports we confirm and fix. When we publish your advisory, you earn $${ADVISORY_REWARDS.low} for low severity, $${ADVISORY_REWARDS.medium} for medium, or $${ADVISORY_REWARDS.critical} for high or critical. Accept GitHub's credit on the advisory to get it.`,
+    category: CONTRIBUTION_CATEGORY,
+    scope: "perUser",
+    // Each published advisory is its own reward (github:advisory:GHSA-…).
+    repeatable: true,
+    // Severity sets the amount, so the card shows none.
+    rewardAmount: 0,
+    balanceBucket: "tier",
+    url: `https://github.com/${REPO}/security/advisories/new`,
 };
 
 const beeCensusQuest: QuestDefinition = {
@@ -655,6 +679,7 @@ export async function listQuestCards(
     return [
         questToCard(mergedPrQuest),
         questToCard(reportedIssueQuest),
+        questToCard(securityReportQuest),
         questToCard(beeCensusQuest),
         questToCard(honeyCensusQuest),
         // A quest shows on the board once it has a reward label.
@@ -711,6 +736,51 @@ async function reportedIssueProposals(token: string, user: QuestUser) {
         });
     }
     return proposals;
+}
+
+type PublishedAdvisory = {
+    ghsa_id: string;
+    summary: string;
+    html_url: string;
+    severity: string | null;
+    credits_detailed:
+        | { user: { id: number } | null; type: string; state: string }[]
+        | null;
+};
+
+// Published advisories are public: the app token reads them with metadata
+// access only, which GitHub does not document, so a failed read skips only
+// these until the next check. Rejected, duplicate and withdrawn ones are not
+// listed.
+// ponytail: newest 100; page when the repository has more.
+async function advisoryProposals(token: string, user: QuestUser) {
+    if (user.githubId === null) return [];
+    const advisories = await rest<PublishedAdvisory[]>(
+        token,
+        `/repos/${REPO}/security-advisories?state=published&per_page=100`,
+    );
+    return advisories.flatMap((advisory) => {
+        const rewardAmount = ADVISORY_REWARDS[advisory.severity ?? ""];
+        const credited = advisory.credits_detailed?.some(
+            (credit) =>
+                credit.user?.id === user.githubId &&
+                credit.state === "accepted" &&
+                (credit.type === "finder" || credit.type === "reporter"),
+        );
+        if (!rewardAmount || !credited) return [];
+        return [
+            {
+                quest: {
+                    ...securityReportQuest,
+                    id: `github:advisory:${advisory.ghsa_id}`,
+                    title: `Security report ${advisory.ghsa_id}: ${advisory.summary}`,
+                    url: advisory.html_url,
+                    rewardAmount,
+                },
+                userId: user.id,
+            },
+        ];
+    });
 }
 
 // ponytail: search returns at most 1,000 PRs. They come newest first, so only
@@ -841,8 +911,15 @@ export function pollenBoughtSql(userId: string | SQL): SQL {
              WHERE user_id = ${userId}))`;
 }
 
-// Old issue rewards keep their GitHub-scoped key after an account is deleted.
-function earnedPrRewards(db: QuestDb, userId: string, legacyKeys: string[]) {
+// Old PR, issue, and grant rewards keep their GitHub-scoped idempotency key
+// (ending in :github:<githubId>) after an account is deleted (user_id = NULL).
+function earnedPrRewards(
+    db: QuestDb,
+    userId: string,
+    githubId: number,
+    legacyKeys: string[],
+) {
+    const githubSuffixPattern = `%:github:${githubId}`;
     return db.all<{
         quest_id: string | null;
         earned_at: number;
@@ -851,6 +928,7 @@ function earnedPrRewards(db: QuestDb, userId: string, legacyKeys: string[]) {
         SELECT quest_id, earned_at, url FROM rewards
         WHERE user_id = ${userId}
            OR idempotency_key IN (SELECT value FROM json_each(${JSON.stringify(legacyKeys)}))
+           OR (user_id IS NULL AND idempotency_key LIKE ${githubSuffixPattern} AND url IS NOT NULL)
         ORDER BY earned_at
     `);
 }
@@ -876,6 +954,7 @@ export async function evaluateUser(
         coAuthored,
         mergedPr,
         reportedIssues,
+        advisories,
         beeCensus,
         honeyCensus,
     ] = await Promise.all([
@@ -887,6 +966,10 @@ export async function evaluateUser(
         }),
         hasMergedPr(token, user),
         reportedIssueProposals(token, user),
+        advisoryProposals(token, user).catch((error) => {
+            log.warn("Security advisory read failed: {error}", { error });
+            return [];
+        }),
         answeredSurvey(token, user, BEE_CENSUS),
         pollenBought(ctx.db, user.id).then(
             (bought) =>
@@ -943,15 +1026,15 @@ export async function evaluateUser(
         })),
         ...historicalCandidates,
     ];
-    const legacyIds = new Set<string>();
-    for (const { closes } of candidates) {
-        if (!closes.some((number) => quests.get(number)?.rewardPerPr)) continue;
-        legacyIds.add(mergedPrQuest.id);
+    const legacyIds = new Set<string>([mergedPrQuest.id]);
+    for (const { pr, closes } of candidates) {
+        legacyIds.add(`github:merged_pr:${pr.number}`);
         for (const number of closes) legacyIds.add(`github:issue:${number}`);
     }
     const rewardRows = await earnedPrRewards(
         ctx.db,
         user.id,
+        githubId,
         [...legacyIds].map((id) => rewardKey(id, { githubId })),
     );
     const earned = new Map(
@@ -1022,6 +1105,7 @@ export async function evaluateUser(
             ...issueProposals,
             ...prProposals,
             ...reportedIssues,
+            ...advisories,
             ...(mergedPr ? [{ quest: mergedPrQuest, userId: user.id }] : []),
             ...(beeCensus ? [{ quest: beeCensusQuest, userId: user.id }] : []),
             ...(honeyCensus

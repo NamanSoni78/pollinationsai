@@ -6,7 +6,12 @@ import {
     setKeyOverride,
 } from "../lib/config.js";
 import { ExitSignal, setOutputMode } from "../lib/output.js";
-import { authCommand, loginWithDeviceFlow, showAuthStatus } from "./auth.js";
+import {
+    authCommand,
+    loginWithDeviceFlow,
+    showAuthStatus,
+    validateVerificationUrl,
+} from "./auth.js";
 
 vi.mock("../lib/config.js", async (importOriginal) => {
     const actual = await importOriginal<typeof import("../lib/config.js")>();
@@ -168,6 +173,40 @@ describe("device login output", () => {
 });
 
 describe("auth status", () => {
+    it("reports unknown authentication and fails when neither check is available", async () => {
+        setKeyOverride("sk_test");
+        setOutputMode("json");
+        const stdout = vi
+            .spyOn(process.stdout, "write")
+            .mockImplementation(() => true);
+        vi.stubGlobal("fetch", async () => Response.json({}, { status: 503 }));
+
+        await expect(showAuthStatus()).rejects.toEqual(new ExitSignal(1));
+        expect(JSON.parse(String(stdout.mock.calls[0][0]))).toMatchObject({
+            authenticated: null,
+            status: "Could not verify API key. Retry later.",
+        });
+    });
+
+    it("still verifies authentication when only the balance check succeeds", async () => {
+        setKeyOverride("sk_test");
+        setOutputMode("json");
+        const stdout = vi
+            .spyOn(process.stdout, "write")
+            .mockImplementation(() => true);
+        vi.stubGlobal("fetch", async (url: string) =>
+            url.endsWith("/account/balance")
+                ? Response.json({ balance: 1, accountBalance: { total: 1 } })
+                : Response.json({}, { status: 503 }),
+        );
+
+        await showAuthStatus();
+        expect(JSON.parse(String(stdout.mock.calls[0][0]))).toMatchObject({
+            authenticated: true,
+            pollen: 1,
+        });
+    });
+
     it("shows the wallet as pollen and the key budget separately", async () => {
         setKeyOverride("sk_test");
         setOutputMode("json");
@@ -531,5 +570,46 @@ describe("device polling network failures", () => {
         expect(polls).toBe(1);
         expect(saveCredentials).not.toHaveBeenCalled();
         expect(vi.getTimerCount()).toBe(0);
+    });
+});
+
+describe("validateVerificationUrl", () => {
+    const enterUrl = "https://enter.pollinations.ai";
+
+    it("accepts valid same-origin HTTPS verification URLs", () => {
+        const url = "https://enter.pollinations.ai/device?user_code=ABCD-1234";
+        expect(validateVerificationUrl(url, enterUrl)).toBe(url);
+    });
+
+    it("allows loopback HTTP only when enterUrl itself is loopback HTTP", () => {
+        const localEnter = "http://127.0.0.1:8787";
+        const url = "http://127.0.0.1:8787/device?user_code=ABCD-1234";
+        expect(validateVerificationUrl(url, localEnter)).toBe(url);
+    });
+
+    it("rejects non-HTTPS schemes including file, javascript, smb, and http", () => {
+        for (const bad of [
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "smb://example.com/share",
+            "http://enter.pollinations.ai/device",
+            "ms-msdt:/id",
+        ]) {
+            expect(() => validateVerificationUrl(bad, enterUrl)).toThrow();
+        }
+    });
+
+    it("rejects cross-origin URLs, embedded credentials, control chars, and non-strings", () => {
+        for (const bad of [
+            "https://evil.example/device?user_code=ABCD-1234",
+            "https://user:pass@enter.pollinations.ai/device",
+            "https://enter.pollinations.ai/device\nInjected",
+            "",
+            null,
+            undefined,
+            123,
+        ]) {
+            expect(() => validateVerificationUrl(bad, enterUrl)).toThrow();
+        }
     });
 });

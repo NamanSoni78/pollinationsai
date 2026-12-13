@@ -58,6 +58,8 @@ import { logger } from "@/middleware/logger.ts";
 import { edgeRateLimit } from "@/middleware/rate-limit-edge.ts";
 import { requestIdentity } from "@/middleware/track.ts";
 import {
+    type AccountFundsHold,
+    releaseAccountFundsHold,
     requireAccountFunds,
     requiresPaidBalance,
 } from "@/utils/generation-access.ts";
@@ -176,6 +178,16 @@ const providerOrigin = (
 ) =>
     `https://${sandboxHost(sandboxID, port, isAzureSandbox(sandboxID) ? azureDomain(env) : null)}`;
 
+const E2B_CONTROL_TIMEOUT_MS = 30_000;
+
+function withFetchDeadline(
+    signal: AbortSignal | null | undefined,
+    timeoutMs: number,
+): AbortSignal {
+    const timeout = AbortSignal.timeout(timeoutMs);
+    return signal ? AbortSignal.any([signal, timeout]) : timeout;
+}
+
 function e2b(env: CloudflareBindings, path: string, init: RequestInit = {}) {
     path = path.replace(
         /^(\/(?:v2\/)?sandboxes\/)([^/?]+)/,
@@ -184,7 +196,12 @@ function e2b(env: CloudflareBindings, path: string, init: RequestInit = {}) {
     if (isAzurePath(path)) return azureE2b(env, path, init);
     const headers = new Headers(init.headers);
     headers.set("x-api-key", env.E2B_API_KEY ?? "");
-    return fetch(`${E2B_API}${path}`, { ...init, headers });
+    return fetch(`${E2B_API}${path}`, {
+        ...init,
+        headers,
+        redirect: "manual",
+        signal: withFetchDeadline(init.signal, E2B_CONTROL_TIMEOUT_MS),
+    });
 }
 
 // Relays the caller's request with the team key in place of theirs.
@@ -222,9 +239,127 @@ async function readJson<T>(c: E2bContext): Promise<Partial<T>> {
     }
 }
 
+const MAX_502_SNIFF_BYTES = 4096;
+const MAX_UPSTREAM_ERROR_BYTES = 4096;
+const ENVD_LOGIN_TIMEOUT_MS = 15_000;
+
+/**
+ * Read at most `maxBytes` UTF-8 bytes from an uncloned `response` and cancel
+ * the stream, so an untrusted sandbox or upstream error body cannot OOM the Worker.
+ */
+export async function readResponsePrefix(
+    response: Response,
+    maxBytes: number,
+): Promise<string> {
+    const reader = response.body?.getReader();
+    if (!reader) return "";
+    const decoder = new TextDecoder();
+    let text = "";
+    let bytes = 0;
+    try {
+        while (bytes < maxBytes) {
+            const { done, value } = await reader.read();
+            if (done) {
+                text += decoder.decode();
+                break;
+            }
+            const remaining = maxBytes - bytes;
+            const slice =
+                value.byteLength > remaining
+                    ? value.subarray(0, remaining)
+                    : value;
+            text += decoder.decode(slice, { stream: true });
+            bytes += slice.byteLength;
+            if (value.byteLength > remaining) {
+                text += decoder.decode();
+                break;
+            }
+        }
+    } finally {
+        await reader.cancel().catch(() => {});
+        reader.releaseLock();
+    }
+    return text;
+}
+
+/**
+ * Inspect at most `maxBytes` of `response` without `response.clone()` teeing
+ * or buffering the full stream, returning the decoded prefix and a replayable
+ * Response that streams the buffered prefix followed by the remaining body.
+ */
+export async function peekResponsePrefix(
+    response: Response,
+    maxBytes: number,
+): Promise<{ prefix: string; response: Response }> {
+    const reader = response.body?.getReader();
+    if (!reader) return { prefix: "", response };
+    const chunks: Uint8Array[] = [];
+    const decoder = new TextDecoder();
+    let prefix = "";
+    let bytes = 0;
+    let finished = false;
+    while (bytes < maxBytes) {
+        const { done, value } = await reader.read();
+        if (done) {
+            finished = true;
+            prefix += decoder.decode();
+            break;
+        }
+        chunks.push(value);
+        const remaining = maxBytes - bytes;
+        const slice =
+            value.byteLength > remaining ? value.subarray(0, remaining) : value;
+        prefix += decoder.decode(slice, { stream: true });
+        bytes += slice.byteLength;
+        if (value.byteLength >= remaining) {
+            prefix += decoder.decode();
+            break;
+        }
+    }
+    if (finished) reader.releaseLock();
+    let index = 0;
+    const body = new ReadableStream<Uint8Array>({
+        async pull(controller) {
+            if (index < chunks.length) {
+                controller.enqueue(chunks[index++]);
+                return;
+            }
+            if (finished) {
+                controller.close();
+                return;
+            }
+            const { done, value } = await reader.read();
+            if (done) {
+                finished = true;
+                reader.releaseLock();
+                controller.close();
+                return;
+            }
+            controller.enqueue(value);
+        },
+        async cancel(reason) {
+            if (!finished) {
+                finished = true;
+                await reader.cancel(reason).catch(() => {});
+                reader.releaseLock();
+            }
+        },
+    });
+    return {
+        prefix,
+        response: new Response(body, {
+            status: response.status,
+            statusText: response.statusText,
+            headers: response.headers,
+        }),
+    };
+}
+
 // A failed call of our own is never the caller's fault: their key was fine.
 async function upstreamError(response: Response) {
-    const detail = (await response.text()).slice(0, 300);
+    const detail = (
+        await readResponsePrefix(response, MAX_UPSTREAM_ERROR_BYTES)
+    ).slice(0, 300);
     return new HTTPException(502, {
         message: `E2B returned ${response.status}: ${detail}`,
     });
@@ -235,7 +370,10 @@ async function getSandbox(
     id: string,
 ): Promise<SandboxDetail | null> {
     const response = await e2b(env, `/sandboxes/${encodeURIComponent(id)}`);
-    if (response.status === 404) return null;
+    if (response.status === 404) {
+        await response.body?.cancel().catch(() => {});
+        return null;
+    }
     if (!response.ok) throw await upstreamError(response);
     return response.json<SandboxDetail>();
 }
@@ -412,12 +550,8 @@ async function startWithCapacity(
 
 type Lease = { cost: number; price: number; provider: SandboxProvider };
 
-function releaseHold(c: E2bContext, hold: WalletHold) {
-    return releaseWalletHold(
-        drizzle(c.env.DB),
-        c.var.auth.requireUser().id,
-        hold.id,
-    );
+function releaseHold(c: E2bContext, hold: AccountFundsHold) {
+    return releaseAccountFundsHold(c, hold);
 }
 
 // What `seconds` of this sandbox costs us at its provider's rates, and what
@@ -438,7 +572,7 @@ async function charge(
     c: E2bContext,
     { cost, price, provider }: Lease,
     startTime: Date,
-    hold: WalletHold | undefined,
+    hold: AccountFundsHold | undefined,
 ) {
     let deduction: Awaited<ReturnType<typeof handleBalanceDeduction>> | null =
         null;
@@ -452,13 +586,13 @@ async function charge(
             userId: c.var.auth.requireUser().id,
             apiKeyId: c.var.auth.apiKey?.id,
             apiKeyPollenBalance: c.var.auth.apiKey?.pollenBalance,
-            // requireAccountFunds checked the key budget; nothing was reserved.
-            apiKeyReservedAmount: 0,
+            apiKeyReservedAmount: hold?.apiKeyReservedAmount ?? 0,
             byopClientKeyId: c.var.auth.apiKey?.byopClientKeyId,
             modelPaidOnly: requiresPaidBalance(false, Boolean(hold)),
             questPollenOnly: c.var.auth.apiKey?.questPollenOnly,
             walletHoldId: hold?.id,
         });
+        if (hold) hold.apiKeyReservedAmount = 0;
     } catch (error) {
         c.var.log.error("Sandbox lease charge failed: {error}", {
             error: error instanceof Error ? error.message : String(error),
@@ -515,9 +649,14 @@ async function extendLease(
     idleTimeout?: number | null,
 ): Promise<Response> {
     const startTime = new Date();
-    if (typeof timeout !== "number" || !(timeout >= 0)) {
+    if (
+        typeof timeout !== "number" ||
+        !Number.isFinite(timeout) ||
+        timeout < 0 ||
+        timeout > MAX_TIMEOUT_SECONDS
+    ) {
         throw new HTTPException(400, {
-            message: "timeout must be a number of seconds",
+            message: `timeout must be a finite number between 0 and ${MAX_TIMEOUT_SECONDS} seconds`,
         });
     }
     const now = startTime.getTime();
@@ -761,9 +900,12 @@ async function logIn(c: E2bContext, sandbox: CreatedSandbox) {
             method: "POST",
             headers: { "x-access-token": sandbox.envdAccessToken ?? "" },
             body: form,
+            redirect: "manual",
+            signal: AbortSignal.timeout(ENVD_LOGIN_TIMEOUT_MS),
         },
     );
     if (!response.ok) throw await upstreamError(response);
+    await response.body?.cancel();
     if (!budgeted) return undefined;
     return `This sandbox's polli login has a budget of $0, because the key that created the sandbox has a budget. Give the login a budget at ${fixLink(c, "/edit-key", { id, ref: "sandbox_key_budget" })}.`;
 }
@@ -855,7 +997,7 @@ const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
 
             // The template sets the size, so the price is known only now.
             let bill: Lease;
-            let hold: WalletHold | undefined;
+            let hold: AccountFundsHold | undefined;
             try {
                 const sandbox = await getSandbox(c.env, created.sandboxID);
                 if (!sandbox) {
@@ -1660,7 +1802,8 @@ async function forwardPort(
     // A small body (a webhook's) is kept for sending again, should the
     // sandbox have stopped inside the cached lease.
     const length = request.headers.get("content-length");
-    const small = length !== null && Number(length) <= 1_000_000;
+    const small =
+        length !== null && /^\d+$/.test(length) && Number(length) <= 1_000_000;
     const replay =
         request.body === null
             ? request
@@ -1672,15 +1815,16 @@ async function forwardPort(
     // inside the cached lease: paused idle or by its owner, or killed. A
     // request that can be sent again wakes it and tries again; any other, the
     // next one.
-    if (
-        woken !== cached ||
-        response.status !== 502 ||
-        !(await response.clone().text()).includes("sandbox was not found")
-    ) {
+    if (woken !== cached || response.status !== 502) {
         return response;
     }
+    const peeked = await peekResponsePrefix(response, MAX_502_SNIFF_BYTES);
+    if (!peeked.prefix.includes("sandbox was not found")) {
+        return peeked.response;
+    }
     wokenPorts.delete(key);
-    if (!replay) return response;
+    if (!replay) return peeked.response;
+    await peeked.response.body?.cancel();
     woken = await wake();
     return woken instanceof Response
         ? woken

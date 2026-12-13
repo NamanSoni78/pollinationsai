@@ -9,6 +9,7 @@ import sys
 import json
 import calendar
 import random
+import time
 import requests
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -88,6 +89,37 @@ def github_api_request(
 ) -> requests.Response:
     """One GitHub API request; callers check its status, and a failure stops the run."""
     return requests.request(method, url, headers=headers, timeout=timeout or DEFAULT_TIMEOUT, **kwargs)
+
+
+# GitHub's API answers a transient 502 often enough that one request cost a
+# whole news run (and kept issue #18538 open). Reads and the delivery-record
+# PUT are safe to repeat: a repeated PUT with the same sha either finishes the
+# write or conflicts instead of overwriting another writer. Honor Retry-After
+# when it is a number; otherwise back off.
+GITHUB_RETRY_ATTEMPTS = 5
+GITHUB_RETRY_STATUSES = {429, 500, 502, 503, 504}
+
+
+def retry_transient(request):
+    """Run a GitHub request until it stops failing transiently."""
+    for attempt in range(GITHUB_RETRY_ATTEMPTS):
+        try:
+            response = request()
+        except requests.RequestException:
+            # A reset or dropped connection says nothing about the write, and
+            # the same retry rules apply as for a transient status.
+            if attempt == GITHUB_RETRY_ATTEMPTS - 1:
+                raise
+            time.sleep(min(2**attempt, 30))
+            continue
+        if (
+            response.status_code not in GITHUB_RETRY_STATUSES
+            or attempt == GITHUB_RETRY_ATTEMPTS - 1
+        ):
+            return response
+        retry_after = response.headers.get("retry-after", "")
+        delay = float(retry_after) if retry_after.isdigit() else 2**attempt
+        time.sleep(min(delay, 30))
 
 
 def chunk_message(message: str, max_length: int = DISCORD_CHUNK_SIZE):
@@ -400,8 +432,8 @@ def generate_image(prompt: str, token: str, width: int = 2048, height: int = 204
 
     # The image service keeps the picture for 30 days: posts save its link, never the file.
     media = response.links.get("enclosure", {}).get("url")
-    if not media:
-        print("  No media link in the response")
+    if not media or not is_allowed_media_url(media):
+        print("  No valid media link in the response")
         return None, None
     img_format = "JPEG" if is_jpeg else ("PNG" if is_png else "WebP")
     print(f"  Image generated successfully ({img_format}, {len(image_bytes):,} bytes): {media}")
@@ -1059,3 +1091,36 @@ def diff_models(
                 removed[cat].append(model)
 
     return Diff(added=added, removed=removed, changed=changed)
+
+
+ALLOWED_MEDIA_HOSTS = frozenset({"media.pollinations.ai", "raw.githubusercontent.com"})
+ALLOWED_RAW_GITHUB_PREFIX = "/pollinations/pollinations/"
+MAX_IMAGE_BYTES = 10 * 1024 * 1024
+
+
+def is_allowed_media_url(url: str) -> bool:
+    """Only allow HTTPS URLs on media.pollinations.ai or raw.githubusercontent.com/pollinations/pollinations/."""
+    if not isinstance(url, str) or not url:
+        return False
+    from urllib.parse import urlparse
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return False
+    if (
+        parsed.scheme != "https"
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.port not in (None, 443)
+    ):
+        return False
+    host = (parsed.hostname or "").lower()
+    if host not in ALLOWED_MEDIA_HOSTS:
+        return False
+    if host == "raw.githubusercontent.com":
+        path = parsed.path or ""
+        if "\\" in path or not path.startswith(ALLOWED_RAW_GITHUB_PREFIX):
+            return False
+        if any(seg in (".", "..") for seg in path.split("/")):
+            return False
+    return True
