@@ -129,7 +129,9 @@ async function readBoundedText(
     res: Response,
     maxBytes = MAX_API_RESPONSE_BYTES,
 ): Promise<string> {
-    return new TextDecoder("utf-8").decode(await readBoundedBytes(res, maxBytes));
+    return new TextDecoder("utf-8").decode(
+        await readBoundedBytes(res, maxBytes),
+    );
 }
 
 async function fetchBoundedJson<T>(
@@ -155,20 +157,17 @@ async function tg<T = unknown>(
     params: object = {},
     token = TOKEN,
 ) {
-    const res = await fetch(
-        `https://api.telegram.org/bot${token}/${method}`,
-        {
-            ...(params instanceof FormData
-                ? { method: "POST", body: params }
-                : {
-                      method: "POST",
-                      headers: { "content-type": "application/json" },
-                      body: JSON.stringify(params),
-                  }),
-            redirect: "error",
-            signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-        },
-    );
+    const res = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
+        ...(params instanceof FormData
+            ? { method: "POST", body: params }
+            : {
+                  method: "POST",
+                  headers: { "content-type": "application/json" },
+                  body: JSON.stringify(params),
+              }),
+        redirect: "error",
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    });
     const body = JSON.parse(await readBoundedText(res)) as {
         ok: boolean;
         result: T;
@@ -358,9 +357,7 @@ async function botLinkView(from: TgUser): Promise<View> {
         ? `${name}_barbara_bot`
         : `barbara_${from.id}_bot`;
     const chosen = userOf(from.id).size ?? DEFAULT_SIZE;
-    const pricing = await fetchBoundedJson<Pricing>(
-        `${GEN}/alpha/e2b/pricing`,
-    );
+    const pricing = await fetchBoundedJson<Pricing>(`${GEN}/alpha/e2b/pricing`);
     const sizes = Object.keys(SIZES).map((template) => {
         const size = pricing.templates[template];
         return {
