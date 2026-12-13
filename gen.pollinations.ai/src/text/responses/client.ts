@@ -5,9 +5,13 @@ import {
     type BedrockCredentials,
     bedrockCredentials,
     signBedrockHeaders,
-import { MAX_UPSTREAM_BODY_BYTES, MAX_UPSTREAM_ERROR_BYTES, readBoundedText } from "../boundedTextRead.js";
 } from "../auth/bedrock.js";
 import { findModelByName } from "../availableModels.js";
+import {
+    MAX_UPSTREAM_BODY_BYTES,
+    MAX_UPSTREAM_ERROR_BYTES,
+    readBoundedText,
+} from "../boundedTextRead.js";
 import { textProviderRejection } from "../errors.js";
 import { imageUrlToBase64Transform } from "../transforms/imageUrlToBase64Transform.js";
 import type { ChatMessage, ServiceError, TransformOptions } from "../types.js";
@@ -166,7 +170,9 @@ async function finalStreamResponse(
         },
     });
     // Match the streaming adapter: accept a final event closed by EOF.
-    parser.feed(`${await readBoundedText(response, MAX_UPSTREAM_BODY_BYTES)}\n\n`);
+    parser.feed(
+        `${await readBoundedText(response, MAX_UPSTREAM_BODY_BYTES)}\n\n`,
+    );
     parser.reset({ consume: true });
     if (final !== undefined) return final;
     const error = new Error(
@@ -259,7 +265,9 @@ export async function callDirectResponses(
     }
 
     if (!response.ok) {
-        const text = await readBoundedText(response, MAX_UPSTREAM_ERROR_BYTES, { truncate: true });
+        const text = await readBoundedText(response, MAX_UPSTREAM_ERROR_BYTES, {
+            truncate: true,
+        });
         const details = parseJson(text);
         const error = new Error(
             errorMessage(details, response),
