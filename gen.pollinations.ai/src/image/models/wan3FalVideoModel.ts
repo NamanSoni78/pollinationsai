@@ -6,6 +6,7 @@ import type { ImageParams } from "../params.ts";
 import { sleep } from "../util.ts";
 import { closestRatioLogSpace } from "../utils/aspectRatio.ts";
 import { falBillableUnits, falUnitPrice } from "../utils/falBillableUnits.ts";
+import { assertFalQueueUrl } from "../utils/falQueueUrl.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
 
 const WAN_3_TEXT_ENDPOINT_ID = "alibaba/wan-3.0-prime/text-to-video";
@@ -14,6 +15,9 @@ const WAN_3_R2V_ENDPOINT_ID = "alibaba/wan-3.0-prime/reference-to-video";
 const WAN_3_FAL_ROUTE = IMAGE_SERVICES["alibaba/wan-3.0:fal"];
 const WAN_3_DEFAULT_DURATION_SECONDS = 5;
 const WAN_3_POLL_INTERVAL_MS = 2_000;
+// Credentialed queue reads never follow redirects and are bounded per
+// attempt; plain output downloads keep fetch's default behavior.
+const WAN_3_QUEUE_FETCH_TIMEOUT_MS = 30_000;
 const WAN_3_ASPECT_RATIOS = ["16:9", "4:3", "1:1", "3:4", "9:16"] as const;
 
 interface FalQueueSubmission {
@@ -134,11 +138,17 @@ export async function callWan3FalAPI(
             message: "Wan 3.0 returned an invalid submission",
         });
     }
+    // The queue URLs come from the upstream response; pin them to fal's
+    // queue origin before any credentialed fetch uses them.
+    const statusUrl = assertFalQueueUrl(submission.status_url, "Wan 3.0");
+    const responseUrl = assertFalQueueUrl(submission.response_url, "Wan 3.0");
 
     while (true) {
-        const statusResponse = await fetchUpstream(submission.status_url, {
+        const statusResponse = await fetchUpstream(statusUrl, {
             headers: authorization,
             errorLabel: "Wan 3.0 status check failed",
+            redirect: "manual" as const,
+            signal: AbortSignal.timeout(WAN_3_QUEUE_FETCH_TIMEOUT_MS),
         });
         const status = await readJson<FalQueueStatus>(
             statusResponse,
@@ -158,9 +168,11 @@ export async function callWan3FalAPI(
         await sleep(WAN_3_POLL_INTERVAL_MS);
     }
 
-    const resultResponse = await fetchUpstream(submission.response_url, {
+    const resultResponse = await fetchUpstream(responseUrl, {
         headers: authorization,
         errorLabel: "Wan 3.0 result fetch failed",
+        redirect: "manual" as const,
+        signal: AbortSignal.timeout(WAN_3_QUEUE_FETCH_TIMEOUT_MS),
     });
     const units = falBillableUnits(resultResponse);
     const result = await readJson<FalWan3Result>(
