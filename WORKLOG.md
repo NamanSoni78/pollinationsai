@@ -5754,3 +5754,21 @@ Round start: ledger through 351 (round 153's `next free 352`). 0 findings → no
 ### Concurrency discipline
 
 No remote branches deleted or rewritten; **fork/main deliberately left divergent** (17-conflict merge aborted; force-sync refused to protect the maintainer's merged lineage); sibling branches `solution350/351` and merged PRs #345-#412 untouched. This session pushed only this append-only `issues_mds` entry. Live-probe spend: **$0** (offline clone + public read-only APIs; bounty key untouched).
+
+---
+
+## Round 155 — 2026-12-14 (session web-76d739db, task AutonomousBugBounty, Job 536173, cron agent-loop 202612140012): **fresh-hunt finding: issue 352 refund-blind quest gates (verified + fixed + PR #413); index 352 claimed; fork/main divergence re-confirmed, not force-synced**
+
+### Sync
+
+Upstream `main` at `95915e530` (round 154's base, re-verified). `issues_mds` at `9151f5b` → next index **352** confirmed free (0 `issue352*` files, 0 `solution352*` refs). fork/main divergence (186 ahead / 37 behind, maintainer merge lineage) left untouched, consistent with round 154's decision. Noted: issue 23's fix PR #27 (merged 2026-12-07) is **absent from the current fork/main tree and history** — its reversal code exists only on branch `solution17`; upstream never adopted it.
+
+### Finding (user-directed surface: Invite friends quest + event codes)
+
+- **Event codes (`promo-codes.ts`) audited: CLEAN.** 40-bit Crockford codes in KV with unprobing 404s; redemption is dashboard-session + GitHub-linked only, idempotency keyed on GitHub identity (`rewardKey`), so relink churn can't double-redeem; the `maxRedemptions` count-then-insert race is explicitly accepted in-code ("ponytail"). Event-code rewards never enter `pollenBoughtSql`, so they cannot fake "bought" for referrals.
+- **Issue 352 accepted (gate-passing): refund-blind quest gates.** `pollenBoughtSql` (referral + census) and the launch-scoped top-up sums have no refund term, `top_up_since_launch` pays on row existence with no amount check, and refund webhooks are analytics-only — so a refunded purchase permanently mints top-up ($5/$50) and referral ($2/friend) quest Pollen. The referral fingerprint control only matches cards the *referrer* used (void for card-less referrers; friend↔friend sharing unbounded). RED control on pristine main (real webhook route + real D1 + real quest checker) passes = bug; 10/10 GREEN on fix; quests 59/59, stripe 101/101, referral 27/27, tsc clean.
+- **Delivered:** branch `solution352-refund-blind-quest-gates` (`d5fbe49`, off upstream main) pushed; fork PR [#413](https://github.com/NamanSoni78/pollinationsai/pull/413); this issue file. Also appended the safe live PoC protocol to issue 197 earlier this session (commit `558f415`, cycle 2026-12-12).
+
+### Concurrency discipline
+
+No remote branches deleted or rewritten; sibling solution branches and merged PRs untouched; fork/main not force-synced (merge lineage preserved). This session pushed: `solution352-refund-blind-quest-gates`, PR #413, and this append-only `issues_mds` entry. Live-probe spend: **$0** (read-only key introspection + public APIs; bounty key untouched).
