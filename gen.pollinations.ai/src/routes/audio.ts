@@ -3948,6 +3948,40 @@ export function resolveAudioDuration(
 const MAX_COMPOSITION_PLAN_DEPTH = 16;
 const MAX_COMPOSITION_PLAN_STRINGS = 256;
 
+// selectGuardrailInputs (middleware/safety.ts) scans only the latest 25
+// parts / 50 000 characters of each applySafetyToInput call. Plan strings
+// are chunked so every chunk fits one guardrail window; a single part longer
+// than the character budget keeps the existing single-string semantics (its
+// head stays unscanned, exactly like an over-long input string today).
+const SAFETY_SCAN_MAX_PARTS = 25;
+const SAFETY_SCAN_MAX_CHARS = 50_000;
+
+export function chunkPlanTextsForSafety(
+    texts: string[],
+    maxParts: number = SAFETY_SCAN_MAX_PARTS,
+    maxChars: number = SAFETY_SCAN_MAX_CHARS,
+): string[][] {
+    const chunks: string[][] = [];
+    let current: string[] = [];
+    let chars = 0;
+    for (const text of texts) {
+        if (
+            current.length >= maxParts ||
+            (current.length > 0 && chars + text.length > maxChars)
+        ) {
+            chunks.push(current);
+            current = [];
+            chars = 0;
+        }
+        current.push(text);
+        chars += text.length;
+    }
+    if (current.length > 0) {
+        chunks.push(current);
+    }
+    return chunks;
+}
+
 function collectNestedStrings(
     value: unknown,
     out: string[],
@@ -4018,26 +4052,34 @@ async function applySafetyToAudioFields(
     negativePrompt?: string;
     compositionPlan?: unknown;
 }> {
-    const texts: string[] = [fields.input];
+    const coreTexts: string[] = [fields.input];
     const hasInstructions = typeof fields.instructions === "string";
-    if (hasInstructions) texts.push(fields.instructions as string);
+    if (hasInstructions) coreTexts.push(fields.instructions as string);
     const hasNegativePrompt = typeof fields.negativePrompt === "string";
-    if (hasNegativePrompt) texts.push(fields.negativePrompt as string);
-    const planStart = texts.length;
+    if (hasNegativePrompt) coreTexts.push(fields.negativePrompt as string);
+    // selectGuardrailInputs scans only the latest 25 parts / 50 000
+    // characters of each applySafetyToInput call, so the core fields must be
+    // scanned in their own call — a single call over [core..., ...plan
+    // strings] leaves the core fields and early plan strings unscanned.
+    const coreSafe = await applySafetyToInput(c, coreTexts, safe);
+    const planTexts: string[] = [];
     if (fields.compositionPlan !== undefined) {
-        collectNestedStrings(fields.compositionPlan, texts);
+        collectNestedStrings(fields.compositionPlan, planTexts);
     }
-    const safeTexts = await applySafetyToInput(c, texts, safe);
+    const planSafe: string[] = [];
+    for (const chunk of chunkPlanTextsForSafety(planTexts)) {
+        planSafe.push(...(await applySafetyToInput(c, chunk, safe)));
+    }
     let idx = 0;
-    const text = safeTexts[idx++];
-    const instructions = hasInstructions ? safeTexts[idx++] : fields.instructions;
+    const text = coreSafe[idx++];
+    const instructions = hasInstructions ? coreSafe[idx++] : fields.instructions;
     const negativePrompt = hasNegativePrompt
-        ? safeTexts[idx++]
+        ? coreSafe[idx++]
         : fields.negativePrompt;
     const compositionPlan =
         fields.compositionPlan !== undefined
-            ? replaceNestedStrings(fields.compositionPlan, safeTexts, {
-                  index: planStart,
+            ? replaceNestedStrings(fields.compositionPlan, [...coreSafe, ...planSafe], {
+                  index: coreSafe.length,
               })
             : undefined;
     return { text, instructions, negativePrompt, compositionPlan };
