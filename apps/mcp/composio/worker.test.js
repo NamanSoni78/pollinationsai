@@ -513,8 +513,7 @@ test("DELETE /connections/:id finds, verifies, and deletes the connection", asyn
 
 test("DELETE /connections/:id returns 404 when the account is not owned", async () => {
     const worker = createWorker({
-        fetchImpl: async () =>
-            Response.json({ items: [{ id: "ca_other" }] }),
+        fetchImpl: async () => Response.json({ items: [{ id: "ca_other" }] }),
     });
 
     const response = await worker.fetch(

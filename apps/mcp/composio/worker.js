@@ -197,7 +197,13 @@ async function createConnectionLink(
     );
 }
 
-async function deleteConnection(userId, connectionId, env, fetchImpl, limits = {}) {
+async function deleteConnection(
+    userId,
+    connectionId,
+    env,
+    fetchImpl,
+    limits = {},
+) {
     const params = new URLSearchParams({
         user_ids: userId,
         connected_account_ids: connectionId,
@@ -295,7 +301,14 @@ const ROUTER_TOOLS = new Set([
     "COMPOSIO_MULTI_EXECUTE_TOOL",
 ]);
 
-async function proxyRouter(request, userId, payload, env, fetchImpl, limits = {}) {
+async function proxyRouter(
+    request,
+    userId,
+    payload,
+    env,
+    fetchImpl,
+    limits = {},
+) {
     // A POST carries one JSON-RPC message (possibly a response, which has no
     // method); GET, HEAD and DELETE carry none. Batches are refused.
     const isPost = request.method === "POST";
@@ -372,7 +385,6 @@ async function proxyRouter(request, userId, payload, env, fetchImpl, limits = {}
     );
     return result;
 }
-
 
 async function readConnectionRequestBody(request) {
     const contentLength = Number(request.headers.get("content-length"));
@@ -464,7 +476,12 @@ function jsonError(error) {
 async function handleManagement(request, userId, env, fetchImpl, limits = {}) {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/connections") {
-        const connections = await listConnections(userId, env, fetchImpl, limits);
+        const connections = await listConnections(
+            userId,
+            env,
+            fetchImpl,
+            limits,
+        );
         // An active-account snapshot, not a count of completed auth flows.
         console.info({
             event: "composio.connections_listed",
@@ -511,7 +528,12 @@ async function handleManagement(request, userId, env, fetchImpl, limits = {}) {
     return new Response("Not found", { status: 404 });
 }
 
-export function createWorker({ fetchImpl, apiTimeoutMs, mcpTimeoutMs, maxApiResponseBytes }) {
+export function createWorker({
+    fetchImpl,
+    apiTimeoutMs,
+    mcpTimeoutMs,
+    maxApiResponseBytes,
+}) {
     const limits = { apiTimeoutMs, mcpTimeoutMs, maxApiResponseBytes };
     return {
         async fetch(request, env) {
