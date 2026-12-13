@@ -612,8 +612,13 @@ export async function exchangeDeviceCode(
         return c.json({ error: "expired_token" }, 400);
     }
 
-    // RFC 8628 §3.4: validate client_id whenever the device code is client-bound
-    if (device.clientId && body.client_id !== device.clientId) {
+    // RFC 8628 §3.4: validate client_id matches what was used during code
+    // issuance (when provided)
+    if (
+        device.clientId &&
+        body.client_id &&
+        body.client_id !== device.clientId
+    ) {
         return c.json(
             {
                 error: "invalid_client",

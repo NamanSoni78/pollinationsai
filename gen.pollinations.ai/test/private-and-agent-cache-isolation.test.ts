@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { it } from "vitest";
 import { Hono } from "hono";
 import { imageCache } from "../src/middleware/media-cache.ts";
 import { textCache } from "../src/middleware/text-cache.ts";
@@ -114,7 +114,7 @@ function makeExecutionCtx() {
     };
 }
 
-test("agent runs emit Cache-Control: private, no-store and skip orphan R2 writes when streaming", async () => {
+it("agent runs emit Cache-Control: private, no-store and skip orphan R2 writes when streaming", async () => {
     const bucket = makeTextBucket();
     const exec = makeExecutionCtx();
     const app = new Hono();
@@ -170,7 +170,7 @@ test("agent runs emit Cache-Control: private, no-store and skip orphan R2 writes
     );
 });
 
-test("private models emit Cache-Control: private, no-store and cannot be replayed after publication (textCache)", async () => {
+it("private models emit Cache-Control: private, no-store and cannot be replayed after publication (textCache)", async () => {
     const bucket = makeTextBucket();
     let isPrivate = true;
     let callCount = 0;
@@ -238,7 +238,7 @@ test("private models emit Cache-Control: private, no-store and cannot be replaye
     assert.equal(body2, "PUBLIC OUTPUT");
 });
 
-test("private models emit Cache-Control: private, no-store and cannot be replayed after publication (imageCache)", async () => {
+it("private models emit Cache-Control: private, no-store and cannot be replayed after publication (imageCache)", async () => {
     const media = makeMediaBinding();
     let isPrivate = true;
 

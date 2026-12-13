@@ -458,7 +458,7 @@ const capacity = (c: E2bContext) =>
 async function rollbackUnpaidSandbox(
     c: E2bContext,
     id: string,
-    hold: WalletHold | undefined,
+    hold: AccountFundsHold | undefined,
     operation: "create" | "resume",
 ) {
     // Cleanup failures belong in the logs. The caller receives the original error.

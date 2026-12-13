@@ -85,10 +85,7 @@ const textCacheAdapter: GenerationCacheAdapter = {
         const cacheScope = variables.model?.cacheScope;
         const privateOwnerId = variables.model?.privateOwnerId;
         const isSingleUseRun = Boolean(cacheScope) || seed === -1;
-        const listScope = callerListCacheScope(
-            variables.auth,
-            variables.model,
-        );
+        const listScope = callerListCacheScope(variables.auth, variables.model);
         if (listScope || isSingleUseRun || privateOwnerId) {
             c.set("generationCachePrivate", true);
         }

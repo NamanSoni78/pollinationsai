@@ -1,6 +1,4 @@
-import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import test from "node:test";
+import { describe, expect, it } from "vitest";
 import { Hono } from "hono";
 
 /**
@@ -8,17 +6,17 @@ import { Hono } from "hono";
  * in `enter.pollinations.ai/src/index.ts` so the test exercises the exact
  * live prefix list without requiring full Worker D1/Better-Auth bindings.
  */
+// Raw import: the workers test pool cannot read files off disk.
+import source from "../src/index.ts?raw";
+
 function loadPublicD1Routes(): string[] {
-    const source = readFileSync(
-        new URL("../src/index.ts", import.meta.url),
-        "utf8",
-    );
     const match = source.match(/const PUBLIC_D1_ROUTES\s*=\s*\[([\s\S]*?)\];/);
-    assert.ok(match, "PUBLIC_D1_ROUTES declaration must exist in src/index.ts");
+    expect(match, "PUBLIC_D1_ROUTES declaration must exist in src/index.ts").toBeTruthy();
     return [...match[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
 }
 
-test("PUBLIC_D1_ROUTES gates /api/analytics/page-view and /api/analytics/website-page-view", async () => {
+describe("public D1 route gating", () => {
+it("PUBLIC_D1_ROUTES gates /api/analytics/page-view and /api/analytics/website-page-view", async () => {
     const publicD1Routes = loadPublicD1Routes();
 
     let ipLimitChecks = 0;
@@ -71,16 +69,10 @@ test("PUBLIC_D1_ROUTES gates /api/analytics/page-view and /api/analytics/website
         statuses.push(res.status);
     }
 
-    assert.deepEqual(
-        statuses,
-        [204, 204, 429, 429],
-        "unauthenticated /api/analytics/* requests must be throttled after IP limit",
-    );
-    assert.equal(ipLimitChecks, 4);
-    assert.equal(routeLimitChecks, 2);
-    assert.equal(
-        tinybirdIngests,
-        2,
-        "throttled analytics requests must not reach Tinybird ingest",
-    );
+    expect(statuses).toEqual([204, 204, 429, 429]);
+    expect(ipLimitChecks).toBe(4);
+    expect(routeLimitChecks).toBe(2);
+    expect(tinybirdIngests).toBe(2);
 });
+});
+

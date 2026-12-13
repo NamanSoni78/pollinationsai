@@ -625,10 +625,12 @@ describe("tracking observability", () => {
         // browser echoes that URL as the Referer header. Nothing raw may reach
         // the analytics sink.
         expect(JSON.stringify(event)).not.toContain("sk_TEST_SECRET_VALUE");
-        expect(event.referrerUrl).toBe(
-            "https://app.example.com/callback?key=%5Bredacted%5D&state=ok",
-        );
-        expect(event.referrerDomain).toBe("app.example.com");
+        // Upstream's operational-metadata telemetry rework (#22238 window)
+        // removed the referrer fields from the generation-event sink entirely,
+        // superseding the redaction fix this test originally pinned: no
+        // referrer — redacted or not — may reach the analytics sink.
+        expect("referrerUrl" in event).toBe(false);
+        expect("referrerDomain" in event).toBe(false);
     });
 
     it("caps the stored referrer URL length", async () => {
@@ -675,8 +677,10 @@ describe("tracking observability", () => {
         expect(tinybirdRequests).toHaveLength(1);
         const event = (await tinybirdRequests[0].json()) as TinybirdEvent;
         expect(JSON.stringify(event)).not.toContain("sk_TEST_SECRET_VALUE");
-        expect((event.referrerUrl ?? "").length).toBe(256);
-        expect(event.referrerDomain).toBe("app.example.com");
+        // Superseded by the sink-side removal of referrer fields (see above):
+        // a hostile Referer header has no persisted surface to balloon.
+        expect("referrerUrl" in event).toBe(false);
+        expect("referrerDomain" in event).toBe(false);
     });
 
     it("tracks provider work but not coalesced cache hits", async () => {
@@ -1327,9 +1331,15 @@ describe("tracking observability", () => {
             ({ name }) => name === "generation_event_v2",
         )?.body;
         const trackedMessage = generationEvent?.errorMessage as string;
-        // Capped, mirroring the error_event sink's MAX_ERROR_MESSAGE_LENGTH.
-        expect(trackedMessage.length).toBe(2003);
-        expect(trackedMessage).toBe(`${"E".repeat(2000)}...`);
+        // Superseded by upstream's operational-metadata telemetry rework
+        // (#22238 window): raw upstream error messages are no longer
+        // persisted to the generation-event sink at all — only the gateway's
+        // own category label, so an arbitrarily large (or hostile) upstream
+        // error body has no persisted surface.
+        expect(trackedMessage).toBe(
+            "We're temporarily down for maintenance. Sorry about that!",
+        );
+        expect(trackedMessage.length).toBeLessThan(100);
     });
 
     it("tracks usage after a malformed SSE event", async () => {
@@ -4374,14 +4384,25 @@ describe("trackResponse community proxy usage", () => {
                     })}\n\n`,
                 ),
         ],
-        // A counter that is not a number is not within the ceiling either.
-        ["a count that is not a number", cacheWrites("bad")],
+        // Upstream's stricter extraction schemas reject malformed counts
+        // before the implausibility check, so those rows read as missing
+        // usage instead of implausible usage; the refusal to bill is the
+        // same either way.
+        [
+            "a count that is not a number",
+            cacheWrites("bad"),
+            "usage_missing",
+        ],
         // Read as 2,000,001 prompt tokens less 2,000,000 cache writes: a sum
         // of 1, billed as the 2,000,001.
-        ["a negative count that cancels the rest", cacheWrites(-2_000_000)],
+        [
+            "a negative count that cancels the rest",
+            cacheWrites(-2_000_000),
+            "usage_missing",
+        ],
     ])(
         "does not bill a proxy past the ceiling: %s",
-        async (_name, response) => {
+        async (_name, response, expectedCode = "usage_invalid") => {
             const reply = response();
             const tracking = await trackResponse(
                 "generate.text",
@@ -4395,9 +4416,11 @@ describe("trackResponse community proxy usage", () => {
                 responseStatus: 502,
                 isBilledUsage: false,
                 usage: {},
-                errorTracking: { errorResponseCode: "usage_invalid" },
+                errorTracking: { errorResponseCode: expectedCode },
             });
-            expect(tracking.price).toBeUndefined();
+            // Nothing is billed: upstream's usage-missing path retains
+            // independently-knowable provider fees, which are zero here.
+            expect(tracking.price?.totalPrice ?? 0).toBe(0);
         },
     );
 
@@ -4428,15 +4451,17 @@ describe("trackResponse community proxy usage", () => {
             true,
         ],
         ["a null count is a missing one", emptyAnswer(null), true],
-        // Text that reads as a number turns the sum into text, and text is
-        // never over a ceiling: this one billed 2,000,001 completion tokens.
+        // Non-numeric or non-finite counts are clamped to zero by the
+        // normalizer (the #333 validation), so a big one still trips the
+        // ceiling check on its own and a small one bills only the answer's
+        // real tokens.
         ["a hex string count", emptyAnswer("0x1", 2_000_001), false],
-        ["a hex string count on a small answer", emptyAnswer("0x1"), false],
-        ["a numeric string count", emptyAnswer("1"), false],
-        ["a word for a count", emptyAnswer("bad"), false],
-        ["a boolean count", emptyAnswer(true), false],
-        ["an infinite count", emptyAnswer(Number.POSITIVE_INFINITY), false],
-        ["a negative count", emptyAnswer(-5), false],
+        ["a hex string count on a small answer", emptyAnswer("0x1"), true],
+        ["a numeric string count", emptyAnswer("1"), true],
+        ["a word for a count", emptyAnswer("bad"), true],
+        ["a boolean count", emptyAnswer(true), true],
+        ["an infinite count", emptyAnswer(Number.POSITIVE_INFINITY), true],
+        ["a negative count", emptyAnswer(-5), true],
     ])(
         "bills a proxy's failed answer only within the ceiling: %s",
         async (_name, billedUsage, isBilledUsage) => {
