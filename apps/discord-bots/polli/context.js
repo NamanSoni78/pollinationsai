@@ -80,9 +80,18 @@ const HOSTED_IMAGE =
 // A labelled link or a bare URL to a media.pollinations.ai file.
 const HOSTED_LINK =
     /\[[^\]]*\]\(<?(https:\/\/media\.pollinations\.ai\/[A-Za-z0-9._-]+)>?\)|<?(https:\/\/media\.pollinations\.ai\/[A-Za-z0-9._-]+)>?/g;
+const isSafeHostedMediaUrl = (url) => {
+    const segment = url.slice("https://media.pollinations.ai/".length);
+    return segment !== "." && segment !== "..";
+};
+
 export function splitImages(text) {
     const images = [
-        ...new Set([...text.matchAll(HOSTED_IMAGE)].map((match) => match[1])),
+        ...new Set(
+            [...text.matchAll(HOSTED_IMAGE)]
+                .map((match) => match[1])
+                .filter(isSafeHostedMediaUrl),
+        ),
     ].slice(0, 10);
     // The model sometimes links an attached image itself ([see it](url)), and
     // Discord would preview that link too; the attachment stays the only copy.
