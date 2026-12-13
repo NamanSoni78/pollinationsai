@@ -377,7 +377,9 @@ jobs:
       - name: Check for Infra Watch changes
         id: changes
         run: |
-          if ! git diff --quiet HEAD^1 HEAD -- operations/monitoring/infra-watch shared enter.pollinations.ai/drizzle .github/workflows/ci-pull-request-checks.yml package.json package-lock.json; then
+          # .github/workflows is included so the workflow-guard test runs on
+          # any workflow change, not just Infra Watch's own files.
+          if ! git diff --quiet HEAD^1 HEAD -- operations/monitoring/infra-watch shared enter.pollinations.ai/drizzle .github/workflows package.json package-lock.json; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
 
