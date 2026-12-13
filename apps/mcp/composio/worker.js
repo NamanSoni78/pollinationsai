@@ -333,7 +333,6 @@ async function proxyRouter(request, userId, payload, env, fetchImpl) {
     return result;
 }
 
-
 async function readConnectionRequestBody(request) {
     const contentLength = Number(request.headers.get("content-length"));
     if (
