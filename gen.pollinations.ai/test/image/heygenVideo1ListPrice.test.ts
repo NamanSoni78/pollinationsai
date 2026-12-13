@@ -10,10 +10,7 @@ import { quoteMediaRequest } from "../../src/image/quote.ts";
 /**
  * The quote for a request as the media routes would parse it.
  */
-function quote(
-    model: ImageModelName,
-    options: Record<string, unknown> = {},
-) {
+function quote(model: ImageModelName, options: Record<string, unknown> = {}) {
     return quoteMediaRequest(
         model,
         IMAGE_SERVICES[model],
@@ -35,9 +32,7 @@ describe("heygen/heygen-video-1 quoted rates (fal promo ended 2026-10-31)", () =
         const { costVariants } = getRegistryModelDefinition(
             "heygen/heygen-video-1",
         );
-        expect(
-            costVariants?.["768p"]?.completionVideoSeconds,
-        ).toBe(0.035);
+        expect(costVariants?.["768p"]?.completionVideoSeconds).toBe(0.035);
     });
 
     it("quotes a 5s 480p request at fal's live charge", () => {
