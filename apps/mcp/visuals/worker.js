@@ -11,6 +11,13 @@ import { coerceChartSpec, coerceTableInput } from "./coerce.js";
 
 const ADJUSTMENT_ID = "cloudflare.browser_run.v1";
 const RENDER_TIMEOUT_MS = 30_000;
+// The CDP protocol timeout defaults to 180 s, and launch(), close() and the
+// image upload take no deadline of their own. Racing every leg keeps a
+// stalled one from pinning the shared browser session and from leaving the
+// usage receipt unwritten (#21744's guarantee, kept through this rewrite).
+const CLOSE_TIMEOUT_MS = 5_000;
+const LAUNCH_TIMEOUT_MS = 10_000;
+const HOST_TIMEOUT_MS = 10_000;
 // Old Polli paginated tables at 50 rows a page, 10 pages, with no column cap
 // (the image-size guard below bounds the width instead).
 const TABLE_ROWS_PER_PAGE = 50;
@@ -114,6 +121,16 @@ class ToolFailure extends Error {
         super(message);
         this.status = status;
     }
+}
+
+// Races a promise against a deadline so a leg that never settles cannot
+// hold the tools/call response or the usage receipt hostage.
+async function within(promise, ms, timedOut) {
+    let timer;
+    const deadline = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(timedOut), ms);
+    });
+    return Promise.race([promise, deadline]).finally(() => clearTimeout(timer));
 }
 
 // The functions below run inside the browser page, not in the Worker. Each
@@ -436,17 +453,23 @@ async function host(env, tool, png) {
     const bytes = new Uint8Array(png);
     const digest = await crypto.subtle.digest("SHA-256", bytes);
     try {
-        return await env.MEDIA.upload(new Response(bytes).body, {
-            // The same picture always gets the same URL.
-            id: [...new Uint8Array(digest)]
-                .map((byte) => byte.toString(16).padStart(2, "0"))
-                .join(""),
-            contentType: "image/png",
-            fileName: `${tool}.png`,
-            size: bytes.byteLength,
-        });
+        return await within(
+            env.MEDIA.upload(new Response(bytes).body, {
+                // The same picture always gets the same URL.
+                id: [...new Uint8Array(digest)]
+                    .map((byte) => byte.toString(16).padStart(2, "0"))
+                    .join(""),
+                contentType: "image/png",
+                fileName: `${tool}.png`,
+                size: bytes.byteLength,
+            }),
+            HOST_TIMEOUT_MS,
+            new ToolFailure(502, "Image storage failed: timed out"),
+        );
     } catch (error) {
-        throw new ToolFailure(502, `Image storage failed: ${error.message}`);
+        throw error instanceof ToolFailure
+            ? error
+            : new ToolFailure(502, `Image storage failed: ${error.message}`);
     }
 }
 
@@ -462,11 +485,17 @@ async function render(env, deps, reportUsage, tool, jobs, extra = {}) {
     let failure;
     let captureExtra = {};
     try {
-        const browser = await deps.launch(env).catch((error) => {
-            throw new ToolFailure(
-                503,
-                `Renderer unavailable: ${error.message}`,
-            );
+        const browser = await within(
+            deps.launch(env),
+            LAUNCH_TIMEOUT_MS,
+            new ToolFailure(503, "Renderer unavailable: launch timed out"),
+        ).catch((error) => {
+            throw error instanceof ToolFailure
+                ? error
+                : new ToolFailure(
+                      503,
+                      `Renderer unavailable: ${error.message}`,
+                  );
         });
         const openedAt = Date.now();
         const pngs = [];
@@ -494,7 +523,11 @@ async function render(env, deps, reportUsage, tool, jobs, extra = {}) {
                 captureExtra = { ...captureExtra, ...captured.extra };
             }
         } finally {
-            await browser.close().catch(() => undefined);
+            await within(
+                browser.close().catch(() => undefined),
+                CLOSE_TIMEOUT_MS,
+                new Error("browser.close() timed out"),
+            ).catch(() => undefined);
             browserMs = Date.now() - openedAt;
         }
         images = [];

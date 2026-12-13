@@ -22,6 +22,9 @@ function createHarness({
     content = { width: 1440, height: 900 },
     tileBytes = () => PNG.byteLength,
     hang,
+    hangLaunch,
+    hangClose,
+    hangUpload,
     pageError,
 } = {}) {
     const calls = {
@@ -103,6 +106,7 @@ function createHarness({
                     input,
                 });
                 if (uploadError) throw new Error(uploadError);
+                if (hangUpload) await new Promise(() => {});
                 return { url: `https://media.pollinations.ai/${input.id}` };
             },
         },
@@ -111,10 +115,12 @@ function createHarness({
         launch: async () => {
             calls.launches += 1;
             if (launchError) throw new Error(launchError);
+            if (hangLaunch) await new Promise(() => {});
             return {
                 newPage: async () => page,
                 close: async () => {
                     calls.closed += 1;
+                    if (hangClose) await new Promise(() => {});
                 },
             };
         },
@@ -850,4 +856,55 @@ test("options.caption adds a footnote layer", async () => {
         options: { caption: "Source: test" },
     });
     assert.equal(drawn.layer.at(-1).mark.text, "Source: test");
+});
+
+test("a browser that never closes still answers and bills its time", async () => {
+    const harness = createHarness({ hangClose: true });
+    const client = await connect(harness);
+    const result = await client.callTool({
+        name: "renderChart",
+        arguments: CHART,
+    });
+
+    // The close race timed out, was swallowed, and the receipt was written.
+    assert.ok(result.content.length >= 1);
+    assert.equal(harness.calls.closed, 1);
+    assert.equal(lastUsage(harness.calls).get(MCP_USAGE_HEADERS.status), "200");
+    assert.ok(
+        Number(
+            lastUsage(harness.calls).get(MCP_USAGE_HEADERS.adjustmentUnits),
+        ) > 0,
+    );
+});
+
+test("a browser that never launches answers with a 503 receipt", async () => {
+    const harness = createHarness({ hangLaunch: true });
+    const client = await connect(harness);
+    const result = await client.callTool({
+        name: "renderChart",
+        arguments: CHART,
+    });
+
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /Renderer unavailable/);
+    assert.equal(harness.calls.closed, 0);
+    assert.equal(lastUsage(harness.calls).get(MCP_USAGE_HEADERS.status), "503");
+    assert.equal(
+        Number(lastUsage(harness.calls).get(MCP_USAGE_HEADERS.adjustmentUnits)),
+        0,
+    );
+});
+
+test("an image store that never answers still bills the browser time", async () => {
+    const harness = createHarness({ hangUpload: true });
+    const client = await connect(harness);
+    const result = await client.callTool({
+        name: "renderChart",
+        arguments: CHART,
+    });
+
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /Image storage failed/);
+    assert.equal(harness.calls.closed, 1);
+    assert.equal(lastUsage(harness.calls).get(MCP_USAGE_HEADERS.status), "502");
 });
