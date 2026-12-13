@@ -99,7 +99,11 @@ export function splitImages(text) {
 }
 
 // Allows each id at most `limit` calls in any rolling hour.
-export function hourlyLimit(limit, now = () => Date.now(), maxEntries = 10_000) {
+export function hourlyLimit(
+    limit,
+    now = () => Date.now(),
+    maxEntries = 10_000,
+) {
     const calls = new Map();
     return (id) => {
         const current = now();

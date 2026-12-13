@@ -23,8 +23,7 @@ function hasValidSecret(
     const raw =
         typeof headerValue === "string"
             ? headerValue
-            : typeof authHeader === "string" &&
-                authHeader.startsWith("Bearer ")
+            : typeof authHeader === "string" && authHeader.startsWith("Bearer ")
               ? authHeader.slice(7)
               : "";
     const actualBuf = Buffer.from(raw, "utf8");
