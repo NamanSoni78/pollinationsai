@@ -443,27 +443,43 @@ export const deviceRoutes = new Hono<Env>()
                 });
             }
             const granted = getGrantedOAuthScope(requested, account);
-            // KV store and D1 update are independent — run concurrently
-            await Promise.all([
-                c.env.KV.put(
-                    `device-key:${device.deviceCode}`,
-                    JSON.stringify({
-                        key: body.apiKey,
-                        keyId: body.apiKeyId,
-                        expiresIn: body.expiresIn ?? null,
-                        // Granted scope — may be narrower than what the row
-                        // stored at issuance ("" = narrowed to zero)
-                        scope: granted ?? null,
-                    }),
-                    // Kept until the device code expires, so a CLI that
-                    // polls late still gets the key. KV's minimum is 60s.
-                    {
-                        expirationTtl: Math.max(
-                            KV_MIN_TTL,
-                            Math.ceil(
-                                (device.expiresAt.getTime() - Date.now()) /
-                                    1000,
-                            ),
+
+            // Atomically claim the pending row before publishing the key to KV
+            const updated = await db
+                .update(schema.deviceCode)
+                .set({
+                    status: "approved" satisfies DeviceStatus,
+                    userId: user.id,
+                })
+                .where(
+                    and(
+                        eq(schema.deviceCode.id, device.id),
+                        eq(schema.deviceCode.status, "pending"),
+                    ),
+                )
+                .returning({ id: schema.deviceCode.id });
+            if (updated.length !== 1) {
+                throw new HTTPException(409, {
+                    message: "Device code is no longer pending",
+                });
+            }
+            await c.env.KV.put(
+                `device-key:${device.deviceCode}`,
+                JSON.stringify({
+                    key: body.apiKey,
+                    keyId: body.apiKeyId,
+                    expiresIn: body.expiresIn ?? null,
+                    // Granted scope — may be narrower than what the row
+                    // stored at issuance ("" = narrowed to zero)
+                    scope: granted ?? null,
+                }),
+                // Kept until the device code expires, so a CLI that
+                // polls late still gets the key. KV's minimum is 60s.
+                {
+                    expirationTtl: Math.max(
+                        KV_MIN_TTL,
+                        Math.ceil(
+                            (device.expiresAt.getTime() - Date.now()) / 1000,
                         ),
                     },
                 ),
@@ -603,8 +619,13 @@ export async function exchangeDeviceCode(
         return c.json({ error: "expired_token" }, 400);
     }
 
-    // RFC 8628 §3.4: validate client_id whenever the device code is client-bound
-    if (device.clientId && body.client_id !== device.clientId) {
+    // RFC 8628 §3.4: validate client_id matches what was used during code
+    // issuance (when provided)
+    if (
+        device.clientId &&
+        body.client_id &&
+        body.client_id !== device.clientId
+    ) {
         return c.json(
             {
                 error: "invalid_client",

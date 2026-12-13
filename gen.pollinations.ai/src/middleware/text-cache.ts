@@ -82,14 +82,11 @@ const textCacheAdapter: GenerationCacheAdapter = {
                           | { seed?: number }
                           | undefined
                   )?.seed;
-        const listScope = callerListCacheScope(variables.auth, variables.model);
-        // Agent runs (cacheScope) and owner-only private models
-        // (privateOwnerId) are single-tenant: their responses must never
-        // carry a shared-cache Cache-Control header even though their cache
-        // keys are unique.
         const cacheScope = variables.model?.cacheScope;
         const privateOwnerId = variables.model?.privateOwnerId;
-        if (listScope || cacheScope || privateOwnerId || seed === -1) {
+        const isSingleUseRun = Boolean(cacheScope) || seed === -1;
+        const listScope = callerListCacheScope(variables.auth, variables.model);
+        if (listScope || isSingleUseRun || privateOwnerId) {
             c.set("generationCachePrivate", true);
         }
         // The cache lookup runs before the auth middleware, so the identity
@@ -122,7 +119,7 @@ const textCacheAdapter: GenerationCacheAdapter = {
             ? scopedPartition
                 ? `private:${privateOwnerId}:${scopedPartition}`
                 : `private:${privateOwnerId}`
-            : scopedPartition;
+            : basePartition;
         const cacheVersions = [
             variables.model?.definition.cacheVersion,
             ...(variables.model?.fallbackEntries?.map(

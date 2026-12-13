@@ -79,7 +79,7 @@ test("refuses other paths and methods without calling upstream", async () => {
 
 test("rejects oversized request bodies and non-object JSON payloads without calling upstream", async () => {
     calls.length = 0;
-    const huge = JSON.stringify({ messages: [{ content: "a".repeat(2 * 1024 * 1024 + 1024) }] });
+    const huge = JSON.stringify({ messages: [{ content: "a".repeat(32 * 1024 * 1024 + 1024) }] });
     assert.equal((await send("/v1/messages", "POST", huge)).status, 413);
     assert.equal((await send("/v1/messages", "POST", "[]")).status, 400);
     assert.equal((await send("/v1/messages", "POST", "null")).status, 400);

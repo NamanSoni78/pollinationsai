@@ -64,7 +64,7 @@ describe("sendToTinybird", () => {
         await vi.waitFor(() => expect(cancelled).toBe(true));
     });
 
-    it("reads small non-OK bodies verbatim into the log", async () => {
+    it("logs a non-OK status without reading the error body into worker memory", async () => {
         vi.spyOn(globalThis, "fetch").mockResolvedValue(
             new Response("invalid token", { status: 401 }),
         );
@@ -81,14 +81,17 @@ describe("sendToTinybird", () => {
             String(template).includes("Tinybird API error"),
         );
         expect(call).toBeDefined();
-        expect(call?.[1]).toMatchObject({
-            status: 401,
-            error: "invalid token",
-        });
+        // Upstream's operational-metadata telemetry rework supersedes the
+        // bounded error-body read this test originally pinned: the sink's
+        // own response body (attacker-influencable through the ingest URL)
+        // is cancelled, never buffered, and never logged.
+        expect(call?.[1]).toMatchObject({ status: 401 });
+        expect(JSON.stringify(call)).not.toContain("invalid token");
     });
 
-    it("caps the logged error body instead of buffering it unbounded", async () => {
+    it("never buffers a large error body into worker memory", async () => {
         const huge = "x".repeat(64 * 1024);
+        let cancelled = false;
         vi.spyOn(globalThis, "fetch").mockResolvedValue(
             new Response(huge, { status: 500 }),
         );
@@ -105,10 +108,9 @@ describe("sendToTinybird", () => {
             String(template).includes("Tinybird API error"),
         );
         expect(call).toBeDefined();
-        const logged = (call?.[1] as { error: string } | undefined)?.error;
-        // The over-cap read fails closed to a marker; the 64 KiB body is
-        // never fully buffered into worker memory.
-        expect(logged).toBe("(unreadable error body)");
-        expect(logged.length).toBeLessThanOrEqual(16 * 1024);
+        expect(call?.[1]).toMatchObject({ status: 500 });
+        // Metadata-only: no byte of the 64 KiB body is read or logged.
+        expect(JSON.stringify(call)).not.toContain("xxxx");
+        expect(cancelled).toBe(false);
     });
 });

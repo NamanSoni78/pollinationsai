@@ -20,7 +20,7 @@ export default defineConfig({
             "shared/mcp-usage.test.ts",
             "shared/registry/model-info.test.ts",
             "shared/model-health.test.ts",
-            "shared/observability/request-inputs.test.ts",
+            "shared/registry/usage-headers.test.ts",
             "shared/video-mime.test.ts",
         ],
     },

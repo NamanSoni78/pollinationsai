@@ -1,6 +1,8 @@
+// Source-pinning test: keeps the e2b control/proxy hardening from silently
+// regressing through upstream syncs. Pins follow the current (merged) names.
+// The source is imported as a raw string because the workers test pool
+// cannot read arbitrary files off disk (node:fs is virtualized).
 import { describe, expect, it } from "vitest";
-// ?raw keeps the source-text assertions working in the Workers test pool,
-// where node:fs cannot read the working tree.
 import src from "../src/routes/e2b.ts?raw";
 
 describe("e2b.ts control/proxy hardening", () => {
@@ -9,7 +11,7 @@ describe("e2b.ts control/proxy hardening", () => {
         expect(src).toContain("timeout > MAX_TIMEOUT_SECONDS");
     });
 
-    it("enforces redirect: manual and AbortSignal timeouts on e2b() and logIn()", () => {
+    it("enforces redirect: manual and deadline-bound signals on e2b() and logIn()", () => {
         expect(src).toContain(
             "withFetchDeadline(init.signal, E2B_CONTROL_TIMEOUT_MS)",
         );
@@ -19,9 +21,11 @@ describe("e2b.ts control/proxy hardening", () => {
         ).toBeGreaterThanOrEqual(2);
     });
 
-    it("bounds 502 response prefix inspection and validates Content-Length strictly", () => {
-        // Upstream's convergent hardening cancels the error body instead of
-        // reading a prefix: no unbounded upstream read either way.
+    it("never logs 502 bodies and validates Content-Length strictly", () => {
+        // Supersession note: the operational-metadata telemetry rework
+        // (#22238 window) cancelled 502 bodies in upstreamError outright
+        // instead of reading a bounded prefix, so the pin is now the
+        // cancel-with-cleanup plus the strict length validation.
         expect(src).toContain("await response.body?.cancel().catch(() => {})");
         expect(src).toContain("/^\\d+$/.test(length)");
     });

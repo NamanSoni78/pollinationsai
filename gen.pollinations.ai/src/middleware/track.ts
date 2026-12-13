@@ -1958,18 +1958,6 @@ export function collectErrorData(status: number, error?: Error): ErrorData {
     };
 }
 
-// Upstream error messages are extracted from raw upstream bodies (community
-// publishers control them on failed, unbilled calls), and the generation-event
-// sink stores them with no TTL. Mirror the error_event sink's
-// MAX_ERROR_MESSAGE_LENGTH so an arbitrarily large upstream error body cannot
-// be persisted forever.
-const MAX_TRACKED_ERROR_MESSAGE_LENGTH = 2000;
-
-function capErrorMessage(message: string): string {
-    if (message.length <= MAX_TRACKED_ERROR_MESSAGE_LENGTH) return message;
-    return `${message.slice(0, MAX_TRACKED_ERROR_MESSAGE_LENGTH)}...`;
-}
-
 /**
  * The status the request would have returned had this failed attempt been the
  * last one, so an attempt row reads like any other error row on the dashboards:

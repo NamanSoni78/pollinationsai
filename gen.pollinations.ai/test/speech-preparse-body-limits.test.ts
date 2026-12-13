@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 // Mirrors multipart-preparse-body-limits.test.ts (upstream PR #22064): the two
@@ -6,10 +5,8 @@ import { describe, expect, it } from "vitest";
 // the body before generationAccess can reject an anonymous request, so a
 // pre-parse bodyLimit must precede resolveModel in both chains.
 
-const source = readFileSync(
-    new URL("../src/routes/audio.ts", import.meta.url),
-    "utf8",
-);
+// Raw import: the workers test pool cannot read files off disk.
+import source from "../src/routes/audio.ts?raw";
 
 function chainWindow(route: string): string {
     const at = source.indexOf(`supportedEndpoint: "${route}",`);

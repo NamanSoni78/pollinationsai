@@ -1,12 +1,9 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-describe("realtime.ts disconnect drain, Scribe queue caps, and handshake timeouts", () => {
-    const src = readFileSync(
-        new URL("../src/routes/realtime.ts", import.meta.url),
-        "utf8",
-    );
+// Raw import: the workers test pool cannot read files off disk.
+import src from "../src/routes/realtime.ts?raw";
 
+describe("realtime.ts disconnect drain, Scribe queue caps, and handshake timeouts", () => {
     it("holds upstream open for a bounded drain window when downstream closes mid-turn", () => {
         expect(src).toContain("REALTIME_DISCONNECT_DRAIN_MS = 15_000");
         expect(src).toContain('eventType === "response.created"');

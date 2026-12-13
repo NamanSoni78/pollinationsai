@@ -1,5 +1,4 @@
 import type { Logger } from "@logtape/logtape";
-import { readResponseText } from "./response-bytes.ts";
 import type { TinybirdEvent } from "./schemas/generation-event.ts";
 import { removeUnset } from "./util.ts";
 
@@ -11,7 +10,6 @@ const TINYBIRD_INGEST_TIMEOUT_MS = 5000;
 // The error body read back for logging is bounded: the ingest endpoint is
 // env-configured, but a hostile/misbehaving endpoint must not be able to OOM
 // the worker through the error path.
-const MAX_TINYBIRD_ERROR_BODY_BYTES = 16 * 1024;
 
 export type TinybirdErrorEvent = {
     timestamp: string;

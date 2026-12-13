@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 // Mirrors speech-preparse-body-limits.test.ts (issue 304 / upstream PR #22064):
@@ -7,10 +6,8 @@ import { describe, expect, it } from "vitest";
 // before generationAccess can reject an anonymous request, so a pre-parse
 // bodyLimit must precede the first body-touching middleware in each chain.
 
-const source = readFileSync(
-    new URL("../src/routes/proxy.ts", import.meta.url),
-    "utf8",
-);
+// Raw import: the workers test pool cannot read files off disk.
+import source from "../src/routes/proxy.ts?raw";
 
 function chainWindow(route: string, from: "first" | "last"): string {
     const at =

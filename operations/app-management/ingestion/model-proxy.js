@@ -14,17 +14,6 @@ const MAX_BODY_BYTES = 32 * 1024 * 1024; // Gen's /v1/messages limit.
 const UPSTREAM_TIMEOUT_MS = 120_000;
 let requests = 0;
 
-async function readBoundedBody(req, maxBytes) {
-    const chunks = [];
-    let total = 0;
-    for await (const chunk of req) {
-        total += chunk.length;
-        if (total > maxBytes) return null;
-        chunks.push(chunk);
-    }
-    return Buffer.concat(chunks);
-}
-
 const server = http.createServer(async (req, res) => {
     try {
         // Parsed and sent to a fixed URL, so neither /v1/messages/../.. nor an
@@ -49,7 +38,18 @@ const server = http.createServer(async (req, res) => {
             }
             chunks.push(chunk);
         }
-        const body = { ...JSON.parse(Buffer.concat(chunks)), model: MODEL };
+        let parsed;
+        try {
+            parsed = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+        } catch {
+            res.writeHead(400).end();
+            return;
+        }
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+            res.writeHead(400).end();
+            return;
+        }
+        const body = { ...parsed, model: MODEL };
         const beta = req.headers["anthropic-beta"];
         const upstream = await fetch(
             "https://gen.pollinations.ai/v1/messages",
