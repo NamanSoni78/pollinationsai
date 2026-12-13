@@ -78,7 +78,12 @@ async function generateOpposite(prompt: string): Promise<string> {
                 { role: "user", content: prompt },
             ],
         },
-        { headers: AUTH, timeout: 60_000, maxRedirects: 0, maxContentLength: 1 * 1024 * 1024 },
+        {
+            headers: AUTH,
+            timeout: 60_000,
+            maxRedirects: 0,
+            maxContentLength: 1 * 1024 * 1024,
+        },
     );
     const opposite = res.data.choices[0].message.content.trim();
     log(`Text API response: "${opposite}"`);

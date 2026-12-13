@@ -73,7 +73,12 @@ async function generateCatReply(
                 { role: "user", content: userContent },
             ],
         },
-        { headers: AUTH, timeout: 30_000, maxRedirects: 0, maxContentLength: 1 * 1024 * 1024 },
+        {
+            headers: AUTH,
+            timeout: 30_000,
+            maxRedirects: 0,
+            maxContentLength: 1 * 1024 * 1024,
+        },
     );
     const reply = res.data.choices[0].message.content
         .trim()
