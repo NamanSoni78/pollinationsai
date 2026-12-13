@@ -12,13 +12,16 @@ describe("device.ts atomic state transitions & RFC 8628 client_id binding + oaut
     );
 
     it("gates /approve and /deny updates on status='pending' with returning()", () => {
-        const pendingGuards = dev.match(/eq\(schema\.deviceCode\.status,\s*"pending"\)/g) ?? [];
+        const pendingGuards =
+            dev.match(/eq\(schema\.deviceCode\.status,\s*"pending"\)/g) ?? [];
         expect(pendingGuards.length).toBeGreaterThanOrEqual(2);
         expect(dev).toContain("Device code is no longer pending");
     });
 
     it("requires client_id match whenever device.clientId is set and atomically consumes approved rows", () => {
-        expect(dev).toContain("if (device.clientId && body.client_id !== device.clientId)");
+        expect(dev).toContain(
+            "if (device.clientId && body.client_id !== device.clientId)",
+        );
         expect(dev).toContain('eq(schema.deviceCode.status, "approved")');
         expect(dev).toContain("if (consumed.length !== 1)");
     });

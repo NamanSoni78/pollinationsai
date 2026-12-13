@@ -37,7 +37,9 @@ describe("pre-parse bodyLimit precedes resolveModel on the speech routes", () =>
     });
 
     it("caps at the documented 50 MB family ceiling (51 MiB gate)", () => {
-        const at = source.indexOf('message: "Speech request must be 50 MB or smaller."');
+        const at = source.indexOf(
+            'message: "Speech request must be 50 MB or smaller."',
+        );
         expect(at).toBeGreaterThan(-1);
         expect(source).toContain("maxSize: 51 * 1024 * 1024");
     });

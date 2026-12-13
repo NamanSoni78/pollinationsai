@@ -1,5 +1,7 @@
+import { UpstreamError } from "@shared/error.ts";
 import { describe, expect, it } from "vitest";
-
+import { isRetryableFallbackError } from "../../src/fallback.ts";
+import { throwImageError } from "../../src/image/handler.ts";
 import {
     CONTENT_POLICY_ERROR_CODE,
     CONTENT_POLICY_STATUS,
@@ -7,9 +9,6 @@ import {
     isContentPolicyViolation,
     providerErrorText,
 } from "../../src/image/utils/contentModeration.ts";
-import { UpstreamError } from "@shared/error.ts";
-import { isRetryableFallbackError } from "../../src/fallback.ts";
-import { throwImageError } from "../../src/image/handler.ts";
 
 /** Build a deeply nested `{"error": {"error": ... "x"}}` body iteratively. */
 function deepErrorBody(depth: number): string {
@@ -46,9 +45,9 @@ describe("providerErrorText behavior preservation", () => {
                 ),
             ),
         ).toBe(true);
-        expect(isAccountLevelBlock("Your resource has been temporarily blocked")).toBe(
-            true,
-        );
+        expect(
+            isAccountLevelBlock("Your resource has been temporarily blocked"),
+        ).toBe(true);
     });
 });
 
@@ -126,10 +125,8 @@ describe("providerErrorText depth cap (issue: deep provider error bodies must no
     });
 
     it("wide bodies (20,000 sibling keys) stay walkable", () => {
-        let obj: Record<string, unknown> = { message: "m" };
+        const obj: Record<string, unknown> = { message: "m" };
         for (let i = 0; i < 20_000; i++) obj[`k${i}`] = "v";
-        expect(() =>
-            providerErrorText(JSON.stringify(obj)),
-        ).not.toThrow();
+        expect(() => providerErrorText(JSON.stringify(obj))).not.toThrow();
     });
 });

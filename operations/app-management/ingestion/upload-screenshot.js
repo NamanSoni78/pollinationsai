@@ -54,7 +54,6 @@ function validateUploadedUrl(value) {
     return parsed;
 }
 
-
 async function main() {
     const { SCREENSHOT_URL, POLLINATIONS_API_KEY } = process.env;
     if (!SCREENSHOT_URL || !POLLINATIONS_API_KEY)
@@ -86,7 +85,7 @@ async function main() {
 
 if (require.main === module) {
     main().catch((error) => {
-    console.error(error.message);
+        console.error(error.message);
         process.exitCode = 1;
     });
 }

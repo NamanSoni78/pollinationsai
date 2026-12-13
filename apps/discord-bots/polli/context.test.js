@@ -214,7 +214,6 @@ test("each person gets at most the hourly limit, and the hour rolls", () => {
     assert.equal(allowed("ana"), true);
 });
 
-
 test("fetchAttachment enforces origin/path policy, redirect:error, image content-type, and streaming byte cap", async () => {
     let fetchCalls = 0;
     const rejectFetch = async () => {

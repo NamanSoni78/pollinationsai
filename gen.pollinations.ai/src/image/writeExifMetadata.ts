@@ -17,10 +17,7 @@ const MAX_EXIF_USER_COMMENT_CHARS = 4_096;
 /** Prompt fields are truncated to this length before the final backstop cap. */
 const MAX_EXIF_PROMPT_CHARS = 1_000;
 
-function buildUserComment(
-    safeParams: object,
-    resultMetadata: object,
-): string {
+function buildUserComment(safeParams: object, resultMetadata: object): string {
     const params = safeParams as Record<string, unknown>;
     const truncate = (value: unknown): unknown =>
         typeof value === "string" && value.length > MAX_EXIF_PROMPT_CHARS

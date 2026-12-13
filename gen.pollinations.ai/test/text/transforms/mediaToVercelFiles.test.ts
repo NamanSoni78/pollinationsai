@@ -57,9 +57,7 @@ describe("mediaToVercelFiles URL policy", () => {
             type: "text",
             text: expect.stringContaining("rejected") as string,
         } as never);
-        expect(
-            JSON.stringify(content),
-        ).not.toContain("169.254.169.254");
+        expect(JSON.stringify(content)).not.toContain("169.254.169.254");
     });
 
     it("rejects a localhost audio_url", async () => {

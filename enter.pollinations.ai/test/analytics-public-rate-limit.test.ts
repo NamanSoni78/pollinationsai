@@ -13,9 +13,7 @@ function loadPublicD1Routes(): string[] {
         new URL("../src/index.ts", import.meta.url),
         "utf8",
     );
-    const match = source.match(
-        /const PUBLIC_D1_ROUTES\s*=\s*\[([\s\S]*?)\];/,
-    );
+    const match = source.match(/const PUBLIC_D1_ROUTES\s*=\s*\[([\s\S]*?)\];/);
     assert.ok(match, "PUBLIC_D1_ROUTES declaration must exist in src/index.ts");
     return [...match[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
 }

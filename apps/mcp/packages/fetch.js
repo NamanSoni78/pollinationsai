@@ -34,7 +34,8 @@ export async function fetchText(url, body) {
         "User-Agent": "Pollinations-Packages/0.1 (hello@pollinations.ai)",
         ...(body === undefined ? {} : { "Content-Type": "application/json" }),
     };
-    const serializedBody = body === undefined ? undefined : JSON.stringify(body);
+    const serializedBody =
+        body === undefined ? undefined : JSON.stringify(body);
     let currentUrl = url;
 
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {

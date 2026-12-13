@@ -4,9 +4,9 @@ import {
     waitOnExecutionContext,
 } from "cloudflare:test";
 import type { Logger } from "@logtape/logtape";
-import { createTestApiKey } from "@shared/test/fixtures/index.ts";
 import { validator } from "@shared/middleware/validator.ts";
 import { CreateChatCompletionRequestSchema } from "@shared/schemas/openai.ts";
+import { createTestApiKey } from "@shared/test/fixtures/index.ts";
 import { Hono } from "hono";
 import type { RequestIdVariables } from "hono/request-id";
 import { describe, expect, it } from "vitest";
@@ -149,7 +149,9 @@ describe("pre-auth text cache caller partition", () => {
         expect(first.response.headers.get("Cache-Control")).not.toBe(
             "private, no-store",
         );
-        expect(await first.response.text()).toBe(JSON.stringify({ originHits: 1 }));
+        expect(await first.response.text()).toBe(
+            JSON.stringify({ originHits: 1 }),
+        );
         await first.wait();
 
         const second = await post(app, init);

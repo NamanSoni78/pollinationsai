@@ -89,8 +89,7 @@ describe("writeExifMetadata embedding limits", () => {
         );
 
         let bin = "";
-        for (let i = 0; i < out.length; i++)
-            bin += String.fromCharCode(out[i]);
+        for (let i = 0; i < out.length; i++) bin += String.fromCharCode(out[i]);
         const exif = load(bin);
         const userComment = exif.Exif?.[
             TagValues.ExifIFD.UserComment
@@ -112,8 +111,7 @@ describe("writeExifMetadata embedding limits", () => {
             {},
         );
         let bin = "";
-        for (let i = 0; i < out.length; i++)
-            bin += String.fromCharCode(out[i]);
+        for (let i = 0; i < out.length; i++) bin += String.fromCharCode(out[i]);
         const userComment = load(bin).Exif?.[
             TagValues.ExifIFD.UserComment
         ] as string;
@@ -135,8 +133,7 @@ describe("writeExifMetadata embedding limits", () => {
             { isMature: true },
         );
         let bin = "";
-        for (let i = 0; i < out.length; i++)
-            bin += String.fromCharCode(out[i]);
+        for (let i = 0; i < out.length; i++) bin += String.fromCharCode(out[i]);
         const parsed = JSON.parse(
             load(bin).Exif?.[TagValues.ExifIFD.UserComment] as string,
         );

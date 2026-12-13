@@ -36,11 +36,7 @@ const parseKeyIds = (ctx: HarnessContext): KeyIdsFile => {
     } catch {
         return { keys: {}, lossy: true };
     }
-    if (
-        typeof parsed !== "object" ||
-        parsed === null ||
-        Array.isArray(parsed)
-    )
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
         return { keys: {}, lossy: true };
     const keys: HarnessKeys = {};
     let lossy = false;

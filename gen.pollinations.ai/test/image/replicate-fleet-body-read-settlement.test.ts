@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { syncImageEnv } from "../../src/image/env.ts";
-import { callWanAPI } from "../../src/image/models/wanVideoModel.ts";
 import { callQwenImageAPI } from "../../src/image/models/qwenImageModel.ts";
+import { callWanAPI } from "../../src/image/models/wanVideoModel.ts";
 import type { ImageParams } from "../../src/image/params.ts";
 
 /**
@@ -15,7 +15,8 @@ import type { ImageParams } from "../../src/image/params.ts";
  * artifact GET returns a Response whose arrayBuffer() rejects.
  */
 
-const REPLICATE_PREDICTIONS = /^https:\/\/api\.replicate\.com\/v1\/models\/(.+)\/predictions$/;
+const REPLICATE_PREDICTIONS =
+    /^https:\/\/api\.replicate\.com\/v1\/models\/(.+)\/predictions$/;
 const VIDEO_URL = "https://video.example.com/wan-output.mp4";
 const IMAGE_URL = "https://image.example.com/qwen-output.jpg";
 
@@ -42,16 +43,17 @@ function succeedPredictionThenFailingBodyRead(
         .spyOn(globalThis, "fetch")
         .mockImplementation(async (url, init) => {
             const href = typeof url === "string" ? url : url.toString();
-            if (REPLICATE_PREDICTIONS.test(href) || href.includes("/v1/predictions")) {
+            if (
+                REPLICATE_PREDICTIONS.test(href) ||
+                href.includes("/v1/predictions")
+            ) {
                 void init;
                 return new Response(
                     JSON.stringify({
                         id: "pred-body-read-test",
                         status: "succeeded",
                         output:
-                            outputShape === "array"
-                                ? [outputUrl]
-                                : outputUrl,
+                            outputShape === "array" ? [outputUrl] : outputUrl,
                         metrics: { video_output_duration_seconds: 5 },
                     }),
                     { status: 200 },

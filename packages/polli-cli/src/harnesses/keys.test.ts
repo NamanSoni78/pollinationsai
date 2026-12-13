@@ -365,7 +365,6 @@ describe("harness models", () => {
     );
 });
 
-
 describe("harness key files with foreign shapes", () => {
     let home: string;
     let ctx: HarnessContext;
@@ -400,10 +399,7 @@ describe("harness key files with foreign shapes", () => {
         );
     };
     const readKeyFile = () =>
-        readFileSync(
-            join(home, ".pollinations", "harness-keys.json"),
-            "utf-8",
-        );
+        readFileSync(join(home, ".pollinations", "harness-keys.json"), "utf-8");
     const warnings = () => errors.filter((line) => line.includes("warn:"));
 
     it.each([
