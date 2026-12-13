@@ -46,6 +46,8 @@ export type ModelVariables = {
          * which is the default for every static and external community model.
          */
         cacheScope?: string;
+        /** Owner user ID when the resolved model or any alternate is private/owner-reserved. */
+        privateOwnerId?: string;
         /** Entry that serves the request when this model's upstream fails. */
         fallbackEntries?: GenerationModelEntry[];
     };
@@ -218,6 +220,20 @@ export async function resolveModelDefinition(
             candidate.communityEndpoint &&
             usesAgentRunToken(candidate.communityEndpoint),
     );
+    // Private community models and owner-reserved registry models are owner-only:
+    // mark them so caches never emit Cache-Control: public or share keys with public runs.
+    const privateEntry = entries.find((candidate) => {
+        const community = candidate.communityEndpoint;
+        const ownerUserId =
+            community?.visibility === "public"
+                ? undefined
+                : (community?.ownerUserId ?? candidate.definition.ownerUserId);
+        return ownerUserId !== undefined;
+    });
+    const privateOwnerId = privateEntry
+        ? (privateEntry.communityEndpoint?.ownerUserId ??
+          privateEntry.definition.ownerUserId)
+        : undefined;
     return {
         // A lone trailing comma ("a,") names one model, not a list.
         requested: ids.join(","),
@@ -228,6 +244,7 @@ export async function resolveModelDefinition(
             communityEndpoint: entry.communityEndpoint,
         }),
         ...(agent && { cacheScope: `agent:${agent.id}` }),
+        ...(privateOwnerId && { privateOwnerId }),
         ...(fallbackEntries.length > 0 && { fallbackEntries }),
     };
 }
