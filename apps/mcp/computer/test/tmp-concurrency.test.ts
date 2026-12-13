@@ -28,13 +28,33 @@ test("does not wipe /tmp while an overlapping sibling tool call is still active 
     } as never;
 
     const ac = new AbortController();
-    const pA = run(workspace, "call-a", { cwd: "/workspace" }, ac.signal, () => {});
-    const pB = run(workspace, "call-b", { cwd: "/workspace" }, ac.signal, () => {});
+    const pA = run(
+        workspace,
+        "call-a",
+        { cwd: "/workspace" },
+        ac.signal,
+        () => {},
+    );
+    const pB = run(
+        workspace,
+        "call-b",
+        { cwd: "/workspace" },
+        ac.signal,
+        () => {},
+    );
 
     await pB;
-    assert.equal(rmCalls.length, 0, "/tmp must not be wiped while call-a is still active");
+    assert.equal(
+        rmCalls.length,
+        0,
+        "/tmp must not be wiped while call-a is still active",
+    );
 
     releaseCallA();
     await pA;
-    assert.deepEqual(rmCalls, ["/tmp"], "/tmp must be wiped once all active calls finish");
+    assert.deepEqual(
+        rmCalls,
+        ["/tmp"],
+        "/tmp must be wiped once all active calls finish",
+    );
 });
