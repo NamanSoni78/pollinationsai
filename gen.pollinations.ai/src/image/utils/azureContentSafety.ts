@@ -86,7 +86,6 @@ async function analyzeContent(
             console.error(
                 "Azure Content Safety analysis error:",
                 response.status,
-                await readErrorPreview(response, MAX_ERROR_BODY_BYTES),
             );
             return SAFE_RESULT;
         }

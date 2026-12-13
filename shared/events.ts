@@ -77,14 +77,6 @@ export async function sendToTinybird(
         if (!response.ok) {
             log.error("Tinybird API error: status={status}", {
                 status: response.status,
-                error: await readResponseText(
-                    response,
-                    MAX_TINYBIRD_ERROR_BODY_BYTES,
-                    (total) =>
-                        new Error(
-                            `Tinybird error body exceeded ${total} bytes`,
-                        ),
-                ).catch(() => "(unreadable error body)"),
             });
         } else {
             // Drain/cancel the unused success body so the socket is released

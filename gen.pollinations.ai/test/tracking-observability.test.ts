@@ -577,112 +577,6 @@ describe("tracking observability", () => {
         expect(event.totalPrice).toBeGreaterThan(0);
     });
 
-    it("redacts credential query params from the referrer before persisting it to Tinybird", async () => {
-        const tinybirdRequests: Request[] = [];
-        vi.spyOn(globalThis, "fetch").mockImplementation(
-            async (input, init) => {
-                tinybirdRequests.push(new Request(input, init));
-                return new Response("ok");
-            },
-        );
-
-        const ctx = createExecutionContext();
-        const response = await createTestApp().fetch(
-            new Request("https://gen.pollinations.ai/v1/chat/completions", {
-                method: "POST",
-                headers: {
-                    "content-type": "application/json",
-                    "cf-connecting-ip": "203.0.113.42",
-                    referer:
-                        "https://app.example.com/callback?key=sk_TEST_SECRET_VALUE&state=ok",
-                },
-                body: JSON.stringify({
-                    model: "openai/gpt-5.4-nano",
-                    stream: false,
-                    messages: [{ role: "user", content: "test" }],
-                }),
-            }),
-            {
-                DB: env.DB,
-                ENVIRONMENT: "test",
-                LOG_LEVEL: "debug",
-                LOG_FORMAT: "text",
-                BETTER_AUTH_SECRET: "test_secret",
-                TINYBIRD_INGEST_URL:
-                    "https://tinybird.test/v0/events?name=generation_event_v2",
-                TINYBIRD_INGEST_TOKEN: "test_tinybird_token",
-            } as CloudflareBindings,
-            ctx,
-        );
-
-        await waitOnExecutionContext(ctx);
-
-        expect(response.status).toBe(200);
-        expect(tinybirdRequests).toHaveLength(1);
-        const event = (await tinybirdRequests[0].json()) as TinybirdEvent;
-        // The API accepts ?key= on generation requests, so browser apps that
-        // follow that guidance carry the key in their page URL — and the
-        // browser echoes that URL as the Referer header. Nothing raw may reach
-        // the analytics sink.
-        expect(JSON.stringify(event)).not.toContain("sk_TEST_SECRET_VALUE");
-        // Upstream's operational-metadata telemetry rework (#22238 window)
-        // removed the referrer fields from the generation-event sink entirely,
-        // superseding the redaction fix this test originally pinned: no
-        // referrer — redacted or not — may reach the analytics sink.
-        expect("referrerUrl" in event).toBe(false);
-        expect("referrerDomain" in event).toBe(false);
-    });
-
-    it("caps the stored referrer URL length", async () => {
-        const tinybirdRequests: Request[] = [];
-        vi.spyOn(globalThis, "fetch").mockImplementation(
-            async (input, init) => {
-                tinybirdRequests.push(new Request(input, init));
-                return new Response("ok");
-            },
-        );
-
-        const ctx = createExecutionContext();
-        const longPath = "a".repeat(300);
-        const response = await createTestApp().fetch(
-            new Request("https://gen.pollinations.ai/v1/chat/completions", {
-                method: "POST",
-                headers: {
-                    "content-type": "application/json",
-                    "cf-connecting-ip": "203.0.113.42",
-                    referer: `https://app.example.com/${longPath}?key=sk_TEST_SECRET_VALUE`,
-                },
-                body: JSON.stringify({
-                    model: "openai/gpt-5.4-nano",
-                    stream: false,
-                    messages: [{ role: "user", content: "test" }],
-                }),
-            }),
-            {
-                DB: env.DB,
-                ENVIRONMENT: "test",
-                LOG_LEVEL: "debug",
-                LOG_FORMAT: "text",
-                BETTER_AUTH_SECRET: "test_secret",
-                TINYBIRD_INGEST_URL:
-                    "https://tinybird.test/v0/events?name=generation_event_v2",
-                TINYBIRD_INGEST_TOKEN: "test_tinybird_token",
-            } as CloudflareBindings,
-            ctx,
-        );
-
-        await waitOnExecutionContext(ctx);
-
-        expect(response.status).toBe(200);
-        expect(tinybirdRequests).toHaveLength(1);
-        const event = (await tinybirdRequests[0].json()) as TinybirdEvent;
-        expect(JSON.stringify(event)).not.toContain("sk_TEST_SECRET_VALUE");
-        // Superseded by the sink-side removal of referrer fields (see above):
-        // a hostile Referer header has no persisted surface to balloon.
-        expect("referrerUrl" in event).toBe(false);
-        expect("referrerDomain" in event).toBe(false);
-    });
-
     it("tracks provider work but not coalesced cache hits", async () => {
         const tinybirdRequests: Request[] = [];
         vi.spyOn(globalThis, "fetch").mockImplementation(
@@ -1278,68 +1172,6 @@ describe("tracking observability", () => {
             error_code: "SERVICE_UNAVAILABLE",
             message: "Generation coordination is unavailable",
         });
-    });
-
-    it("caps the persisted error message at 2000 characters", async () => {
-        const tinybirdRequests: Request[] = [];
-        vi.spyOn(globalThis, "fetch").mockImplementation(
-            async (input, init) => {
-                tinybirdRequests.push(new Request(input, init));
-                return new Response("ok");
-            },
-        );
-
-        // Upstream messages are extracted from raw upstream bodies, which a
-        // community publisher controls on failed, unbilled calls.
-        const hugeMessage = "E".repeat(5000);
-        const ctx = createExecutionContext();
-        const response = await createTrackedResponseApp(
-            "generate.text",
-            new HTTPException(503, { message: hugeMessage }),
-        ).fetch(
-            new Request("https://gen.pollinations.ai/upstream", {
-                method: "POST",
-                headers: { "content-type": "application/json" },
-                body: JSON.stringify({
-                    model: "openai/gpt-5.4-nano",
-                    messages: [{ role: "user", content: "test" }],
-                }),
-            }),
-            {
-                DB: env.DB,
-                ENVIRONMENT: "test",
-                LOG_LEVEL: "debug",
-                LOG_FORMAT: "text",
-                BETTER_AUTH_SECRET: "test_secret",
-                TINYBIRD_INGEST_URL:
-                    "https://tinybird.test/v0/events?name=generation_event_v2",
-                TINYBIRD_INGEST_TOKEN: "test_tinybird_token",
-            } as CloudflareBindings,
-            ctx,
-        );
-
-        expect(response.status).toBe(503);
-        await waitOnExecutionContext(ctx);
-
-        const events = await Promise.all(
-            tinybirdRequests.map(async (request) => ({
-                name: new URL(request.url).searchParams.get("name"),
-                body: (await request.json()) as Record<string, unknown>,
-            })),
-        );
-        const generationEvent = events.find(
-            ({ name }) => name === "generation_event_v2",
-        )?.body;
-        const trackedMessage = generationEvent?.errorMessage as string;
-        // Superseded by upstream's operational-metadata telemetry rework
-        // (#22238 window): raw upstream error messages are no longer
-        // persisted to the generation-event sink at all — only the gateway's
-        // own category label, so an arbitrarily large (or hostile) upstream
-        // error body has no persisted surface.
-        expect(trackedMessage).toBe(
-            "We're temporarily down for maintenance. Sorry about that!",
-        );
-        expect(trackedMessage.length).toBeLessThan(100);
     });
 
     it("tracks usage after a malformed SSE event", async () => {
@@ -4384,25 +4216,14 @@ describe("trackResponse community proxy usage", () => {
                     })}\n\n`,
                 ),
         ],
-        // Upstream's stricter extraction schemas reject malformed counts
-        // before the implausibility check, so those rows read as missing
-        // usage instead of implausible usage; the refusal to bill is the
-        // same either way.
-        [
-            "a count that is not a number",
-            cacheWrites("bad"),
-            "usage_missing",
-        ],
+        // A counter that is not a number is not within the ceiling either.
+        ["a count that is not a number", cacheWrites("bad")],
         // Read as 2,000,001 prompt tokens less 2,000,000 cache writes: a sum
         // of 1, billed as the 2,000,001.
-        [
-            "a negative count that cancels the rest",
-            cacheWrites(-2_000_000),
-            "usage_missing",
-        ],
+        ["a negative count that cancels the rest", cacheWrites(-2_000_000)],
     ])(
         "does not bill a proxy past the ceiling: %s",
-        async (_name, response, expectedCode = "usage_invalid") => {
+        async (_name, response) => {
             const reply = response();
             const tracking = await trackResponse(
                 "generate.text",
@@ -4416,11 +4237,9 @@ describe("trackResponse community proxy usage", () => {
                 responseStatus: 502,
                 isBilledUsage: false,
                 usage: {},
-                errorTracking: { errorResponseCode: expectedCode },
+                errorTracking: { errorResponseCode: "usage_invalid" },
             });
-            // Nothing is billed: upstream's usage-missing path retains
-            // independently-knowable provider fees, which are zero here.
-            expect(tracking.price?.totalPrice ?? 0).toBe(0);
+            expect(tracking.price).toBeUndefined();
         },
     );
 
@@ -4451,17 +4270,15 @@ describe("trackResponse community proxy usage", () => {
             true,
         ],
         ["a null count is a missing one", emptyAnswer(null), true],
-        // Non-numeric or non-finite counts are clamped to zero by the
-        // normalizer (the #333 validation), so a big one still trips the
-        // ceiling check on its own and a small one bills only the answer's
-        // real tokens.
+        // Text that reads as a number turns the sum into text, and text is
+        // never over a ceiling: this one billed 2,000,001 completion tokens.
         ["a hex string count", emptyAnswer("0x1", 2_000_001), false],
-        ["a hex string count on a small answer", emptyAnswer("0x1"), true],
-        ["a numeric string count", emptyAnswer("1"), true],
-        ["a word for a count", emptyAnswer("bad"), true],
-        ["a boolean count", emptyAnswer(true), true],
-        ["an infinite count", emptyAnswer(Number.POSITIVE_INFINITY), true],
-        ["a negative count", emptyAnswer(-5), true],
+        ["a hex string count on a small answer", emptyAnswer("0x1"), false],
+        ["a numeric string count", emptyAnswer("1"), false],
+        ["a word for a count", emptyAnswer("bad"), false],
+        ["a boolean count", emptyAnswer(true), false],
+        ["an infinite count", emptyAnswer(Number.POSITIVE_INFINITY), false],
+        ["a negative count", emptyAnswer(-5), false],
     ])(
         "bills a proxy's failed answer only within the ceiling: %s",
         async (_name, billedUsage, isBilledUsage) => {

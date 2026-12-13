@@ -98,7 +98,6 @@ const textCacheAdapter: GenerationCacheAdapter = {
         // A keyed generation belongs to the key that paid for it: replay it
         // only to that caller, mirroring the agent-run partition below.
         if (cacheAuth) c.set("generationCachePrivate", true);
-        const isSingleUseRun = Boolean(cacheScope) || seed === -1;
         if (isSingleUseRun && variables.track?.streamRequested === true) {
             c.set("generationCacheSkipWrite", true);
         }
@@ -119,7 +118,7 @@ const textCacheAdapter: GenerationCacheAdapter = {
             ? scopedPartition
                 ? `private:${privateOwnerId}:${scopedPartition}`
                 : `private:${privateOwnerId}`
-            : basePartition;
+            : scopedPartition;
         const cacheVersions = [
             variables.model?.definition.cacheVersion,
             ...(variables.model?.fallbackEntries?.map(
