@@ -1,5 +1,6 @@
 import { env } from "cloudflare:test";
 import { UpstreamError } from "@shared/error.ts";
+import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
 import { IMAGE_SERVICES } from "@shared/registry/image.ts";
 import { modelInfoFromDefinition } from "@shared/registry/model-info.ts";
 import {
@@ -12,7 +13,12 @@ import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
 import type { CommunityModelRateLimiter } from "../src/durable-objects/CommunityModelRateLimiter.ts";
 import type { Env } from "../src/env.ts";
-import { type FallbackCandidate, withModelFallback } from "../src/fallback.ts";
+import {
+    type FallbackCandidate,
+    fallbackCandidates,
+    withModelFallback,
+} from "../src/fallback.ts";
+import { requireModelAttemptAccess } from "../src/utils/generation-access.ts";
 import { enforceModelRateLimit } from "../src/utils/model-rate-limit.ts";
 
 // Capacity-constrained models use a lower cap instead of the 60 RPM floor.
@@ -244,5 +250,142 @@ describe("model rate limiting", () => {
         await expect(stub.check(2)).resolves.toEqual({ allowed: true });
         await expect(stub.check(2)).resolves.toEqual({ allowed: true });
         await expect(stub.check(1)).resolves.toMatchObject({ allowed: false });
+    });
+
+    // A zero-priced listing (not free-catalog) whose declared fallback is a
+    // free-catalog model: the request set nothing aside, so the free model
+    // serves for free. It must pass the same gates as a direct ask.
+    it("gates a free-catalog fallback of an unpaid request through the minimum credit and the shared free pool", async () => {
+        const userId = `fallback-pool-${crypto.randomUUID()}`;
+        const zeroPricePaidOnly: ModelDefinition = {
+            ...free,
+            provider: "community",
+            publisher: "attacker",
+            paidOnly: true,
+            title: "Dead Proxy",
+        };
+        const model = {
+            requested: "community/attacker/deadproxy",
+            resolved: "community/attacker/deadproxy",
+            definition: zeroPricePaidOnly,
+            communityEndpoint: {
+                id: "community/attacker/deadproxy",
+                type: "proxy",
+                paidOnly: true,
+                perUserRpm: null,
+                modality: "text",
+                imagePricing: "request",
+            },
+            fallbackEntries: [
+                {
+                    id: "free-fallback",
+                    definition: free,
+                    communityEndpoint: undefined,
+                    eventType: "generate.text",
+                    supportedEndpoints: ["/openai"],
+                },
+            ],
+        } as never;
+        const app = new Hono<Env>();
+        app.get("/:pack", async (c) => {
+            const pack = Number(c.req.param("pack"));
+            c.set("auth", {
+                requireUser: () => ({ id: userId }),
+                user: { id: userId, tierBalance: 0, packBalance: pack },
+                apiKey: { id: "key" },
+            } as never);
+            c.set("model", model);
+            c.set("attemptCost", (() => 0) as never);
+            c.set("balance", {
+                getBalance: async () => ({ tierBalance: 0, packBalance: pack }),
+            } as never);
+            const chain = fallbackCandidates(c.var.model as never);
+            await requireModelAttemptAccess(c, chain[0]);
+            await requireModelAttemptAccess(c, chain[chain.length - 1]);
+            return c.text(`served by ${chain[chain.length - 1].id}`);
+        });
+        app.onError((error, c) =>
+            c.text(
+                error.message,
+                error instanceof PaymentRequiredError
+                    ? error.status
+                    : (error instanceof UpstreamError && error.status) || 500,
+            ),
+        );
+        const get = (pack: number) => app.request(`/${pack}`, {}, env);
+
+        // Below the free models' minimum credit, the fallback serving is
+        // refused before any free slot is consumed.
+        const floor = await get(0.000001);
+        expect(floor.status).toBe(402);
+        expect(await floor.text()).toContain("at least $0.10");
+        // With credit, the shared free pool limits the fallback like a
+        // direct ask: five serve, the sixth is refused.
+        for (let i = 0; i < 5; i++) {
+            const served = await get(0.5);
+            expect(served.status).toBe(200);
+            expect(await served.text()).toBe("served by free-fallback");
+        }
+        const sixth = await get(0.5);
+        expect(sixth.status).toBe(429);
+        expect(await sixth.text()).toContain("across all free models");
+    });
+
+    it("keeps a paid purchase serving through a free-catalog fallback without the free pool", async () => {
+        const userId = `paid-fallback-${crypto.randomUUID()}`;
+        const paidPrimary: ModelDefinition = {
+            ...free,
+            cost: { promptTextTokens: 1 },
+            paidOnly: true,
+        };
+        const model = {
+            requested: "paid",
+            resolved: "paid",
+            definition: paidPrimary,
+            communityEndpoint: undefined,
+            fallbackEntries: [
+                {
+                    id: "free-fallback",
+                    definition: free,
+                    communityEndpoint: undefined,
+                    eventType: "generate.text",
+                    supportedEndpoints: ["/openai"],
+                },
+            ],
+        } as never;
+        const app = new Hono<Env>();
+        app.get("/:key", async (c) => {
+            c.set("auth", {
+                requireUser: () => ({ id: userId }),
+                user: { id: userId, tierBalance: 0, packBalance: 1 },
+                apiKey: { id: c.req.param("key") },
+            } as never);
+            c.set("model", model);
+            // The primary's reservation: this request is a paid purchase.
+            c.set("walletHold", {
+                id: "hold-1",
+                bucket: "pack",
+                amount: 1,
+            } as never);
+            c.set("attemptCost", (() => 0) as never);
+            c.set("balance", {
+                getBalance: async () => ({ tierBalance: 0, packBalance: 1 }),
+            } as never);
+            const chain = fallbackCandidates(c.var.model as never);
+            await requireModelAttemptAccess(c, chain[0]);
+            await requireModelAttemptAccess(c, chain[chain.length - 1]);
+            expect(c.var.freeModelAdmitted).toBeUndefined();
+            return c.text("served by the paid purchase");
+        });
+        app.onError((error, c) => c.text(error.message, 500));
+        // Far past the shared 5 RPM ceiling, the purchase keeps serving.
+        for (let i = 0; i < 10; i++) {
+            const served = await app.request(
+                `/${crypto.randomUUID()}`,
+                {},
+                env,
+            );
+            expect(await served.text()).toBe("served by the paid purchase");
+        }
     });
 });
