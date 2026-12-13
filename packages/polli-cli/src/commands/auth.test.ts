@@ -1,4 +1,3 @@
-import { validateVerificationUrl } from "./auth.js";
 import open from "open";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -7,7 +6,12 @@ import {
     setKeyOverride,
 } from "../lib/config.js";
 import { ExitSignal, setOutputMode } from "../lib/output.js";
-import { authCommand, loginWithDeviceFlow, showAuthStatus } from "./auth.js";
+import {
+    authCommand,
+    loginWithDeviceFlow,
+    showAuthStatus,
+    validateVerificationUrl,
+} from "./auth.js";
 
 vi.mock("../lib/config.js", async (importOriginal) => {
     const actual = await importOriginal<typeof import("../lib/config.js")>();

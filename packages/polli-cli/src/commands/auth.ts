@@ -194,7 +194,10 @@ export function validateVerificationUrl(
     if (
         typeof rawUrl !== "string" ||
         rawUrl.length === 0 ||
-        /[\x00-\x1f\x7f]/.test(rawUrl)
+        Array.from(rawUrl).some((ch) => {
+            const c = ch.charCodeAt(0);
+            return c <= 0x1f || c === 0x7f;
+        })
     ) {
         throw new Error("Invalid verification URL returned by server");
     }
