@@ -54,6 +54,10 @@ function mediaCacheAdapter(config: MediaCacheConfig): GenerationCacheAdapter {
                     cacheUrl.searchParams.delete(key);
                 }
             }
+            const privateOwnerId = variables.model?.privateOwnerId;
+            if (privateOwnerId) {
+                c.set("generationCachePrivate", true);
+            }
             if (variables.model?.requested.includes(",")) {
                 c.set("generationCachePrivate", true);
                 cacheUrl.searchParams.set(
@@ -89,6 +93,7 @@ function mediaCacheAdapter(config: MediaCacheConfig): GenerationCacheAdapter {
                 c.req.header(SAFETY_HEADER_NAME),
                 getRequiredSafetyFeatures(variables.model),
                 variables.model?.definition.cacheVersion,
+                privateOwnerId ? `private:${privateOwnerId}` : undefined,
             );
         },
         async get(c, cacheKey) {
