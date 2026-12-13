@@ -4773,7 +4773,10 @@ test("throttles Stripe API amplification on the session-authenticated read route
     // GET /billing fans out into the full live-read set (customers.retrieve,
     // paymentMethods.retrieve, listPaymentMethods, listTaxIds).
     const customer = mockCustomer("cus_read_throttle");
-    const paymentMethod = mockCardPaymentMethod("pm_read_throttle", customer.id);
+    const paymentMethod = mockCardPaymentMethod(
+        "pm_read_throttle",
+        customer.id,
+    );
     customer.invoice_settings.default_payment_method = paymentMethod.id;
     mocks.stripe.state.customers.push(customer);
     mocks.stripe.state.paymentMethods.push(paymentMethod);
