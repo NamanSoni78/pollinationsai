@@ -135,7 +135,6 @@ export function threadName(text) {
     return line.length > 80 ? `${line.slice(0, 77)}...` : line;
 }
 
-
 export const MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024;
 export const MAX_ATTACHMENT_BATCH_BYTES = 20 * 1024 * 1024;
 export const ATTACHMENT_FETCH_TIMEOUT_MS = 15_000;
@@ -174,7 +173,9 @@ export async function fetchAttachment(
         parsed.pathname === "/.." ||
         parsed.pathname.includes("..")
     ) {
-        throw new Error("Attachment URL must point to a media.pollinations.ai file");
+        throw new Error(
+            "Attachment URL must point to a media.pollinations.ai file",
+        );
     }
 
     const response = await fetchImpl(parsed.href, {
@@ -183,14 +184,18 @@ export async function fetchAttachment(
     });
     try {
         if (!response.ok) {
-            throw new Error(`Attachment fetch returned HTTP ${response.status}`);
+            throw new Error(
+                `Attachment fetch returned HTTP ${response.status}`,
+            );
         }
         const contentType = (response.headers.get("content-type") ?? "")
             .split(";")[0]
             .trim()
             .toLowerCase();
         if (!contentType.startsWith("image/")) {
-            throw new Error(`Unsupported attachment Content-Type: ${contentType || "missing"}`);
+            throw new Error(
+                `Unsupported attachment Content-Type: ${contentType || "missing"}`,
+            );
         }
         const declared = Number(response.headers.get("content-length"));
         if (Number.isFinite(declared) && declared > maxBytes) {
@@ -211,7 +216,13 @@ export async function fetchAttachment(
                     await reader.cancel();
                     throw new Error(`Attachment exceeds ${maxBytes} bytes`);
                 }
-                chunks.push(Buffer.from(value.buffer, value.byteOffset, value.byteLength));
+                chunks.push(
+                    Buffer.from(
+                        value.buffer,
+                        value.byteOffset,
+                        value.byteLength,
+                    ),
+                );
             }
         } finally {
             reader.releaseLock();
