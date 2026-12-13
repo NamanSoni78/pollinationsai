@@ -1,8 +1,9 @@
 import { SELF } from "cloudflare:test";
 import { expect, test } from "vitest";
-import { createDocsRoutes } from "../src/routes/docs.ts";
 import { api } from "../src/api.ts";
 import type { Env } from "../src/env.ts";
+import { createDocsRoutes } from "../src/routes/docs.ts";
+
 // The schema generator must not be rebuilt from scratch on every request.
 // hono-openapi's openAPIRouteHandler memoizes the generated spec in a closure
 // variable — but only if the handler is constructed once at module scope.
@@ -27,7 +28,6 @@ function instrumentRouter(apiRouter: typeof api): () => number {
     });
     return () => walkCount;
 }
-
 
 /**
  * Minimal env for docs.request(): describeRoute `hide` callbacks in the
@@ -75,7 +75,5 @@ test("generate-schema response sets a public Cache-Control header", async () => 
         { redirect: "manual" },
     );
     expect(response.status).toBe(200);
-    expect(response.headers.get("Cache-Control")).toBe(
-        "public, max-age=3600",
-    );
+    expect(response.headers.get("Cache-Control")).toBe("public, max-age=3600");
 });
