@@ -588,7 +588,8 @@ describe("tracking observability", () => {
                 headers: {
                     "content-type": "application/json",
                     "cf-connecting-ip": "203.0.113.42",
-                    referer: "https://app.example.com/callback?key=sk_TEST_SECRET_VALUE&state=ok",
+                    referer:
+                        "https://app.example.com/callback?key=sk_TEST_SECRET_VALUE&state=ok",
                 },
                 body: JSON.stringify({
                     model: "openai/gpt-5.4-nano",
