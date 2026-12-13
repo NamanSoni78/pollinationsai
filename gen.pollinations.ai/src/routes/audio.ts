@@ -25,7 +25,7 @@ import {
     PROVIDER_BILLING_HEADERS,
 } from "@shared/registry/usage-headers.ts";
 import { readResponseBytes } from "@shared/response-bytes.ts";
-import { type SafeValue, SafeSchema } from "@shared/schemas/safety.ts";
+import { SafeSchema, type SafeValue } from "@shared/schemas/safety.ts";
 import { validateUserMediaUrl } from "@shared/user-media-url.ts";
 import {
     errorResponseDescriptions,
@@ -3944,7 +3944,6 @@ export function resolveAudioDuration(
     return duration;
 }
 
-
 const MAX_COMPOSITION_PLAN_DEPTH = 16;
 const MAX_COMPOSITION_PLAN_STRINGS = 256;
 
@@ -3982,11 +3981,7 @@ export function chunkPlanTextsForSafety(
     return chunks;
 }
 
-function collectNestedStrings(
-    value: unknown,
-    out: string[],
-    depth = 0,
-): void {
+function collectNestedStrings(value: unknown, out: string[], depth = 0): void {
     if (depth > MAX_COMPOSITION_PLAN_DEPTH) {
         throw new HTTPException(400, {
             message: "composition_plan exceeds maximum nesting depth",
@@ -4072,15 +4067,21 @@ async function applySafetyToAudioFields(
     }
     let idx = 0;
     const text = coreSafe[idx++];
-    const instructions = hasInstructions ? coreSafe[idx++] : fields.instructions;
+    const instructions = hasInstructions
+        ? coreSafe[idx++]
+        : fields.instructions;
     const negativePrompt = hasNegativePrompt
         ? coreSafe[idx++]
         : fields.negativePrompt;
     const compositionPlan =
         fields.compositionPlan !== undefined
-            ? replaceNestedStrings(fields.compositionPlan, [...coreSafe, ...planSafe], {
-                  index: coreSafe.length,
-              })
+            ? replaceNestedStrings(
+                  fields.compositionPlan,
+                  [...coreSafe, ...planSafe],
+                  {
+                      index: coreSafe.length,
+                  },
+              )
             : undefined;
     return { text, instructions, negativePrompt, compositionPlan };
 }

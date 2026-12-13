@@ -51,7 +51,10 @@ describe("applySafetyToAudioFields scans core fields and plan strings separately
     it("issues the core-field call and the chunked plan calls", () => {
         const at = source.indexOf("async function applySafetyToAudioFields");
         expect(at).toBeGreaterThan(-1);
-        const body = source.slice(at, source.indexOf("async function", at + 10));
+        const body = source.slice(
+            at,
+            source.indexOf("async function", at + 10),
+        );
         expect(body).toContain("applySafetyToInput(c, coreTexts, safe)");
         expect(body).toContain("chunkPlanTextsForSafety(planTexts)");
         expect(body).toContain("applySafetyToInput(c, chunk, safe)");
