@@ -16,7 +16,8 @@ type Event = { type: string; [key: string]: unknown };
 function sseChunks(...frames: string[]): ReadableStream<Uint8Array> {
     return new ReadableStream({
         start(controller) {
-            for (const frame of frames) controller.enqueue(encoder.encode(frame));
+            for (const frame of frames)
+                controller.enqueue(encoder.encode(frame));
             controller.close();
         },
     });
