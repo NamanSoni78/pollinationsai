@@ -201,7 +201,9 @@ export async function copyRewardsToTinybird(
                         total += value.byteLength;
                         if (total > MAX_TINYBIRD_JSON_BYTES) {
                             await reader.cancel().catch(() => undefined);
-                            throw new Error("Tinybird ingest response exceeded 64 KiB limit");
+                            throw new Error(
+                                "Tinybird ingest response exceeded 64 KiB limit",
+                            );
                         }
                         raw += decoder.decode(value, { stream: true });
                     }
