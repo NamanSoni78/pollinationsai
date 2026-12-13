@@ -41,9 +41,7 @@ function isControlTokenPrefixAt(text: string, start: number): boolean {
         if (length >= token.length) continue;
         let matches = true;
         for (let offset = 0; offset < length; offset += 1) {
-            if (
-                text.charCodeAt(start + offset) !== token.charCodeAt(offset)
-            ) {
+            if (text.charCodeAt(start + offset) !== token.charCodeAt(offset)) {
                 matches = false;
                 break;
             }
