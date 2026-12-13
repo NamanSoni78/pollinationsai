@@ -158,9 +158,7 @@ export async function abortUnsettledPurchase(
             )
             .bind(id),
         db
-            .prepare(
-                "DELETE FROM apikey WHERE id = ? AND pollen_balance = 0",
-            )
+            .prepare("DELETE FROM apikey WHERE id = ? AND pollen_balance = 0")
             .bind(keyId),
     ]);
 }
