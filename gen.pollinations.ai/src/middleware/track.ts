@@ -845,7 +845,8 @@ export async function trackResponse(
                       input: { ...pricingInput, ...billed?.billedPricingInput },
                   })
                 : undefined;
-        const price = billing && capCommunityPrice(quotedBy, billing.price);
+        const price =
+            billing && capCommunityPrice(quotedBy, candidate, billing.price);
         if (!usage || !billing || !price) {
             return notBilled({
                 modelUsed,
@@ -1027,7 +1028,7 @@ export async function trackResponse(
         output: modelUsage.output,
         input: billingInput,
     });
-    const price = capCommunityPrice(quotedBy, uncappedPrice);
+    const price = capCommunityPrice(quotedBy, candidate, uncappedPrice);
     if (!price) {
         return invalidUsage();
     }
@@ -1091,18 +1092,23 @@ function isImplausibleProxyUsage(
     );
 }
 
-// A call priced at a community listing, whether the listing or one of its
-// fallbacks served it, is charged at most MAX_COMMUNITY_CALL_PRICE: inflated
-// usage costs the caller no more, and a long honest call is still paid for.
-// Every part is scaled alike so the parts still add up. A price that is not
-// a finite number of at least zero is not charged at all.
+// A community proxy reports its own usage, so a call one serves is charged
+// at most MAX_COMMUNITY_CALL_PRICE: inflated usage costs the caller no more,
+// and a long honest call is still paid for. Every part is scaled alike so
+// the parts still add up. A first-party fallback reports trusted usage and
+// serves at the listing's full price, which staticFallbackRejection keeps at
+// or above the served model's cost, so capping it too would leave the
+// platform paying that cost. A price that is not a finite number of at
+// least zero is not charged at all.
 function capCommunityPrice(
     quotedBy: ModelDefinition,
+    candidate: FallbackCandidate,
     price: UsagePrice,
 ): UsagePrice | undefined {
     if (quotedBy.provider !== "community") return price;
     const total = price.totalPrice;
     if (!Number.isFinite(total) || total < 0) return undefined;
+    if (candidate.communityEndpoint?.type !== "proxy") return price;
     if (total <= MAX_COMMUNITY_CALL_PRICE) return price;
     const scale = MAX_COMMUNITY_CALL_PRICE / total;
     return {

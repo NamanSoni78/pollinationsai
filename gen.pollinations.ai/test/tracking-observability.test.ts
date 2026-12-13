@@ -4388,13 +4388,29 @@ describe("trackResponse community proxy usage", () => {
         },
     );
 
-    // A fallback serves at the listing's prices, so the ceiling holds too.
-    it("bills a fallback's answer up to the listing's price ceiling", async () => {
+    // A first-party fallback serves at the listing's prices, which
+    // staticFallbackRejection keeps at or above its own cost, so the caller
+    // pays them in full: the $1 ceiling covers self-reported proxy usage
+    // only, and capping here would leave us paying the provider's cost.
+    it("bills a first-party fallback's answer at the listing's full price", async () => {
         const tracking = await trackResponse(
             "generate.text",
             requestFor(pricey),
             json({ "x-usage-completion-text-tokens": "10000" }),
             candidateFixture(),
+        );
+        expect(tracking.isBilledUsage).toBe(true);
+        expect(tracking.price?.totalPrice).toBe(2);
+    });
+
+    // A community proxy fallback reports its own usage like the listing
+    // itself, so the ceiling holds for it too.
+    it("bills a proxy fallback's answer up to the quoted listing's ceiling", async () => {
+        const tracking = await trackResponse(
+            "generate.text",
+            requestFor(pricey),
+            json({ "x-usage-completion-text-tokens": "10000" }),
+            served(proxy),
         );
         expect(tracking.isBilledUsage).toBe(true);
         expect(tracking.price?.totalPrice).toBe(1);
