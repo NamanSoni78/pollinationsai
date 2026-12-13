@@ -220,7 +220,8 @@ async function loadVendorJournals(env: DriveEnv, signal: AbortSignal) {
         const nextToken = page.nextPageToken ?? "";
         if (nextToken && seenPageTokens.has(nextToken)) {
             throw new HTTPException(502, {
-                message: "Vendor journal listing returned a repeated page token",
+                message:
+                    "Vendor journal listing returned a repeated page token",
             });
         }
         if (nextToken) seenPageTokens.add(nextToken);
