@@ -356,12 +356,10 @@ export async function peekResponsePrefix(
 }
 
 // A failed call of our own is never the caller's fault: their key was fine.
-async function upstreamError(response: Response) {
-    const detail = (
-        await readResponsePrefix(response, MAX_UPSTREAM_ERROR_BYTES)
-    ).slice(0, 300);
+async function upstreamError(response: Response, operation = "request") {
+    await response.body?.cancel().catch(() => {});
     return new HTTPException(502, {
-        message: `E2B returned ${response.status}: ${detail}`,
+        message: `E2B ${operation} failed (${response.status})`,
     });
 }
 
@@ -467,14 +465,10 @@ async function rollbackUnpaidSandbox(
     if (hold) {
         try {
             await releaseHold(c, hold);
-        } catch (error) {
+        } catch {
             c.var.log.error(
-                "Failed to release wallet hold {holdId} for sandbox {id}: {error}",
-                {
-                    holdId: hold.id,
-                    id,
-                    error: String(error),
-                },
+                "Failed to release wallet hold {holdId} for sandbox {id}",
+                { holdId: hold.id, id },
             );
         }
     }
@@ -493,11 +487,11 @@ async function rollbackUnpaidSandbox(
         if (!removed.ok && removed.status !== 404)
             throw await upstreamError(removed);
         await capacity(c).stopped(id);
-    } catch (error) {
-        c.var.log.error(
-            "Cleanup failed after sandbox {operation} for {id}: {error}",
-            { operation, id, error: String(error) },
-        );
+    } catch {
+        c.var.log.error("Cleanup failed after sandbox {operation} for {id}", {
+            operation,
+            id,
+        });
     }
 }
 
@@ -709,7 +703,7 @@ async function extendLease(
                 `/sandboxes/${sandbox.sandboxID}/pause`,
                 { method: "POST" },
             );
-            if (!pause.ok) throw await upstreamError(pause);
+            if (!pause.ok) throw await upstreamError(pause, "pause");
         } catch (error) {
             await rollbackUnpaidSandbox(c, sandbox.sandboxID, hold, "resume");
             throw error;
@@ -830,14 +824,14 @@ function noteRequestActivity(
     sandboxID: string,
 ) {
     ctx.waitUntil(
-        noteActivity(env, sandboxID).catch(async (error) => {
+        noteActivity(env, sandboxID).catch(async () => {
             await ensureConfigured({
                 level: env.LOG_LEVEL || "debug",
                 format: env.LOG_FORMAT || "text",
             });
             getLogger(["gen", "sandbox-activity"]).warn(
-                "Recording activity for sandbox {sandboxID} failed: {error}",
-                { sandboxID, error: String(error) },
+                "Recording activity for sandbox {sandboxID} failed",
+                { sandboxID },
             );
         }),
     );
@@ -874,9 +868,8 @@ async function logIn(c: E2bContext, sandbox: CreatedSandbox) {
         },
     );
     if (!created.ok) {
-        throw new Error(
-            `Key creation returned ${created.status}: ${(await created.text()).slice(0, 300)}`,
-        );
+        await created.body?.cancel().catch(() => {});
+        throw new Error(`Key creation returned ${created.status}`);
     }
     const { key, id } = await created.json<{ key: string; id: string }>();
     // polli keeps a staging login apart from a production one.
@@ -1028,14 +1021,9 @@ const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
             if (template) {
                 try {
                     notice = await logIn(c, created);
-                } catch (error) {
+                } catch {
                     // The sandbox still works; `polli auth login` in it logs in.
-                    c.var.log.error("Sandbox login failed: {error}", {
-                        error:
-                            error instanceof Error
-                                ? error.message
-                                : String(error),
-                    });
+                    c.var.log.error("Sandbox login failed");
                 }
             }
             return c.json({ ...servedByGen(c.env, created), notice }, 201);
@@ -1661,14 +1649,14 @@ export const servePort = (
     target: { port: number; sandboxID: string },
 ) =>
     // It runs outside Hono, so nothing else turns an error into a response.
-    forwardPort(request, env, ctx, target).catch(async (error) => {
+    forwardPort(request, env, ctx, target).catch(async () => {
         await ensureConfigured({
             level: env.LOG_LEVEL || "debug",
             format: env.LOG_FORMAT || "text",
         });
         getLogger(["gen", "sandbox-port"]).error(
-            "Serving port {port} of sandbox {sandboxID} failed: {error}",
-            { ...target, error: String(error) },
+            "Serving port {port} of sandbox {sandboxID} failed",
+            target,
         );
         return portRefusal(502, "This sandbox could not be reached.");
     });
@@ -1967,7 +1955,8 @@ export async function keepSandboxes(
               ];
         const failed = responses.find((response) => !response.ok);
         if (!failed) return;
-        const why = `${failed.status} ${(await failed.text()).slice(0, 300)}`;
+        await failed.body?.cancel().catch(() => {});
+        const why = `HTTP ${failed.status}`;
         // A key that cannot pay, or may no longer run sandboxes, ends the
         // keep. Anything else is tried again next time.
         if (failed.status === 402 || failed.status === 403) {
@@ -1978,11 +1967,9 @@ export async function keepSandboxes(
     const kept = await db.select().from(sandboxKeep);
     await Promise.all(
         kept.map((row) =>
-            keep(row).catch((error) =>
-                log.error("Keeping sandbox {sandboxID} failed: {error}", {
+            keep(row).catch(() =>
+                log.error("Keeping sandbox {sandboxID} failed", {
                     sandboxID: row.sandboxId,
-                    error:
-                        error instanceof Error ? error.message : String(error),
                 }),
             ),
         ),

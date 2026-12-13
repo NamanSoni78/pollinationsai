@@ -10,7 +10,7 @@ const http = require("node:http");
 const { POLLINATIONS_API_KEY } = process.env;
 const MODEL = "openai/gpt-6-luna";
 const MAX_REQUESTS = 60;
-const MAX_BODY_BYTES = 2 * 1024 * 1024;
+const MAX_BODY_BYTES = 32 * 1024 * 1024; // Gen's /v1/messages limit.
 const UPSTREAM_TIMEOUT_MS = 120_000;
 let requests = 0;
 
@@ -39,24 +39,17 @@ const server = http.createServer(async (req, res) => {
             res.writeHead(403).end();
             return;
         }
-        const rawBody = await readBoundedBody(req, MAX_BODY_BYTES);
-        if (rawBody === null) {
-            res.writeHead(413).end();
-            req.destroy();
-            return;
+        const chunks = [];
+        let size = 0;
+        for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+            size += chunk.length;
+            if (size > MAX_BODY_BYTES) {
+                res.writeHead(413, { Connection: "close" }).end();
+                return;
+            }
+            chunks.push(chunk);
         }
-        let parsed;
-        try {
-            parsed = JSON.parse(rawBody);
-        } catch {
-            res.writeHead(400).end();
-            return;
-        }
-        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-            res.writeHead(400).end();
-            return;
-        }
-        const body = { ...parsed, model: MODEL };
+        const body = { ...JSON.parse(Buffer.concat(chunks)), model: MODEL };
         const beta = req.headers["anthropic-beta"];
         const upstream = await fetch(
             "https://gen.pollinations.ai/v1/messages",

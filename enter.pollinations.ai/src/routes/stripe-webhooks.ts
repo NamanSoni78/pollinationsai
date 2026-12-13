@@ -127,10 +127,9 @@ async function recordCardFingerprintFromCharge({
             cardFingerprint: snapshot.cardFingerprint,
             createdAt: event.created ? event.created * 1000 : Date.now(),
         });
-    } catch (err) {
+    } catch {
         console.error(
-            `Failed to record Stripe card fingerprint for event ${event.id}:`,
-            err,
+            `Failed to record Stripe card fingerprint for event ${event.id}`,
         );
     }
 }
@@ -164,10 +163,9 @@ async function fetchChargeForPaymentIntent(
         const lc = pi.latest_charge;
         if (lc && typeof lc !== "string") return lc;
         return null;
-    } catch (err) {
+    } catch {
         console.error(
-            `Failed to retrieve PaymentIntent ${piId} for payment method details:`,
-            err,
+            `Failed to retrieve PaymentIntent ${piId} for payment method details`,
         );
         return null;
     }
@@ -363,9 +361,13 @@ async function sendStripeEventToTinybird(
         } else {
             await response.body?.cancel().catch(() => {});
         }
-    } catch (error) {
-        console.error("Error sending Stripe event to Tinybird:", error);
+    } catch {
+        logStripeIngestFailure();
     }
+}
+
+function logStripeIngestFailure() {
+    console.error("Failed to send Stripe event to Tinybird");
 }
 
 function checkoutSessionEventData(
@@ -426,9 +428,7 @@ function emitCheckoutSessionAnalytics(
                         amount: result.presentmentAmount ?? 0,
                     },
                 ),
-            ).catch((err) =>
-                console.error("TinyBird Stripe send failed:", err),
-            ),
+            ).catch(logStripeIngestFailure),
         );
     } else {
         console.error(failureLabel, result.message);
@@ -498,7 +498,7 @@ function emitPaymentIntentAnalytics(
                 livemode: event.livemode,
                 payload: event,
             });
-        })().catch((err) => console.error("TinyBird Stripe send failed:", err)),
+        })().catch(logStripeIngestFailure),
     );
 }
 
@@ -537,7 +537,6 @@ const handleCheckoutSessionCompleted = async (
     if (!pack) {
         console.error("Missing or invalid pack in checkout session:", {
             sessionId: session.id,
-            packKey,
         });
         return {
             success: false,
@@ -556,7 +555,7 @@ const handleCheckoutSessionCompleted = async (
         .limit(1);
 
     if (!user) {
-        console.error("User not found:", userId);
+        console.error("User not found for checkout session:", session.id);
         return { success: false, message: "User not found" };
     }
 

@@ -82,14 +82,8 @@ const textCacheAdapter: GenerationCacheAdapter = {
                           | { seed?: number }
                           | undefined
                   )?.seed;
-        const cacheScope = variables.model?.cacheScope;
-        const privateOwnerId = variables.model?.privateOwnerId;
-        const isSingleUseRun = Boolean(cacheScope) || seed === -1;
-        if (
-            variables.model?.requested?.includes(",") ||
-            isSingleUseRun ||
-            privateOwnerId
-        ) {
+        const listScope = callerListCacheScope(variables.auth, variables.model);
+        if (listScope || seed === -1) {
             c.set("generationCachePrivate", true);
         }
         if (isSingleUseRun && variables.track?.streamRequested === true) {
@@ -110,16 +104,9 @@ const textCacheAdapter: GenerationCacheAdapter = {
             ? `${cacheScope}:key:${variables.auth?.apiKey?.id ?? "anonymous"}:run:${c.var.requestId}`
             : seed === -1
               ? `random-seed:${crypto.randomUUID()}`
-              : variables.model?.requested?.includes(",")
-                ? `caller-list:${callerListCacheScope(variables.auth, variables.model)}`
-                : cacheAuth
-                  ? `caller:${cacheAuth}`
-                  : undefined;
-        const partition = privateOwnerId
-            ? basePartition
-                ? `private:${privateOwnerId}:${basePartition}`
-                : `private:${privateOwnerId}`
-            : basePartition;
+              : listScope
+                ? `caller-list:${listScope}`
+                : undefined;
         const cacheVersions = [
             variables.model?.definition.cacheVersion,
             ...(variables.model?.fallbackEntries?.map(
