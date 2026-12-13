@@ -57,7 +57,9 @@ test("d1-calls normalizes placeholder lists before caching and bounds queryIds/s
             for (let n = 2; n <= 1501; n++) {
                 const placeholders = new Array(n).fill("?").join(", ");
                 await db
-                    .prepare(`SELECT id FROM apikey WHERE id IN (${placeholders})`)
+                    .prepare(
+                        `SELECT id FROM apikey WHERE id IN (${placeholders})`,
+                    )
                     .all();
             }
             const afterInVariants = getQueryIdCacheStats();
@@ -69,7 +71,9 @@ test("d1-calls normalizes placeholder lists before caching and bounds queryIds/s
 
             // 2. 1500 genuinely distinct SQL shapes must be capped at MAX_CACHED_QUERY_IDS
             for (let i = 0; i < 1500; i++) {
-                await db.prepare(`SELECT col_${i} FROM t_${i} WHERE id = ?`).all();
+                await db
+                    .prepare(`SELECT col_${i} FROM t_${i} WHERE id = ?`)
+                    .all();
             }
         },
     );
