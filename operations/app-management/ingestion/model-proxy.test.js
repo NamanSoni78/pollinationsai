@@ -79,7 +79,7 @@ test("refuses other paths and methods without calling upstream", async () => {
 
 test("rejects oversized request bodies and non-object JSON payloads without calling upstream", async () => {
     calls.length = 0;
-    const huge = JSON.stringify({ messages: [{ content: "a".repeat(2 * 1024 * 1024 + 1024) }] });
+    const huge = JSON.stringify({ messages: [{ content: "a".repeat(32 * 1024 * 1024 + 1024) }] });
     assert.equal((await send("/v1/messages", "POST", huge)).status, 413);
     assert.equal((await send("/v1/messages", "POST", "[]")).status, 400);
     assert.equal((await send("/v1/messages", "POST", "null")).status, 400);
@@ -92,4 +92,28 @@ test("answers an upstream failure without its error text", async () => {
         throw new Error("upstream detail");
     };
     assert.deepEqual(await send("/v1/messages"), { status: 502, body: "" });
+});
+
+test("rejects oversized streamed messages before forwarding", async () => {
+    calls.length = 0;
+    const status = await new Promise((resolve, reject) => {
+        const req = http.request(
+            {
+                host: "127.0.0.1",
+                port: server.address().port,
+                method: "POST",
+                path: "/v1/messages",
+            },
+            (res) => {
+                res.resume();
+                resolve(res.statusCode);
+            },
+        );
+        req.on("error", reject);
+        const chunk = Buffer.alloc(1024 * 1024);
+        for (let i = 0; i < 32; i++) req.write(chunk);
+        req.end(" ");
+    });
+    assert.equal(status, 413);
+    assert.equal(calls.length, 0);
 });

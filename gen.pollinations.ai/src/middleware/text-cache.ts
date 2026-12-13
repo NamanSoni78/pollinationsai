@@ -85,11 +85,11 @@ const textCacheAdapter: GenerationCacheAdapter = {
         const cacheScope = variables.model?.cacheScope;
         const privateOwnerId = variables.model?.privateOwnerId;
         const isSingleUseRun = Boolean(cacheScope) || seed === -1;
-        if (
-            variables.model?.requested?.includes(",") ||
-            isSingleUseRun ||
-            privateOwnerId
-        ) {
+        const listScope = callerListCacheScope(
+            variables.auth,
+            variables.model,
+        );
+        if (listScope || isSingleUseRun || privateOwnerId) {
             c.set("generationCachePrivate", true);
         }
         if (isSingleUseRun && variables.track?.streamRequested === true) {
@@ -110,8 +110,8 @@ const textCacheAdapter: GenerationCacheAdapter = {
             ? `${cacheScope}:key:${variables.auth?.apiKey?.id ?? "anonymous"}:run:${c.var.requestId}`
             : seed === -1
               ? `random-seed:${crypto.randomUUID()}`
-              : variables.model?.requested?.includes(",")
-                ? `caller-list:${callerListCacheScope(variables.auth, variables.model)}`
+              : listScope
+                ? `caller-list:${listScope}`
                 : cacheAuth
                   ? `caller:${cacheAuth}`
                   : undefined;

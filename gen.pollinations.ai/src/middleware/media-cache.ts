@@ -55,15 +55,15 @@ function mediaCacheAdapter(config: MediaCacheConfig): GenerationCacheAdapter {
                 }
             }
             const privateOwnerId = variables.model?.privateOwnerId;
-            if (privateOwnerId) {
+            const listScope = callerListCacheScope(
+                variables.auth,
+                variables.model,
+            );
+            if (privateOwnerId || listScope) {
                 c.set("generationCachePrivate", true);
             }
-            if (variables.model?.requested.includes(",")) {
-                c.set("generationCachePrivate", true);
-                cacheUrl.searchParams.set(
-                    "__caller_list_key",
-                    callerListCacheScope(variables.auth, variables.model),
-                );
+            if (listScope) {
+                cacheUrl.searchParams.set("__caller_list_key", listScope);
             }
             if (c.var.generationCacheBody) {
                 cacheUrl.searchParams.set(

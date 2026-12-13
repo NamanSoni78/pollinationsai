@@ -477,7 +477,7 @@ export default {
 
         const handler = createMcpHandler(() => buildServer(token, env), {
             legacy: "stateless",
-            onerror: (error) => console.error(error),
+            onerror: () => console.error("MCP transport failed"),
         });
 
         return handler.fetch(request, {
