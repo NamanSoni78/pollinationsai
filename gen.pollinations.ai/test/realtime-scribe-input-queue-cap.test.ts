@@ -1,7 +1,4 @@
-import {
-    createExecutionContext,
-    env,
-} from "cloudflare:test";
+import { createExecutionContext, env } from "cloudflare:test";
 import { createTestApiKey, test } from "@shared/test/fixtures/index.ts";
 import { afterEach, expect, vi } from "vitest";
 import worker from "../src/index.ts";
@@ -110,66 +107,53 @@ function appendEvent(byteLength: number): string {
 }
 
 test("scribe realtime bounds queued frames while the upstream connects", async () => {
-    await withStalledScribeSession(
-        "scribe-queue-frames",
-        async (client) => {
-            // 1030 frames exceeds the 1024-entry cap even though each frame
-            // is tiny: unpatched code accepts every one without error.
-            for (let i = 0; i < 1030; i++) {
-                client.send(appendEvent(2));
-            }
-            const errorOrTimeout = await Promise.race([
-                nextJsonMessage(client).then((m) =>
-                    JSON.parse(String(m)),
-                ),
-                new Promise((resolve) => setTimeout(() => resolve(null), 2000)),
-            ]);
-            expect(errorOrTimeout).toMatchObject({
-                type: "error",
-                error: { code: "provider_error" },
-            });
-        },
-    );
+    await withStalledScribeSession("scribe-queue-frames", async (client) => {
+        // 1030 frames exceeds the 1024-entry cap even though each frame
+        // is tiny: unpatched code accepts every one without error.
+        for (let i = 0; i < 1030; i++) {
+            client.send(appendEvent(2));
+        }
+        const errorOrTimeout = await Promise.race([
+            nextJsonMessage(client).then((m) => JSON.parse(String(m))),
+            new Promise((resolve) => setTimeout(() => resolve(null), 2000)),
+        ]);
+        expect(errorOrTimeout).toMatchObject({
+            type: "error",
+            error: { code: "provider_error" },
+        });
+    });
 });
 
 test("scribe realtime bounds queued bytes while the upstream connects", async () => {
-    await withStalledScribeSession(
-        "scribe-queue-bytes",
-        async (client) => {
-            // 17 x 512 KiB frames queue ~8.9 MiB of payload, above the
-            // 8 MiB cap. Each JSON message stays under the platform's
-            // 1 MiB per-WebSocket-message limit.
-            for (let i = 0; i < 17; i++) {
-                client.send(appendEvent(512 * 1024));
-            }
-            const errorOrTimeout = await Promise.race([
-                nextJsonMessage(client).then((m) =>
-                    JSON.parse(String(m)),
-                ),
-                new Promise((resolve) => setTimeout(() => resolve(null), 2000)),
-            ]);
-            expect(errorOrTimeout).toMatchObject({
-                type: "error",
-                error: { code: "provider_error" },
-            });
-        },
-    );
+    await withStalledScribeSession("scribe-queue-bytes", async (client) => {
+        // 17 x 512 KiB frames queue ~8.9 MiB of payload, above the
+        // 8 MiB cap. Each JSON message stays under the platform's
+        // 1 MiB per-WebSocket-message limit.
+        for (let i = 0; i < 17; i++) {
+            client.send(appendEvent(512 * 1024));
+        }
+        const errorOrTimeout = await Promise.race([
+            nextJsonMessage(client).then((m) => JSON.parse(String(m))),
+            new Promise((resolve) => setTimeout(() => resolve(null), 2000)),
+        ]);
+        expect(errorOrTimeout).toMatchObject({
+            type: "error",
+            error: { code: "provider_error" },
+        });
+    });
 });
 
 test("scribe realtime closes the session after rejecting the queue overflow", async () => {
-    await withStalledScribeSession(
-        "scribe-queue-close",
-        async (client) => {
-            for (let i = 0; i < 1030; i++) {
-                client.send(appendEvent(2));
-            }
-            const closedOrTimeout = await Promise.race([
-                nextClose(client),
-                new Promise((resolve) => setTimeout(() => resolve(null), 2000)),
-            ]);
-            expect(closedOrTimeout).not.toBeNull();
-        },
-    );
+    await withStalledScribeSession("scribe-queue-close", async (client) => {
+        for (let i = 0; i < 1030; i++) {
+            client.send(appendEvent(2));
+        }
+        const closedOrTimeout = await Promise.race([
+            nextClose(client),
+            new Promise((resolve) => setTimeout(() => resolve(null), 2000)),
+        ]);
+        expect(closedOrTimeout).not.toBeNull();
+    });
 });
 
 test("scribe realtime keeps accepting small in-flight frame bursts", async () => {
@@ -182,9 +166,7 @@ test("scribe realtime keeps accepting small in-flight frame bursts", async () =>
                 client.send(appendEvent(1024));
             }
             const errorOrTimeout = await Promise.race([
-                nextJsonMessage(client).then((m) =>
-                    JSON.parse(String(m)),
-                ),
+                nextJsonMessage(client).then((m) => JSON.parse(String(m))),
                 new Promise((resolve) => setTimeout(() => resolve(null), 1000)),
             ]);
             expect(errorOrTimeout).toBeNull();

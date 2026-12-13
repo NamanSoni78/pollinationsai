@@ -1340,7 +1340,8 @@ function proxyScribeOpenAIRealtime(
             "provider_error",
         );
         closeSocket(downstream, 1011, "Realtime transcription failed");
-        if (upstream) closeSocket(upstream, 1011, "Realtime transcription failed");
+        if (upstream)
+            closeSocket(upstream, 1011, "Realtime transcription failed");
         scheduleRealtimeSettlement(c, tracking);
     };
     const pushToQueue = (input: QueuedScribeInput) => {
