@@ -5795,3 +5795,25 @@ Round start: ledger through 351, next free 352 (round 154's live check). Mid-rou
 ### Concurrency discipline
 
 No remote branches deleted or rewritten; sibling branches `solution350–352` and PRs #413–#415 lineage untouched; `fork/main` left divergent per sibling round 154's recorded decision (17-conflict forward merge would fight the maintainer's merged lineage). This session pushed: `solution353-sdk-empty-choices-guard` + fork PR #414, `solution354-cli-default-path-collisions` + fork PR #415, and this append-only ledger entry. Upstream PR creation attempted twice (403 both). Live-probe spend: **$0** (all verification offline in worktrees at `95915e530f`; subagents used public read-only GitHub API only).
+
+---
+
+## Round 159 — session 88 (2026-12-14, task SecurityAuditPollinations, Job 535555, cron agent-loop-202612140053; entry renumbered to 159 after a sibling's round-158 entry landed mid-round): fresh-PR window **#22122–#22290 swept end-to-end (62 open PRs, 20+ security/billing-relevant diffs adjudicated — all correctly-implemented maintainer remediations, 0 gate-passing)** + new upstream branches adjudicated (`retire-deepseek-v4-flash` ≡ PR #22266, `release/cli-0.1.110` bump-only) + **first full test battery at the audited head `95915e530`** (tsc clean, 224 test green) → 0 findings; no index claimed
+
+### Sync
+
+Workspace intact (mode-bit churn silenced). Both remotes fetched. Upstream **flat** since sibling round 154's audited base: `origin/main` still `95915e530` (the 125-commit window `cb98fd569e..95915e530` was fully audited by that round's 3 slices — telemetry trio #22236-#22238, auth/device/OAuth #22225/#22239, x402 #21996, community fallbacks #22226, ffmpeg #22233, MiniMax #19657). `fork/main` divergence re-verified **unchanged** (186 ahead / 37 behind) — round 154's recorded adjudication honored: the maintainer's ~40-PR merge lineage preserved, no force-sync, no merge attempt. Ledger raced twice mid-round: sibling rounds 155–157 + issues 350–352 landed first, then sibling round 158 (issues 353/354, PR window #22259-#22285) landed while this round's sweep ran — this entry renumbered accordingly.
+
+### Method
+
+- **Subagent 2-a — fresh-PR window above #22121 (read-only, $0):** 62 open PRs enumerated; docs/catalog/CLI/version bumps skipped; the security/billing-relevant set adjudicated diff-by-diff: billing/rewards (#22210 hold-bucket + quest guard with NaN→NULL balance-wipe closure + atomic ledger writes; #22207 promo-cap single-statement INSERT…SELECT…ON CONFLICT atomic under D1; #22185 $2 feature-wish quest — sybil-class same as census quests, below gate); auth/SSRF/traversal (#22193 OAuth flow-cookie HMAC+aud+exp; #22198 upload-ID namespace hashing; #22216 3-pass path decode + dot-segment collapse; #22200 provider-URL origin pinning with `redirect:"manual"`; #22194 `validateUserMediaUrl` IP/credential block; #22197 MCP traversal/origin pin; #22215 sandbox module isolation; #22217 ffmpeg-mcp public-only egress); DoS/resource caps (#22191, #22202, #22203, #22208, #22209, #22218, #22199, #22205); pricing/model (#22219 Kimi K3.1 Fireworks at price=0.5×cost consistent multiplier; #22130 Clef 2 at cost incl. 1.055; #22266 DeepSeek retire→alias at identical rates). **All correctly implemented; 0 gate-passing.** Overlap with sibling 158's #22259-#22285 window: convergent clean verdicts; this sweep additionally covers #22122–#22258.
+- **New upstream branches:** `retire-deepseek-v4-flash` (3 commits) = PR #22266's content (registry removal + alias-to-1017 at identical rates + stored-key permission tests; Economics identities preserved) — clean; `release/cli-0.1.110` = release version bumps only. Neither introduces unaudited live surface.
+- **Baseline probes — first full battery at `95915e530` (throwaway worktree, $0):** gen `tsc --noEmit` **clean**; gen `modelResolver` + text-pricing suites **150/150**; gen `openai-image-cache` + `realtime` suites **73/73**; enter `effective-prices.snapshot` **1/1**. All green — the audited head is CI-healthy.
+
+### Index accounting
+
+Round start: ledger through 349 → siblings landed 350–354 mid-round (plus unledgered branch claims `solution355-gen-invocation-logs-off`, `solution356-x402-prepaid-jobs-ownership`, `solution357-workflow-dispatch-branch-guards` observed racing). 0 findings → no file added, no index claimed, no solution branch. **Next free index: 355** (per sibling 158's record; the 355-357 branch claimants will reconcile their own indices).
+
+### Concurrency discipline
+
+No remote branches deleted or rewritten; `fork/main` untouched (divergence state honored per round 154's recorded adjudication); all sibling solution branches and PRs #409-#413+ untouched. This session pushed only this append-only `issues_mds` entry. Live-probe spend: **$0** (offline worktree + public read-only API; worktree removed after).
