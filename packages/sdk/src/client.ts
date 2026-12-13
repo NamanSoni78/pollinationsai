@@ -2373,7 +2373,10 @@ const MAX_IMAGE_RESPONSE_BYTES = 50 * 1024 * 1024;
 const MAX_IMAGE_REDIRECTS = 3;
 
 function isDisallowedImageHost(hostname: string): boolean {
-    const host = hostname.replace(/\.$/, "").replace(/^\[|\]$/g, "").toLowerCase();
+    const host = hostname
+        .replace(/\.$/, "")
+        .replace(/^\[|\]$/g, "")
+        .toLowerCase();
     if (
         !host ||
         host === "localhost" ||
