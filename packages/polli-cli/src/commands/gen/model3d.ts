@@ -1,4 +1,5 @@
-import { writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { statSync, writeFileSync } from "node:fs";
 import { Command } from "commander";
 import { exitWithError, fetchGen } from "../../lib/errors.js";
 import { fail, getOutputMode, printInfo, printMeta } from "../../lib/output.js";
@@ -69,10 +70,23 @@ export function createModel3dCommand() {
                     .toLowerCase();
                 const extension =
                     EXTENSION_BY_CONTENT_TYPE[contentType] ?? "glb";
-                const output = opts.output ?? `model.${extension}`;
+                const preferred = opts.output ?? `model.${extension}`;
+                // Only the response tells us which default path to use.
+                const useFallback =
+                    opts.output === undefined &&
+                    statSync(preferred, {
+                        throwIfNoEntry: false,
+                    })?.isDirectory();
+                const output = useFallback
+                    ? `model-${randomUUID()}.${extension}`
+                    : preferred;
 
                 const buffer = Buffer.from(await res.arrayBuffer());
-                writeFileSync(output, buffer);
+                writeFileSync(
+                    output,
+                    buffer,
+                    useFallback ? { flag: "wx" } : undefined,
+                );
                 printMeta({
                     path: output,
                     size: buffer.length,
