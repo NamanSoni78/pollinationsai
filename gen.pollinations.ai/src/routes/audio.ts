@@ -4992,7 +4992,8 @@ export const audioRoutes = new Hono<Env>()
             maxSize: 51 * 1024 * 1024,
             onError: () => {
                 throw new HTTPException(413, {
-                    message: "Timestamped speech request must be 50 MB or smaller.",
+                    message:
+                        "Timestamped speech request must be 50 MB or smaller.",
                 });
             },
         }),
