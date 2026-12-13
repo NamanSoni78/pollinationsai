@@ -39,9 +39,9 @@ describe("client IP and public origin", () => {
         expect(rateLimitAddress("2001:db8:abcd:1234::1")).toBe(
             "2001:0db8:abcd:1234",
         );
-        expect(
-            rateLimitAddress("2001:db8:abcd:1234:ffff:ffff:ffff:ffff"),
-        ).toBe("2001:0db8:abcd:1234");
+        expect(rateLimitAddress("2001:db8:abcd:1234:ffff:ffff:ffff:ffff")).toBe(
+            "2001:0db8:abcd:1234",
+        );
         expect(rateLimitAddress("2001:db8:abcd:1235::1")).toBe(
             "2001:0db8:abcd:1235",
         );
