@@ -435,7 +435,11 @@ describe("large chat route", () => {
             }),
         );
         expect(zeroRes.status).toBe(402);
-        const zeroId = chatInputId(zeroBalance.userId, "application/pdf", chunkBytes);
+        const zeroId = chatInputId(
+            zeroBalance.userId,
+            "application/pdf",
+            chunkBytes,
+        );
         expect(await env.MEDIA.has(zeroId)).toBe(false);
 
         const funded = await createTestApiKey({

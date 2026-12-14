@@ -114,10 +114,10 @@ export type FetchUserImageOptions = {
      */
     redirect?: RequestRedirect;
     signal?: AbortSignal;
-    /** Read only this many leading bytes, e.g. to find an image's size. */
-    prefixBytes?: number;
     /** Overrides the fetch deadline. Tests use short deadlines. */
     timeoutMs?: number;
+    /** Read only this many leading bytes, e.g. to find an image's size. */
+    prefixBytes?: number;
 };
 
 /**
@@ -248,8 +248,8 @@ export async function fetchUserImage(
         maxBytes = MAX_IMAGE_SIZE,
         redirect,
         signal,
-        prefixBytes,
         timeoutMs = USER_IMAGE_FETCH_TIMEOUT_MS,
+        prefixBytes,
     } = options;
 
     if (imageUrl.startsWith("data:")) {
@@ -290,16 +290,15 @@ export async function fetchUserImage(
         const error =
             thrown instanceof Error ? thrown : new Error(String(thrown));
         if (storedInput && !signal?.aborted) throw storageUnavailable();
+        if (deadline.aborted && !signal?.aborted) {
+            throw new UserImageError(
+                `Timed out downloading media from ${imageUrl}: no response within ${timeoutMs} ms. Please use a faster host.`,
+                "failed_to_download_image",
+                url,
+            );
+        }
         throw new UserImageError(
             transportMessage(imageUrl, error),
-            "failed_to_download_image",
-            url,
-        );
-    }
-
-    if (deadline.aborted && !signal?.aborted) {
-        throw new UserImageError(
-            `Timed out downloading media from ${imageUrl}: no response within ${timeoutMs} ms. Please use a faster host.`,
             "failed_to_download_image",
             url,
         );
@@ -367,14 +366,6 @@ export async function fetchUserImage(
         // actually read.
         throw new UserImageError(
             `Failed to read media ${imageUrl}: ${error.message}`,
-            "failed_to_download_image",
-            url,
-        );
-    }
-
-    if (deadline.aborted && !signal?.aborted) {
-        throw new UserImageError(
-            `Timed out downloading media from ${imageUrl}: the host did not finish within ${timeoutMs} ms. Please use a faster host.`,
             "failed_to_download_image",
             url,
         );
