@@ -74,6 +74,12 @@ export const MAX_COMMUNITY_PRICE_PER_VIDEO_SECOND = 0.5;
 // (scribe, $0.00367/min). Keep the division visible — a bare 0.006 here reads
 // like OpenAI's per-minute rate but would bill 60x that per second.
 export const MAX_COMMUNITY_PRICE_PER_SECOND = 0.012 / 60;
+// No single community-proxy call is charged more than this, whatever usage
+// the endpoint reports for itself. The per-field caps above bound the
+// declared rates, not a self-reported count, so usage without a token
+// ceiling (media calls in particular) could otherwise bill without bound.
+// [reland of issue 305 — the union syncs dropped this per-call cap]
+export const MAX_COMMUNITY_CALL_PRICE = 1;
 // How long we wait on a community endpoint before giving up. Generous because
 // these are self-hosted hobby GPUs that cold-start, and in line with the text
 // providers (Portkey and Azure both use 290s). Workers impose no wall-clock
