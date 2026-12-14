@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BOL! — Pollinations Voice Arcade</title>
+  <meta
+    name="description"
+    content="Play Antakshari, Word Chain, Movie Chain, Talk With Your AI in Hinglish/English, and train your English fluency & office speeches by voice — powered by Pollinations Realtime."
+  />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&family=Space+Grotesk:wght@400;500;600;700&family=Syne:wght@700;800&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Navigation Bar -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">B!</div>
+        <div class="brand-text">
+          <h1>BOL! Voice Arcade</h1>
+          <span>Say it. Play it. Level up. · Pollinations Realtime</span>
+        </div>
+      </div>
+
+      <div class="topbar-controls">
+        <select id="modelSelect" class="select-pill" aria-label="Realtime voice model"></select>
+        <select id="voiceSelect" class="select-pill" aria-label="AI voice"></select>
+        <div id="balanceChip" class="balance-chip hidden">
+          <span class="balance-dot"></span>
+          <span id="balanceText">Connected</span>
+        </div>
+        <button id="authBtn" type="button" class="btn btn-lime">Sign in with Pollinations</button>
+      </div>
+    </header>
+
+    <!-- 3-Game Arcade Catalog Tabs -->
+    <nav class="game-nav" aria-label="Voice Games Catalog">
+      <button type="button" class="game-tab active" data-game="antakshari">
+        <span class="tab-tag">Game 01 · Party Arena</span>
+        <span class="tab-title">Antakshari &amp; Chains</span>
+        <span class="tab-desc">Song lyrics, Word Atlas &amp; Movie Chain by voice</span>
+      </button>
+
+      <button type="button" class="game-tab" data-game="companion">
+        <span class="tab-tag">Game 02 · Real Banter</span>
+        <span class="tab-title">Talk With Your AI</span>
+        <span class="tab-desc">Zero-cringe voice companion in Hinglish &amp; English</span>
+      </button>
+
+      <button type="button" class="game-tab" data-game="english">
+        <span class="tab-tag">Game 03 · Speak Pro</span>
+        <span class="tab-title">Improve Your English</span>
+        <span class="tab-desc">Fluency detox, office speech trainer &amp; GPT-6 Luna score</span>
+      </button>
+    </nav>
+
+    <!-- Main 2-Column Arcade Stage -->
+    <main class="arcade-grid">
+      <!-- Left Column: Active Game Controls & HUD -->
+      <section aria-label="Game Stage">
+        <!-- GAME 1: ANTAKSHARI & CHAIN ARENA -->
+        <div id="panelAntakshari" class="card">
+          <div class="card-header">
+            <h2 class="card-title">🎤 Antakshari &amp; Chain Arena</h2>
+            <button id="blitzToggle" type="button" class="pill-btn">Chill Pace</button>
+          </div>
+
+          <div class="pill-row" role="group" aria-label="Antakshari mode">
+            <button type="button" class="pill-btn active" data-amode="songs">🎵 Song Antakshari</button>
+            <button type="button" class="pill-btn" data-amode="words">⚡ Word Chain</button>
+            <button type="button" class="pill-btn" data-amode="movies">🎬 Movie Chain</button>
+          </div>
+
+          <div class="pill-row" role="group" aria-label="Antakshari vibe">
+            <button type="button" class="pill-btn active-lime" data-alang="desi">🇮🇳 Bollywood + Hinglish + Global</button>
+            <button type="button" class="pill-btn" data-alang="english">🌍 English Only</button>
+          </div>
+
+          <div class="antakshari-hud">
+            <div class="letter-tile">
+              <span class="label">Current Letter</span>
+              <span id="currentLetterVal" class="big-letter">M</span>
+              <span class="sub">Start with this</span>
+            </div>
+
+            <div class="hud-stats">
+              <div class="stat-box">
+                <span class="k">Streak 🔥</span>
+                <span id="streakVal" class="v">0</span>
+              </div>
+              <div class="stat-box">
+                <span class="k">Score</span>
+                <span id="scoreVal" class="v">0</span>
+              </div>
+              <div class="stat-box">
+                <span class="k">Rounds</span>
+                <span id="roundVal" class="v">0</span>
+              </div>
+              <div class="timer-bar-wrap" aria-label="Turn timer">
+                <div id="turnTimerFill" class="timer-bar-fill"></div>
+              </div>
+            </div>
+          </div>
+
+          <div id="antakshariRule" class="rule-strip"></div>
+
+          <div class="pill-row" style="margin-bottom: 0;">
+            <button id="hintBtn" type="button" class="btn btn-warm btn-sm">💡 Ask AI for Hint</button>
+            <button id="passBtn" type="button" class="btn btn-sm">⏭️ Pass Turn</button>
+            <button id="newLetterBtn" type="button" class="btn btn-sm">🎲 New Letter</button>
+          </div>
+        </div>
+
+        <!-- GAME 2: TALK WITH YOUR AI -->
+        <div id="panelCompanion" class="card hidden">
+          <div class="card-header">
+            <h2 class="card-title">🎧 Talk With Your AI</h2>
+            <span class="pill-btn active-lime" style="cursor: default;">Real Voice · Zero Bot Vibe</span>
+          </div>
+
+          <div class="pill-row" role="group" aria-label="Companion language">
+            <button type="button" class="pill-btn active-lime" data-clang="hinglish">🇮🇳 Hinglish Mix</button>
+            <button type="button" class="pill-btn" data-clang="english">🌍 English</button>
+            <button type="button" class="pill-btn" data-clang="hindi">🗣️ Casual Hindi</button>
+          </div>
+
+          <div id="personaGrid" class="persona-grid"></div>
+
+          <div class="small-note" style="margin-bottom: 7px; font-weight: 700;">Tap a quick vibe starter during a call:</div>
+          <div id="starterChips" class="starter-chips"></div>
+
+          <!-- Mandatory Talk AI Companion Banner -->
+          <div class="talkai-banner">
+            <div class="talkai-banner-text">
+              <strong>For a better experience, go to Talk AI Companion</strong>
+              <span>Full AI companion memory, deeper conversations &amp; dedicated experience at talkaicompanion.com</span>
+            </div>
+            <a
+              href="https://talkaicompanion.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="btn btn-cobalt btn-sm"
+            >
+              Visit talkaicompanion.com ↗
+            </a>
+          </div>
+        </div>
+
+        <!-- GAME 3: IMPROVE YOUR ENGLISH -->
+        <div id="panelEnglish" class="card hidden">
+          <div class="card-header">
+            <h2 class="card-title">🚀 Improve Your English &amp; Office Speech</h2>
+            <button id="scorecardBtn" type="button" class="btn btn-emerald btn-sm">✨ Get GPT-6 Luna Scorecard</button>
+          </div>
+
+          <div id="scenarioGrid" class="scenario-grid"></div>
+
+          <div class="custom-topic-row">
+            <input
+              id="customTopicInput"
+              type="text"
+              class="text-input"
+              placeholder="Optional: Your office speech topic (e.g., Q4 product launch update)…"
+            />
+          </div>
+
+          <div class="telemetry-grid">
+            <div id="fillerStatBox" class="stat-box">
+              <span class="k">Filler Words</span>
+              <span id="fillerVal" class="v">0</span>
+            </div>
+            <div class="stat-box">
+              <span class="k">Pace (WPM)</span>
+              <span id="wpmVal" class="v">—</span>
+            </div>
+            <div class="stat-box">
+              <span class="k">Talk Time</span>
+              <span id="sessionTimeVal" class="v">0:00</span>
+            </div>
+          </div>
+
+          <div class="rule-strip" style="margin-bottom: 0;">
+            Practice speaking out loud! Your coach listens for <strong>"um", "uh", "like", "actually", "basically"</strong> and hesitations—then gives crisp upgrades. Tap <strong>Get GPT-6 Luna Scorecard</strong> anytime after a few turns for a full breakdown.
+          </div>
+
+          <!-- GPT-6 Luna Speech Scorecard -->
+          <div id="scorecardBox" class="scorecard-box hidden">
+            <strong style="font-family: var(--font-display); font-size: 1.05rem;">📊 GPT-6 Luna Fluency Scorecard</strong>
+            <div class="score-bars">
+              <div class="score-meter">
+                <div class="small-note">Fluency</div>
+                <div id="scFluency" class="sm-val">—</div>
+                <div class="sm-bar"><div id="scFluencyBar" class="sm-fill" style="width: 0%"></div></div>
+              </div>
+              <div class="score-meter">
+                <div class="small-note">Confidence</div>
+                <div id="scConfidence" class="sm-val">—</div>
+                <div class="sm-bar"><div id="scConfidenceBar" class="sm-fill" style="width: 0%"></div></div>
+              </div>
+              <div class="score-meter">
+                <div class="small-note">Filler Control</div>
+                <div id="scFiller" class="sm-val">—</div>
+                <div class="sm-bar"><div id="scFillerBar" class="sm-fill" style="width: 0%"></div></div>
+              </div>
+            </div>
+            <p id="scSummary" style="margin: 0 0 8px; font-size: 0.86rem; font-weight: 500;"></p>
+            <div class="small-note" style="font-weight: 700; color: var(--ink);">Power-Phrase Upgrades:</div>
+            <ul id="scUpgrades" class="upgrade-list"></ul>
+            <div class="small-note" style="font-weight: 700; color: var(--ink);">Next 60-Second Drill:</div>
+            <div id="scDrill" style="font-size: 0.85rem; margin-top: 2px;"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Column: Shared Live Voice Console -->
+      <aside class="card voice-console" aria-label="Live Voice Console">
+        <div class="visualizer-wrap">
+          <canvas id="waveCanvas"></canvas>
+          <div class="voice-status-pill">
+            <span id="voiceStatusDot" class="status-dot"></span>
+            <span id="voiceStatusText">Ready — tap Start Talking</span>
+          </div>
+        </div>
+
+        <div class="call-controls">
+          <button id="startCallBtn" type="button" class="btn btn-coral btn-main-mic">🎙️ Start Talking</button>
+          <button id="muteBtn" type="button" class="btn btn-warm" disabled>🎙️ Mute</button>
+        </div>
+
+        <div id="transcriptBox" class="transcript-box" aria-live="polite"></div>
+
+        <form id="nudgeForm" class="nudge-row">
+          <input
+            id="nudgeInput"
+            type="text"
+            class="text-input"
+            placeholder="Noisy room? Type a quick turn or song line…"
+            autocomplete="off"
+          />
+          <button type="submit" class="btn btn-lime btn-sm">Send</button>
+        </form>
+        <div class="small-note" style="margin-top: 7px;">
+          Tip: Interrupt the AI anytime by speaking · Press <code>Space</code> to mute/unmute
+        </div>
+      </aside>
+    </main>
+
+    <footer class="footer">
+      Built for <a href="https://github.com/pollinations/pollinations/issues/22483" target="_blank" rel="noopener noreferrer">Pollinations Quest #22483</a> · Powered by <code>@pollinations/sdk</code> Realtime (<code>openai/gpt-realtime-2.1-mini</code> &amp; <code>openai/gpt-6-luna</code>) &amp; Pollinations Pay (BYOP).
+    </footer>
+  </div>
+
+  <!-- Pollinations Pay (BYOP) Auth Modal -->
+  <div id="authModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="authModalTitle">
+    <div class="modal-card">
+      <div class="card-header" style="margin-bottom: 8px;">
+        <h2 id="authModalTitle">Connect Pollinations Pay</h2>
+        <button id="closeAuthBtn" type="button" class="btn btn-sm">✕</button>
+      </div>
+      <p>
+        BOL! uses <strong>Bring Your Own Pollen (BYOP)</strong>. You sign in with your own Pollinations account and play on your own Quest credit—zero backend, keys stay in your browser session only.
+      </p>
+
+      <div id="authError" class="rule-strip hidden" style="background: var(--coral-soft);"></div>
+
+      <div class="auth-stack">
+        <button id="oauthAppBtn" type="button" class="btn btn-lime">
+          🌸 Sign in with Pollinations (BYOP App)
+        </button>
+        <button id="oauthQuickBtn" type="button" class="btn btn-warm">
+          ⚡ Quick Connect (Works on Any Redirect URI)
+        </button>
+
+        <div class="auth-divider">— OR PASTE A SESSION KEY —</div>
+
+        <form id="manualKeyForm" class="nudge-row">
+          <input
+            id="manualKeyInput"
+            type="password"
+            class="text-input"
+            placeholder="sk_... (kept in sessionStorage only)"
+            autocomplete="off"
+          />
+          <button type="submit" class="btn btn-ink btn-sm">Connect</button>
+        </form>
+
+        <div class="small-note">
+          App Key: <code>pk_Ul89r2AHiLJJB3Mg</code> · Callback URI: <code id="redirectUriHint"></code>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="vendor/pollinations-sdk.min.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/voice-engine.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
