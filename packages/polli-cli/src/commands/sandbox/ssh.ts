@@ -237,7 +237,9 @@ async function runAsRoot(
 
 // Pipes stdin and stdout to sshd in the sandbox; ssh runs this per connection.
 export async function proxy(host: string) {
-    const id = host.replace(/\.polli$/, "");
+    // Windows' own ssh starts ProxyCommand without a shell, so it passes on
+    // the quotes around %h.
+    const id = host.replace(/^'(.*)'$/, "$1").replace(/\.polli$/, "");
     // E2B's IDs, or Azure's UUIDs.
     if (!/^[a-z0-9-]+$/.test(id)) {
         fail(`Expected <sandbox-id>.polli, got "${host}"`);
