@@ -1169,6 +1169,212 @@ describe("System One adapter", () => {
     });
 });
 
+// Google's decisions endpoint fetches uri parts server-side from its own
+// network, so state and question media are held to the shared user-media URL
+// policy on this leg; inline data: URIs are self-contained bytes and pass
+// through untouched.
+const geminiDecisionsConfig = {
+    ...modelConfig,
+    directEndpoint: "https://generativelanguage.googleapis.com/v1beta/decisions",
+    model: "gemini-decision-1",
+    decisionsProtocol: "gemini",
+};
+
+describe("Gemini decision media URL policy", () => {
+    const geminiAnswers = { q: { type: "noul", noul: 0.5 } };
+    const geminiResponse = () =>
+        Response.json({
+            answers: geminiAnswers,
+            usage: {
+                total_input_tokens: 10,
+                total_output_tokens: 0,
+                total_tokens: 10,
+            },
+        });
+
+    it.each([
+        ["instance metadata service", "http://169.254.169.254/latest/meta-data/"],
+        ["file scheme", "file:///etc/passwd"],
+        ["loopback IP", "http://127.0.0.1:8080/admin"],
+        ["private range", "http://10.0.0.5/internal"],
+        ["loopback name", "http://localhost/x.png"],
+        ["credentialed host", "https://user:pass@example.com/ref.jpg"],
+    ])("rejects a %s image URL in the decision state", async (url) => {
+        const fetchSpy = vi.spyOn(globalThis, "fetch");
+        await expect(
+            requestDecision(
+                {
+                    state: [
+                        { type: "text", text: "facts" },
+                        { type: "image_url", image_url: { url } },
+                    ],
+                    questions: { q: { type: "noul", instructions: "Decide." } },
+                },
+                { modelConfig: geminiDecisionsConfig },
+            ),
+        ).rejects.toMatchObject({
+            status: 400,
+            message:
+                "Decision media must use public HTTP(S) URLs without credentials or literal IP hosts.",
+        });
+        expect(fetchSpy).not.toHaveBeenCalled();
+    });
+
+    it("rejects video state media and question-embedded media on the same leg", async () => {
+        const fetchSpy = vi.spyOn(globalThis, "fetch");
+        await expect(
+            requestDecision(
+                {
+                    state: [
+                        {
+                            type: "video_url",
+                            video_url: { url: "http://192.168.1.4/cam.m3u8" },
+                        },
+                    ],
+                    questions: {
+                        q: {
+                            type: "noul",
+                            instructions: [
+                                {
+                                    type: "image_url",
+                                    image_url: {
+                                        url: "http://169.254.169.254/",
+                                    },
+                                },
+                            ],
+                        },
+                    },
+                },
+                { modelConfig: geminiDecisionsConfig },
+            ),
+        ).rejects.toMatchObject({
+            status: 400,
+            message:
+                "Decision media must use public HTTP(S) URLs without credentials or literal IP hosts.",
+        });
+        expect(fetchSpy).not.toHaveBeenCalled();
+    });
+
+    it("rejects state media through the chat adapter on gemini system-one models", async () => {
+        const fetchSpy = vi.spyOn(globalThis, "fetch");
+        await expect(
+            callSystemOne(
+                [
+                    {
+                        role: "user",
+                        content: JSON.stringify({
+                            state: [
+                                {
+                                    type: "image_url",
+                                    image_url: {
+                                        url: "http://169.254.169.254/latest/meta-data/",
+                                    },
+                                },
+                            ],
+                            questions: { q: { type: "noul", instructions: "?" } },
+                        }),
+                    },
+                ],
+                { modelConfig: geminiDecisionsConfig },
+            ),
+        ).rejects.toMatchObject({
+            status: 400,
+            message:
+                "Decision media must use public HTTP(S) URLs without credentials or literal IP hosts.",
+        });
+        expect(fetchSpy).not.toHaveBeenCalled();
+    });
+
+    it("forwards a public image URL as a typed uri part", async () => {
+        const fetchSpy = vi
+            .spyOn(globalThis, "fetch")
+            .mockImplementationOnce(async (input, init) => {
+                expect(String(input)).toBe(
+                    "https://generativelanguage.googleapis.com/v1beta/decisions",
+                );
+                expect(
+                    new Headers(init?.headers).get("x-goog-api-key"),
+                ).toBe("test-key");
+                expect(JSON.parse(String(init?.body))).toEqual({
+                    model: "gemini-decision-1",
+                    input: [
+                        { type: "text", text: "facts" },
+                        {
+                            type: "image",
+                            uri: "https://upload.wikimedia.org/wikipedia/commons/ref.png",
+                        },
+                    ],
+                    questions: { q: { type: "noul", instructions: "Decide." } },
+                });
+                return geminiResponse();
+            });
+        const { result } = await requestDecision(
+            {
+                state: [
+                    { type: "text", text: "facts" },
+                    {
+                        type: "image_url",
+                        image_url: {
+                            url: "https://upload.wikimedia.org/wikipedia/commons/ref.png",
+                        },
+                    },
+                ],
+                questions: { q: { type: "noul", instructions: "Decide." } },
+            },
+            { modelConfig: geminiDecisionsConfig },
+        );
+        expect(fetchSpy).toHaveBeenCalledTimes(1);
+        expect(result.answers).toEqual(geminiAnswers);
+    });
+
+    it("inlines data: URI media as bytes instead of a uri part", async () => {
+        const fetchSpy = vi
+            .spyOn(globalThis, "fetch")
+            .mockImplementationOnce(async (_input, init) => {
+                expect(JSON.parse(String(init?.body))).toMatchObject({
+                    input: [
+                        { type: "text", text: "facts" },
+                        { type: "image", mime_type: "image/png", data: "AA==" },
+                    ],
+                });
+                return geminiResponse();
+            });
+        await requestDecision(
+            {
+                state: [
+                    { type: "text", text: "facts" },
+                    {
+                        type: "image_url",
+                        image_url: { url: "data:image/png;base64,AA==" },
+                    },
+                ],
+                questions: { q: { type: "noul", instructions: "Decide." } },
+            },
+            { modelConfig: geminiDecisionsConfig },
+        );
+        expect(fetchSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves plain string state untouched", async () => {
+        const fetchSpy = vi
+            .spyOn(globalThis, "fetch")
+            .mockImplementationOnce(async (_input, init) => {
+                expect(JSON.parse(String(init?.body))).toMatchObject({
+                    input: "My payouts have been failing for 3 days.",
+                });
+                return geminiResponse();
+            });
+        await requestDecision(
+            {
+                state: "My payouts have been failing for 3 days.",
+                questions: { q: { type: "noul", instructions: "Decide." } },
+            },
+            { modelConfig: geminiDecisionsConfig },
+        );
+        expect(fetchSpy).toHaveBeenCalledTimes(1);
+    });
+});
+
 it.each(["cached_tokens", "cache_write_tokens"])(
     "rejects negative Decisions %s",
     async (field) => {
