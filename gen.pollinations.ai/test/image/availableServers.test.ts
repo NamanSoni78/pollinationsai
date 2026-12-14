@@ -120,7 +120,7 @@ describe("fetchFromWeightedServer", () => {
             body: "request-body",
         });
 
-        expect(response.status).toBe(200);
+        expect(response.response.status).toBe(200);
         expect(calls).toEqual(["https://w1/generate", "https://w2/generate"]);
         expect(errorLog).not.toHaveBeenCalled();
         expect(warnLog).toHaveBeenCalledOnce();
@@ -141,7 +141,7 @@ describe("fetchFromWeightedServer", () => {
 
         const response = await fetchFromWeightedServer("sana", options);
 
-        expect(response.status).toBe(200);
+        expect(response.response.status).toBe(200);
         expect(fetchMock.mock.calls).toEqual([
             ["https://w1/generate", options],
             ["https://w2/generate", options],
@@ -202,18 +202,27 @@ describe("fetchFromWeightedServer", () => {
         const calls: string[] = [];
         vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
             calls.push(input.toString());
-            return new Response("queue full", { status: 503 });
+            return new Response("queue full: private-marker", {
+                status: 503,
+                statusText: "private-marker",
+            });
         });
 
         await expect(
             fetchFromWeightedServer("flux", { method: "POST" }),
         ).rejects.toMatchObject({
             status: 503,
+            responseBody: "queue full: private-marker",
             requestUrl: new URL("https://w2/generate"),
         });
         expect(calls).toEqual(["https://w1/generate", "https://w2/generate"]);
         expect(errorLog).toHaveBeenCalledOnce();
         expect(warnLog).toHaveBeenCalledOnce();
+        for (const log of [warnLog, errorLog]) {
+            expect(JSON.stringify(log.mock.calls)).not.toContain(
+                "private-marker",
+            );
+        }
     });
 
     it.each([
@@ -238,7 +247,7 @@ describe("fetchFromWeightedServer", () => {
             body: "request-body",
         });
 
-        expect(response.status).toBe(200);
+        expect(response.response.status).toBe(200);
         expect(calls).toEqual(["https://w1/generate", "https://w2/generate"]);
     });
 
@@ -255,6 +264,23 @@ describe("fetchFromWeightedServer", () => {
         expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
+    it("retains the last backend after exhausting network retries", async () => {
+        await registerServer("https://w1", "flux");
+        await registerServer("https://w2", "flux");
+        const cause = new TypeError("fetch failed: connection refused");
+        const fetchMock = vi
+            .spyOn(globalThis, "fetch")
+            .mockRejectedValue(cause);
+        await expect(
+            fetchFromWeightedServer("flux", { method: "POST" }),
+        ).rejects.toMatchObject({
+            status: 502,
+            requestUrl: new URL("https://w2/generate"),
+            cause,
+        });
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
     it("does not retry failures other than queue-full 503", async () => {
         await registerServer("https://w1", "flux");
         await registerServer("https://w2", "flux");
@@ -266,6 +292,31 @@ describe("fetchFromWeightedServer", () => {
             fetchFromWeightedServer("flux", { method: "POST" }),
         ).rejects.toMatchObject({ status: 500 });
         expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("retries another moss worker when the first returns 503", async () => {
+        await registerServer("https://moss1", "moss");
+        await registerServer("https://moss2", "moss");
+        vi.spyOn(console, "warn").mockImplementation(() => undefined);
+        const calls: string[] = [];
+        vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+            const url = input.toString();
+            calls.push(url);
+            return calls.length === 1
+                ? new Response("queue full", { status: 503 })
+                : new Response("image", { status: 200 });
+        });
+
+        const response = await fetchFromWeightedServer("moss", {
+            method: "POST",
+            body: "request-body",
+        });
+
+        expect(response.response.status).toBe(200);
+        expect(calls).toHaveLength(2);
+        expect(new Set(calls)).toEqual(
+            new Set(["https://moss1/generate", "https://moss2/generate"]),
+        );
     });
 });
 
