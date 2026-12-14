@@ -584,7 +584,6 @@ export function errorCategory(error: Error): string {
         return error.message;
     if (error.message === "Better Auth error") return "authentication";
     const upstream = error instanceof UpstreamError ? error : undefined;
-    const requestInputs = await collectRequestInputs(c).catch(() => undefined);
     const text = `${detail} ${upstream?.responseBody ?? ""}`;
     if (
         upstream?.upstreamStatus === 429 ||
@@ -642,6 +641,7 @@ async function emitServerError<TEnv extends ErrorHandlerEnv>(
         requestStartedAt: number;
     }>;
     const upstream = error instanceof UpstreamError ? error : undefined;
+    const requestInputs = await collectRequestInputs(c).catch(() => undefined);
     const event: TinybirdErrorEvent = {
         timestamp,
         kind: "server_error",
@@ -670,7 +670,9 @@ async function emitServerError<TEnv extends ErrorHandlerEnv>(
         user_id: vars.auth?.user?.id,
         user_tier: vars.auth?.user?.tier,
         api_key_id: vars.auth?.apiKey?.id,
-        request_inputs: requestInputs ? JSON.stringify(requestInputs) : undefined,
+        request_inputs: requestInputs
+            ? JSON.stringify(requestInputs)
+            : undefined,
     };
     log.error(
         "server_error route={route_path} status={status} class={error_class}",
