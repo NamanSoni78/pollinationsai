@@ -38,6 +38,61 @@ export const AUDIO_VOICES = [
 export const DEFAULT_TEXT_MODEL = "openai/gpt-5.4-nano" as const;
 export type TextModelName = keyof typeof TEXT_SERVICES;
 
+// Google's Gemini 3.7/3.8 Flash introductory pricing runs through
+// 2026-12-31; list rates double on 2027-01-01. Read the rates at request
+// time so warm workers also quote the cutover (flux-3-image convention).
+const GEMINI_FLASH_INTRO_END = Date.parse("2027-01-01T00:00:00Z");
+// OpenRouter's Solar Mini 4.5 launch rates (90% off list) run through
+// December 15 (UTC); list is 10x the launch rates from 2026-12-16.
+const SOLAR_MINI_LAUNCH_END = Date.parse("2026-12-16T00:00:00Z");
+
+function geminiFlashIntroCost() {
+    // Intro rates are half the list rates; Google doubles them on the cutover.
+    const introRate = (intro: number) => () =>
+        perMillion(intro * (Date.now() < GEMINI_FLASH_INTRO_END ? 1 : 2));
+    return {
+        get promptTextTokens() {
+            return introRate(0.75)();
+        },
+        get promptCachedTokens() {
+            return introRate(0.075)();
+        },
+        get promptCacheWriteTokens() {
+            return introRate(0.75)();
+        },
+        get promptAudioTokens() {
+            return introRate(0.75)();
+        },
+        get promptImageTokens() {
+            return introRate(0.75)();
+        },
+        get promptVideoTokens() {
+            return introRate(0.75)();
+        },
+        get completionTextTokens() {
+            return introRate(3.75)();
+        },
+    };
+}
+
+function solarMiniLaunchCost() {
+    const launchRate = (listRate: number) => () =>
+        perMillion(
+            Date.now() < SOLAR_MINI_LAUNCH_END ? listRate / 10 : listRate,
+        ) * 1.055;
+    return {
+        get promptTextTokens() {
+            return launchRate(0.1)();
+        },
+        get promptCachedTokens() {
+            return launchRate(0.01)();
+        },
+        get completionTextTokens() {
+            return launchRate(0.4)();
+        },
+    };
+}
+
 const TEXT_BASE_SERVICES = {
     "openai/gpt-5.4-nano": {
         supportedParameters: CHAT_PARAMETERS.azureGpt,
@@ -1051,6 +1106,7 @@ const TEXT_BASE_SERVICES = {
         cost: {
             // Cohere's OpenRouter route, including the 5.5% credit-purchase fee.
             promptTextTokens: perMillion(0.3) * 1.055,
+            promptImageTokens: perMillion(0.3) * 1.055,
             promptCachedTokens: perMillion(0.15) * 1.055,
             completionTextTokens: perMillion(1.5) * 1.055,
         },
@@ -1105,6 +1161,10 @@ const TEXT_BASE_SERVICES = {
         priceMultiplier: 1,
         cost: {
             promptTextTokens: perMillion(0.075) * 1.055,
+            promptImageTokens: perMillion(0.075) * 1.055,
+            // Mistral cache hits at a fifth of the input rate, like
+            // mistral-small-4:openrouter's cached line.
+            promptCachedTokens: perMillion(0.015) * 1.055,
             completionTextTokens: perMillion(0.2) * 1.055,
         },
         title: "Mistral Small 3.2",
@@ -1256,16 +1316,9 @@ const TEXT_BASE_SERVICES = {
         priceMultiplier: 1,
         paidOnly: true,
         // Google's promotional pricing runs through 2026-12-31; list rates
-        // double on 2027-01-01 and need another update then.
-        cost: {
-            promptTextTokens: perMillion(0.75),
-            promptCachedTokens: perMillion(0.075),
-            promptCacheWriteTokens: perMillion(0.75),
-            promptAudioTokens: perMillion(0.75),
-            promptImageTokens: perMillion(0.75),
-            promptVideoTokens: perMillion(0.75),
-            completionTextTokens: perMillion(3.75),
-        },
+        // double on 2027-01-01. Read rates at request time so warm workers
+        // also quote the cutover.
+        cost: geminiFlashIntroCost(),
         billing: withVertexCacheStorage(GEMINI_3_SEARCH_BILLING, 0.5),
         title: "Gemini 3.7 Flash",
         description:
@@ -1288,16 +1341,10 @@ const TEXT_BASE_SERVICES = {
         addedDate: new Date("2026-09-02").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
-        // Google's introductory pricing ends 2026-12-31.
-        cost: {
-            promptTextTokens: perMillion(0.75),
-            promptCachedTokens: perMillion(0.075),
-            promptCacheWriteTokens: perMillion(0.75),
-            promptAudioTokens: perMillion(0.75),
-            promptImageTokens: perMillion(0.75),
-            promptVideoTokens: perMillion(0.75),
-            completionTextTokens: perMillion(3.75),
-        },
+        // Google's introductory pricing ends 2026-12-31 and list rates
+        // double on 2027-01-01 (the same schedule as Gemini 3.7 Flash).
+        // Read rates at request time so warm workers also quote the cutover.
+        cost: geminiFlashIntroCost(),
         billing: withVertexCacheStorage(GEMINI_3_SEARCH_BILLING, 0.5),
         title: "Gemini 3.8 Flash",
         description:
@@ -3191,6 +3238,9 @@ const TEXT_BASE_SERVICES = {
         // 5-minute cache writes in cache_creation_input_tokens at the input rate.
         cost: {
             promptTextTokens: perMillion(4),
+            // Vercel reports image input as its own usage line; bill
+            // it at the Vercel input rate (the Kimi K3 convention).
+            promptImageTokens: perMillion(4),
             promptCachedTokens: perMillion(0.2),
             promptCacheWriteTokens: perMillion(4),
             completionTextTokens: perMillion(20),
@@ -3249,6 +3299,7 @@ const TEXT_BASE_SERVICES = {
         cost: {
             // Fireworks list rates, checked 2026-11-25.
             promptTextTokens: perMillion(0.07),
+            promptImageTokens: perMillion(0.07),
             promptCachedTokens: perMillion(0.003),
             completionTextTokens: perMillion(0.281),
         },
@@ -3512,13 +3563,11 @@ const TEXT_BASE_SERVICES = {
         addedDate: new Date("2026-12-04").getTime(),
         paidOnly: true,
         priceMultiplier: 1,
-        // OpenRouter launch rates through December 15 (UTC), including the
-        // 5.5% credit fee. Settlement uses the actual provider receipt.
-        cost: {
-            promptTextTokens: perMillion(0.01) * 1.055,
-            promptCachedTokens: perMillion(0.001) * 1.055,
-            completionTextTokens: perMillion(0.04) * 1.055,
-        },
+        // OpenRouter launch rates (90% off list) through December 15 (UTC),
+        // including the 5.5% credit fee; list rates from 2026-12-16.
+        // Read rates at request time so warm workers also quote the cutover.
+        // Settlement uses the actual provider receipt.
+        cost: solarMiniLaunchCost(),
         billing: { resolveTotalCost: reportedTextCost(1.055) },
         title: "Solar Mini 4.5",
         description:
@@ -3544,6 +3593,7 @@ const TEXT_BASE_SERVICES = {
         // Use the upstream cost receipt for the actual serving route.
         cost: {
             promptTextTokens: perMillion(0.075) * 1.055,
+            promptImageTokens: perMillion(0.075) * 1.055,
             promptCachedTokens: perMillion(0.015) * 1.055,
             completionTextTokens: perMillion(0.3) * 1.055,
         },
@@ -3571,6 +3621,7 @@ const TEXT_BASE_SERVICES = {
         // Use the upstream cost receipt for the actual serving route.
         cost: {
             promptTextTokens: perMillion(0.15) * 1.055,
+            promptImageTokens: perMillion(0.15) * 1.055,
             promptCachedTokens: perMillion(0.03) * 1.055,
             completionTextTokens: perMillion(0.5) * 1.055,
         },
@@ -3684,6 +3735,7 @@ const TEXT_BASE_SERVICES = {
         cost: {
             // DeepInfra direct fp4 list rates (2026-10-23). No gateway fee.
             promptTextTokens: perMillion(0.15),
+            promptImageTokens: perMillion(0.15),
             promptCachedTokens: perMillion(0.02),
             completionTextTokens: perMillion(0.5),
         },
@@ -3710,6 +3762,7 @@ const TEXT_BASE_SERVICES = {
         priceMultiplier: 1,
         cost: {
             promptTextTokens: perMillion(0.14) * 1.055,
+            promptImageTokens: perMillion(0.14) * 1.055,
             promptCachedTokens: perMillion(0.0028) * 1.055,
             completionTextTokens: perMillion(0.28) * 1.055,
         },
@@ -3883,6 +3936,8 @@ const TEXT_BASE_SERVICES = {
         cost: {
             // Vercel AI Gateway list rate (2026-12-02). Decisions generate no output tokens.
             promptTextTokens: perMillion(0.04),
+            // Same gateway and day as subq-savant-1.4's cache-read line.
+            promptCachedTokens: perMillion(0.01),
             completionTextTokens: perMillion(0),
         },
         title: "SubQ Snap 1.2",
@@ -4197,6 +4252,8 @@ const TEXT_BASE_SERVICES = {
             // Vercel AI Gateway pinned to DeepInfra, verified 2026-09-15.
             promptTextTokens: perMillion(0.1),
             promptImageTokens: perMillion(0.1),
+            // DeepInfra cache hits at a fifth of the input rate.
+            promptCachedTokens: perMillion(0.02),
             completionTextTokens: perMillion(0.3),
         },
         title: "Llama 4 Scout",
@@ -5057,6 +5114,10 @@ const TEXT_BASE_SERVICES = {
         priceMultiplier: 1,
         cost: {
             promptTextTokens: perMillion(0.15),
+            promptImageTokens: perMillion(0.15),
+            // DeepInfra bills cache hits at a fifth of the input rate
+            // (the kimi-k2.6:deepinfra sibling convention).
+            promptCachedTokens: perMillion(0.03),
             completionTextTokens: perMillion(0.6),
         },
         title: "Qwen3 VL 30B A3B Instruct",
@@ -5092,6 +5153,10 @@ const TEXT_BASE_SERVICES = {
             // Alibaba Model Studio Singapore PAYG, verified 2026-08-28.
             promptTextTokens: perMillion(0.4),
             promptImageTokens: perMillion(0.4),
+            // Cache reads at a fifth of input and writes at 1.25x,
+            // the family rule every alibaba qwen sheet carries.
+            promptCachedTokens: perMillion(0.08),
+            promptCacheWriteTokens: perMillion(0.5),
             completionTextTokens: perMillion(4),
             completionReasoningTokens: perMillion(4),
         },
@@ -5144,6 +5209,7 @@ const TEXT_BASE_SERVICES = {
             // $1.00/M, cache read $0.10/M, completion $2.70/M, plus
             // OpenRouter's 5.5% credit fee.
             promptTextTokens: perMillion(1) * 1.055,
+            promptImageTokens: perMillion(1) * 1.055,
             promptCachedTokens: perMillion(0.1) * 1.055,
             completionTextTokens: perMillion(2.7) * 1.055,
         },
@@ -5176,6 +5242,7 @@ const TEXT_BASE_SERVICES = {
             // Novita stepfun/step-3.7-flash posted rates (2026-10-23):
             // prompt $0.20/M, completion $1.15/M, cache read $0.04/M
             promptTextTokens: perMillion(0.2),
+            promptImageTokens: perMillion(0.2),
             promptCachedTokens: perMillion(0.04),
             completionTextTokens: perMillion(1.15),
         },

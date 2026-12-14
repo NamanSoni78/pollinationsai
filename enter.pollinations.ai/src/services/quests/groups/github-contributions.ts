@@ -898,7 +898,9 @@ function writtenAnswerLength(body: string, survey: Survey): number {
 }
 
 // Total credit purchased: Stripe checkouts, paid auto top-ups, and Polar
-// orders from before Stripe. `userId` is a value or an outer query's column.
+// orders from before Stripe, net of completed Stripe refunds — money returned
+// to the buyer must not keep qualifying them (and their referrer) for quest
+// rewards. `userId` is a value or an outer query's column.
 // `+status` keeps SQLite on the user_id index; the status index reads every
 // paid top-up for each user (up to 280k rows per referral check).
 export function pollenBoughtSql(userId: string | SQL): SQL {
@@ -908,11 +910,20 @@ export function pollenBoughtSql(userId: string | SQL): SQL {
           + (SELECT COALESCE(SUM(amount_usd), 0) FROM stripe_auto_top_up_attempt
              WHERE user_id = ${userId} AND +status = 'paid')
           + (SELECT COALESCE(SUM(pollen_credited), 0) FROM polar_checkout_credits
+             WHERE user_id = ${userId})
+          - (SELECT COALESCE(SUM(amount_usd), 0) FROM stripe_refund_totals
              WHERE user_id = ${userId}))`;
 }
 
-// Old issue rewards keep their GitHub-scoped key after an account is deleted.
-function earnedPrRewards(db: QuestDb, userId: string, legacyKeys: string[]) {
+// Old PR, issue, and grant rewards keep their GitHub-scoped idempotency key
+// (ending in :github:<githubId>) after an account is deleted (user_id = NULL).
+function earnedPrRewards(
+    db: QuestDb,
+    userId: string,
+    githubId: number,
+    legacyKeys: string[],
+) {
+    const githubSuffixPattern = `%:github:${githubId}`;
     return db.all<{
         quest_id: string | null;
         earned_at: number;
@@ -921,6 +932,7 @@ function earnedPrRewards(db: QuestDb, userId: string, legacyKeys: string[]) {
         SELECT quest_id, earned_at, url FROM rewards
         WHERE user_id = ${userId}
            OR idempotency_key IN (SELECT value FROM json_each(${JSON.stringify(legacyKeys)}))
+           OR (user_id IS NULL AND idempotency_key LIKE ${githubSuffixPattern} AND url IS NOT NULL)
         ORDER BY earned_at
     `);
 }
@@ -1018,15 +1030,15 @@ export async function evaluateUser(
         })),
         ...historicalCandidates,
     ];
-    const legacyIds = new Set<string>();
-    for (const { closes } of candidates) {
-        if (!closes.some((number) => quests.get(number)?.rewardPerPr)) continue;
-        legacyIds.add(mergedPrQuest.id);
+    const legacyIds = new Set<string>([mergedPrQuest.id]);
+    for (const { pr, closes } of candidates) {
+        legacyIds.add(`github:merged_pr:${pr.number}`);
         for (const number of closes) legacyIds.add(`github:issue:${number}`);
     }
     const rewardRows = await earnedPrRewards(
         ctx.db,
         user.id,
+        githubId,
         [...legacyIds].map((id) => rewardKey(id, { githubId })),
     );
     const earned = new Map(

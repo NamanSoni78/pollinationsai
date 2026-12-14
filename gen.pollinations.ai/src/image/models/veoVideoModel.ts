@@ -298,10 +298,15 @@ async function pollVeoOperation(
     const pollUrl = `https://${LOCATION}-aiplatform.googleapis.com/v1/projects/${PROJECT_ID}/locations/${LOCATION}/publishers/google/models/${model}:fetchPredictOperation`;
 
     const maxAttempts = 90; // 3 minutes max
+    const deadlineMs = Date.now() + 3 * 60_000; // Issue 264: attempt count × backoff exceeded the claimed 3-minute cap (90 attempts at up to 30s ≈ 40+ min)
     let delayMs = 2000;
 
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
         logOps(`Poll attempt ${attempt}/${maxAttempts}...`);
+
+        if (Date.now() > deadlineMs) {
+            break;
+        }
 
         const pollResponse = await fetch(pollUrl, {
             method: "POST",
@@ -312,6 +317,7 @@ async function pollVeoOperation(
             body: JSON.stringify({
                 operationName: operationName,
             }),
+            signal: AbortSignal.timeout(30_000),
         });
 
         if (!pollResponse.ok) {

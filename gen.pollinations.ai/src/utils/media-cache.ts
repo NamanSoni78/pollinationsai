@@ -18,6 +18,15 @@ import {
 // JSON envelopes, never SSE streams, and the query schema strips it —
 // keeping it would split one image across two cache entries.
 export const EXCLUDED_PARAMS = ["nofeed", "no-cache", "key", "stream"];
+// Reserved synthetic parameters appended by generateCacheKey() itself.
+// Stripping them from incoming URLs prevents caller-supplied query strings from
+// colliding with safety- or version-partitioned cache entries.
+const RESERVED_CACHE_PARAMS = new Set([
+    "__safe_header",
+    "__required_safety",
+    "__safety",
+    "__model_cache",
+]);
 export const SAFETY_CACHE_VERSION = "bedrock-input-v1";
 
 function hasActiveSafety(value: string | null | undefined): boolean {
@@ -29,6 +38,7 @@ export async function generateCacheKey(
     safeHeader?: string | null,
     requiredSafetyFeatures: readonly SafetyFeature[] = [],
     modelCacheVersion?: string,
+    privateScope?: string,
 ): Promise<string> {
     const normalizedUrl = new URL(url);
     const hasQuerySafe = normalizedUrl.searchParams.has("safe");
@@ -40,7 +50,11 @@ export async function generateCacheKey(
 
     normalizedUrl.search = "";
     for (const [key, value] of params) {
-        if (!EXCLUDED_PARAMS.includes(key.toLowerCase())) {
+        const lower = key.toLowerCase();
+        if (
+            !EXCLUDED_PARAMS.includes(lower) &&
+            !RESERVED_CACHE_PARAMS.has(lower)
+        ) {
             normalizedUrl.searchParams.append(key, value);
         }
     }
@@ -58,6 +72,9 @@ export async function generateCacheKey(
     }
     if (modelCacheVersion) {
         normalizedUrl.searchParams.append("__model_cache", modelCacheVersion);
+    }
+    if (privateScope) {
+        normalizedUrl.searchParams.append("__private_scope", privateScope);
     }
 
     const fullPath = normalizedUrl.pathname + normalizedUrl.search;

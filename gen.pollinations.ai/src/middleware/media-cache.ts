@@ -47,25 +47,27 @@ function mediaCacheAdapter(config: MediaCacheConfig): GenerationCacheAdapter {
             const variables = c.var as typeof c.var &
                 Partial<ModelVariables & AuthVariables>;
             const cacheUrl = new URL(c.var.generationRequestUrl ?? c.req.url);
-            // Only the server may supply these cache identity fields.
-            for (const field of [
-                "__caller_list_key",
-                "__request_body",
-                "__flux_png",
-                "__safe_header",
-                "__required_safety",
-                "__safety",
-                "__model_cache",
-            ]) {
-                cacheUrl.searchParams.delete(field);
+            // Strip any caller-supplied synthetic "__*" query params before
+            // attaching internal cache-partition parameters below.
+            for (const key of Array.from(cacheUrl.searchParams.keys())) {
+                if (key.toLowerCase().startsWith("__")) {
+                    cacheUrl.searchParams.delete(key);
+                }
             }
+            const privateOwnerId = variables.model?.privateOwnerId;
             const listScope = callerListCacheScope(
                 variables.auth,
                 variables.model,
             );
-            if (listScope) {
+            if (privateOwnerId || listScope) {
                 c.set("generationCachePrivate", true);
+            }
+            if (listScope) {
                 cacheUrl.searchParams.set("__caller_list_key", listScope);
+            }
+            // Owner-only models are private regardless of list scope.
+            if (variables.model?.privateOwnerId) {
+                c.set("generationCachePrivate", true);
             }
             if (c.var.generationCacheBody) {
                 cacheUrl.searchParams.set(
@@ -95,6 +97,12 @@ function mediaCacheAdapter(config: MediaCacheConfig): GenerationCacheAdapter {
                 c.req.header(SAFETY_HEADER_NAME),
                 getRequiredSafetyFeatures(variables.model),
                 variables.model?.definition.cacheVersion,
+                // A private community endpoint or reserved model is
+                // owner-only: its cached media must never replay to
+                // another tenant.
+                variables.model?.privateOwnerId
+                    ? `private:${variables.model.privateOwnerId}`
+                    : undefined,
             );
         },
         async get(c, cacheKey) {

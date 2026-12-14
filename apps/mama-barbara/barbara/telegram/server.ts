@@ -41,6 +41,8 @@ import { readFileSync, writeFileSync, mkdirSync, readdirSync, rmSync, statSync, 
 import { homedir } from 'os'
 import { execFileSync } from 'child_process'
 import { join, extname, sep } from 'path'
+import { isAuthorizedPermissionSender, parseAuthorizedPermissionReply } from './permission-reply.ts'
+import { canInjectSession, senderRole } from './sessionGate.ts'
 
 const STATE_DIR = process.env.TELEGRAM_STATE_DIR
   ?? join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'channels', 'telegram')
@@ -108,7 +110,6 @@ process.on('uncaughtException', err => {
 // src/services/mcp/channelPermissions.ts — inlined (no CC repo dep).
 // 5 lowercase letters a-z minus 'l'. Case-insensitive for phone autocorrect.
 // Strict: no bare yes/no (conversational), no prefix/suffix chatter.
-const PERMISSION_REPLY_RE = /^\s*(y|yes|n|no)\s+([a-km-z]{5})\s*$/i
 
 const bot = new Bot(TOKEN)
 let botUsername = ''
@@ -781,7 +782,8 @@ bot.on('callback_query:data', async ctx => {
   }
   const access = loadAccess()
   const senderId = String(ctx.from.id)
-  if (!access.allowFrom.includes(senderId)) {
+  const chatType = ctx.chat?.type ?? ctx.callbackQuery.message?.chat.type
+  if (!isAuthorizedPermissionSender({ chatType, senderId, allowFrom: access.allowFrom })) {
     await ctx.answerCallbackQuery({ text: 'Not authorized.' }).catch(() => {})
     return
   }
@@ -1021,21 +1023,24 @@ async function handleInbound(
   const chat_id = String(ctx.chat!.id)
   const msgId = ctx.message?.message_id
 
-  // Permission-reply intercept: if this looks like "yes xxxxx" for a
-  // pending permission request, emit the structured event instead of
-  // relaying as chat. The sender is already gate()-approved at this point
-  // (non-allowlisted senders were dropped above), so we trust the reply.
-  const permMatch = INJECT_TMUX ? null : PERMISSION_REPLY_RE.exec(text)
-  if (permMatch) {
+  // Permission-reply intercept: only allowlisted DM senders may approve or
+  // deny pending permission requests. Group chats can deliver messages from
+  // non-allowlisted members when policy.allowFrom is empty, so groups are
+  // always excluded here (matching the DM-only permission_request policy).
+  const permDecision = parseAuthorizedPermissionReply({
+    text,
+    chatType,
+    senderId: String(from.id),
+    allowFrom: access.allowFrom,
+    injectTmux: INJECT_TMUX,
+  })
+  if (permDecision) {
     void mcp.notification({
       method: 'notifications/claude/channel/permission',
-      params: {
-        request_id: permMatch[2]!.toLowerCase(),
-        behavior: permMatch[1]!.toLowerCase().startsWith('y') ? 'allow' : 'deny',
-      },
+      params: permDecision,
     })
     if (msgId != null) {
-      const emoji = permMatch[1]!.toLowerCase().startsWith('y') ? '✅' : '❌'
+      const emoji = permDecision.behavior === 'allow' ? '✅' : '❌'
       void bot.api.setMessageReaction(chat_id, msgId, [
         { type: 'emoji', emoji: emoji as ReactionTypeEmoji['emoji'] },
       ]).catch(() => {})
@@ -1071,11 +1076,11 @@ async function handleInbound(
     user: from.username ?? String(from.id),
     user_id: String(from.id),
     // owner, someone they allowed, or anyone else in one of their groups
-    role: OWNER_IDS.has(String(from.id))
-      ? 'owner'
-      : access.allowFrom.includes(String(from.id))
-        ? 'allowed'
-        : 'group member',
+    role: senderRole({
+      senderId: String(from.id),
+      ownerIds: OWNER_IDS,
+      allowFrom: access.allowFrom,
+    }),
     ...(inGroup ? { mentioned: String(mentioned) } : {}),
     ts: new Date((ctx.message?.date ?? 0) * 1000).toISOString(),
     ...(imagePath ? { image_path: imagePath } : {}),
@@ -1088,7 +1093,30 @@ async function handleInbound(
     } : {}),
   }
   if (INJECT_TMUX) {
-    enqueueTmux(channelText(text, meta))
+    // Paste = typed input into a session running with
+    // --dangerously-skip-permissions over the owner's balance, bot token,
+    // and composio-connected accounts. Group policy deliberately delivers
+    // messages from senders the owner never allowlisted (anyone in a group
+    // an owner is in, on an @mention) — that text must never reach the
+    // session input channel. It still notifies the session below, where
+    // the agent answers group members with its own judgment; the gate is
+    // the privileged boundary, not the group reply path.
+    if (
+      canInjectSession({
+        senderId: String(from.id),
+        ownerIds: OWNER_IDS,
+        allowFrom: access.allowFrom,
+      })
+    ) {
+      enqueueTmux(channelText(text, meta))
+    } else if (msgId != null) {
+      // Visible feedback that the mention was seen but not injected.
+      void bot.api
+        .setMessageReaction(chat_id, msgId, [
+          { type: 'emoji', emoji: '👀' as ReactionTypeEmoji['emoji'] },
+        ])
+        .catch(() => {})
+    }
     return
   }
   mcp.notification({

@@ -24,7 +24,7 @@ import {
     createCompletionAudioSecondsUsage,
     PROVIDER_BILLING_HEADERS,
 } from "@shared/registry/usage-headers.ts";
-import { readResponseBytes } from "@shared/response-bytes.ts";
+import { readResponseBytes, readResponseText } from "@shared/response-bytes.ts";
 import { SafeSchema } from "@shared/schemas/safety.ts";
 import { validateUserMediaUrl } from "@shared/user-media-url.ts";
 import {
@@ -253,6 +253,20 @@ type GenerateMusicOptions = {
 
 const MAX_REFERENCE_AUDIO_SIZE = 20 * 1024 * 1024;
 const REFERENCE_AUDIO_FETCH_TIMEOUT_MS = 30_000;
+/** Deadline for first-party speech synthesis fetches (the issue-125
+ * convention: a legal max-size streaming synthesis completes well inside
+ * 300 s, matching the community endpoints' upstream budget). */
+const SPEECH_SYNTHESIS_TIMEOUT_MS = 300_000;
+/** Deadline for one OpenRouter speech-usage metadata poll round. */
+const SPEECH_USAGE_POLL_TIMEOUT_MS = 30_000;
+/** Read cap for provider responses that carry the synthesized audio inline
+ * as base64 inside JSON (the issue-123 convention: the 10,000-character
+ * input cap bounds a legal body to ~54 MB of base64, so the sonolo 64 MiB
+ * output convention covers every legal synthesis with headroom). */
+const TTS_INLINE_JSON_MAX_BYTES = 64 * 1024 * 1024;
+/** Deadline for a paid synthesis submit whose 202 acceptance starts the
+ * provider's billing clock (the issue-115 artifact convention). */
+const SPEECH_SUBMIT_TIMEOUT_MS = 60_000;
 
 const AUDIO_EXTENSION_BY_TYPE: Record<string, string> = {
     "audio/aac": "aac",
@@ -2165,6 +2179,7 @@ export async function generateLyria3Clip(opts: {
     const endpoint = `https://aiplatform.googleapis.com/v1beta1/projects/${projectId}/locations/global/interactions`;
     const rawResponse = await fetch(endpoint, {
         method: "POST",
+        signal: AbortSignal.timeout(SPEECH_SYNTHESIS_TIMEOUT_MS),
         headers: {
             Authorization: `Bearer ${accessToken}`,
             "Content-Type": "application/json; charset=utf-8",
@@ -2175,7 +2190,25 @@ export async function generateLyria3Clip(opts: {
         }),
     });
     const response = await ensureUpstreamOk(rawResponse, endpoint);
-    const result = (await response.json()) as LyriaInteractionResponse;
+    // The interaction response carries the rendered MP3 inline as base64:
+    // read it through the shared byte cap, and never let a malformed body
+    // crash the route after the provider already billed the interaction.
+    const bodyText = await readResponseText(
+        response,
+        TTS_INLINE_JSON_MAX_BYTES,
+        (total) =>
+            new UpstreamError(502 as ContentfulStatusCode, {
+                message: `Lyria interaction response is too large: ${total} bytes (max ${TTS_INLINE_JSON_MAX_BYTES})`,
+            }),
+    );
+    let result: LyriaInteractionResponse;
+    try {
+        result = JSON.parse(bodyText) as LyriaInteractionResponse;
+    } catch {
+        throw new UpstreamError(502 as ContentfulStatusCode, {
+            message: "Lyria returned invalid JSON for the interaction.",
+        });
+    }
     const audio = result.outputs?.find(
         (output) =>
             output.type === "audio" &&
@@ -2186,6 +2219,12 @@ export async function generateLyria3Clip(opts: {
     if (result.status !== "completed" || !audio?.data) {
         throw new UpstreamError(502 as ContentfulStatusCode, {
             message: "Lyria returned no completed MP3 audio output",
+            // Vertex charges one fixed-price unit per completed interaction
+            // (the success path's own receipt): settle it when the provider
+            // reported completion even though the audio output is missing.
+            ...(result.status === "completed"
+                ? { billedUsage: { completionAudioTokens: 1 } }
+                : {}),
         });
     }
 
@@ -2459,6 +2498,7 @@ export async function generateQwenTts(opts: {
 
     const rawResponse = await fetch(config.endpoint, {
         method: "POST",
+        signal: AbortSignal.timeout(SPEECH_SYNTHESIS_TIMEOUT_MS),
         headers: {
             Authorization: `Bearer ${apiKey}`,
             "Content-Type": "application/json",
@@ -2467,14 +2507,41 @@ export async function generateQwenTts(opts: {
     });
     const response = await ensureUpstreamOk(rawResponse, config.endpoint);
 
-    const data = (await response.json()) as {
+    // The same convention as the other inline TTS legs: cap the read, surface
+    // a malformed body as a clean 502, and settle the characters the provider
+    // billed on every failure path after the 200.
+    const fail = (message: string) =>
+        new UpstreamError(502 as ContentfulStatusCode, {
+            message,
+            // DashScope has already synthesized this input.
+            billedUsage: createAudioTokenUsage(text.length),
+        });
+    const bodyText = await readResponseText(
+        response,
+        TTS_INLINE_JSON_MAX_BYTES,
+        (total) =>
+            fail(
+                `Qwen TTS response is too large: ${total} bytes (max ${TTS_INLINE_JSON_MAX_BYTES})`,
+            ),
+    );
+    let data: {
         output?: { audio?: { url?: string } };
         usage?: { characters?: number };
     };
+    try {
+        data = JSON.parse(bodyText) as typeof data;
+    } catch {
+        throw fail("Qwen TTS returned invalid JSON.");
+    }
     const audioUrl = data.output?.audio?.url;
     if (!audioUrl) {
         throw new UpstreamError(502 as ContentfulStatusCode, {
             message: "Qwen TTS response missing audio URL",
+            // Mirror the success path's receipt: the provider-reported
+            // character count, falling back to the input length.
+            billedUsage: createAudioTokenUsage(
+                data.usage?.characters ?? text.length,
+            ),
         });
     }
 
@@ -2530,6 +2597,7 @@ export async function generateOpenRouterFishSpeech(opts: {
     const response = await ensureUpstreamOk(
         await fetch(OPENROUTER_SPEECH_ENDPOINT, {
             method: "POST",
+            signal: AbortSignal.timeout(SPEECH_SYNTHESIS_TIMEOUT_MS),
             headers: {
                 Authorization: `Bearer ${apiKey}`,
                 "Content-Type": "application/json",
@@ -2956,14 +3024,27 @@ export async function generateGeminiSpeech(opts: {
 
 // Speech responses carry audio only. The generation record becomes available
 // asynchronously; wait for its native tokens before returning billable audio.
+const OPENROUTER_SPEECH_USAGE_DEADLINE_MS = 120_000;
+const OPENROUTER_SPEECH_USAGE_MAX_BYTES = 1 * 1024 * 1024;
+const OPENROUTER_SPEECH_AUDIO_MAX_BYTES = 64 * 1024 * 1024;
+
 export async function readOpenRouterSpeechUsage(
     generationId: string,
     apiKey: string,
 ) {
     const endpoint = `https://openrouter.ai/api/v1/generation?id=${encodeURIComponent(generationId)}`;
+    const deadline = Date.now() + OPENROUTER_SPEECH_USAGE_DEADLINE_MS;
     for (let attempt = 0; attempt < 30; attempt++) {
+        if (Date.now() > deadline)
+            throw new UpstreamError(502, {
+                message: "OpenRouter speech usage is not available",
+                requestUrl: new URL(endpoint),
+                upstreamStatus: 404,
+                upstreamHeaders: { "x-generation-id": generationId },
+            });
         const response = await fetch(endpoint, {
             headers: { Authorization: `Bearer ${apiKey}` },
+            signal: AbortSignal.timeout(SPEECH_USAGE_POLL_TIMEOUT_MS),
         });
         if (response.status === 404) {
             await response.body?.cancel();
@@ -2973,6 +3054,24 @@ export async function readOpenRouterSpeechUsage(
             continue;
         }
         await ensureUpstreamOk(response, endpoint);
+        const body = await readResponseText(
+            response,
+            OPENROUTER_SPEECH_USAGE_MAX_BYTES,
+            (total) =>
+                new UpstreamError(502, {
+                    message: `OpenRouter speech usage response is too large: ${total} bytes`,
+                    requestUrl: new URL(endpoint),
+                }),
+        );
+        let parsedJson: unknown;
+        try {
+            parsedJson = JSON.parse(body);
+        } catch {
+            throw new UpstreamError(502, {
+                message: "OpenRouter returned invalid speech usage",
+                requestUrl: new URL(endpoint),
+            });
+        }
         const parsed = z
             .object({
                 data: z.object({
@@ -2981,7 +3080,7 @@ export async function readOpenRouterSpeechUsage(
                     total_cost: z.number().nonnegative(),
                 }),
             })
-            .safeParse(await response.json());
+            .safeParse(parsedJson);
         if (!parsed.success)
             throw new UpstreamError(502, {
                 message: "OpenRouter returned invalid speech usage",
@@ -3028,6 +3127,7 @@ export async function generateOpenRouterGeminiSpeech(opts: {
     const response = await ensureUpstreamOk(
         await fetch(OPENROUTER_SPEECH_ENDPOINT, {
             method: "POST",
+            signal: AbortSignal.timeout(SPEECH_SYNTHESIS_TIMEOUT_MS),
             headers: {
                 Authorization: `Bearer ${apiKey}`,
                 "Content-Type": "application/json",
@@ -3046,25 +3146,51 @@ export async function generateOpenRouterGeminiSpeech(opts: {
         }),
         OPENROUTER_SPEECH_ENDPOINT,
     );
-    const pcm = new Uint8Array(await response.arrayBuffer());
+    const pcm = await readResponseBytes(
+        response,
+        OPENROUTER_SPEECH_AUDIO_MAX_BYTES,
+        (total) =>
+            new UpstreamError(502, {
+                message: `OpenRouter speech audio is too large: ${total} bytes`,
+                requestUrl: new URL(OPENROUTER_SPEECH_ENDPOINT),
+            }),
+    );
     const generationId = response.headers.get("x-generation-id");
     if (!pcm.length || pcm.length % 2 !== 0 || !generationId)
         throw new UpstreamError(502, {
             message:
                 "OpenRouter returned incomplete speech audio or no generation ID",
         });
-    const usage = await readOpenRouterSpeechUsage(generationId, apiKey);
-    return new Response(responseFormat === "pcm" ? pcm : pcmToWav(pcm, 24000), {
-        headers: {
-            "Content-Type":
-                responseFormat === "pcm"
-                    ? "audio/pcm;rate=24000;channels=1"
-                    : "audio/wav",
-            ...buildUsageHeaders(modelName, usage),
-            "x-tts-voice": voice,
-            "x-generation-id": generationId,
-        },
-    });
+    const inputBytes = new TextEncoder().encode(text).byteLength;
+    try {
+        const usage = await readOpenRouterSpeechUsage(generationId, apiKey);
+        return new Response(
+            responseFormat === "pcm" ? pcm : pcmToWav(pcm, 24000),
+            {
+                headers: {
+                    "Content-Type":
+                        responseFormat === "pcm"
+                            ? "audio/pcm;rate=24000;channels=1"
+                            : "audio/wav",
+                    ...buildUsageHeaders(modelName, usage),
+                    "x-tts-voice": voice,
+                    "x-generation-id": generationId,
+                },
+            },
+        );
+    } catch (error) {
+        if (!(error instanceof UpstreamError)) throw error;
+        throw new UpstreamError(error.status, {
+            message: error.message,
+            cause: error,
+            requestUrl: error.requestUrl,
+            upstreamStatus: error.upstreamStatus,
+            responseBody: error.responseBody,
+            upstreamHeaders: error.upstreamHeaders,
+            errorCode: error.errorCode,
+            billedUsage: createAudioTokenUsage(inputBytes),
+        });
+    }
 }
 
 export async function generateXaiSpeech(opts: {
@@ -3094,6 +3220,7 @@ export async function generateXaiSpeech(opts: {
     const response = await ensureUpstreamOk(
         await fetch(XAI_TTS_ENDPOINT, {
             method: "POST",
+            signal: AbortSignal.timeout(SPEECH_SYNTHESIS_TIMEOUT_MS),
             headers: {
                 Authorization: `Bearer ${apiKey}`,
                 "Content-Type": "application/json",
@@ -3174,6 +3301,7 @@ export async function generateOpenAISpeech(opts: {
     const response = await ensureUpstreamOk(
         await fetch(endpoint, {
             method: "POST",
+            signal: AbortSignal.timeout(SPEECH_SYNTHESIS_TIMEOUT_MS),
             headers: {
                 ...(direct
                     ? { Authorization: `Bearer ${apiKey}` }
@@ -3238,6 +3366,7 @@ export async function generateDeepInfraSpeech(opts: {
     const response = await ensureUpstreamOk(
         await fetch(DEEPINFRA_TTS_ENDPOINT, {
             method: "POST",
+            signal: AbortSignal.timeout(SPEECH_SYNTHESIS_TIMEOUT_MS),
             headers: {
                 Authorization: `Bearer ${apiKey}`,
                 "Content-Type": "application/json",
@@ -3367,6 +3496,13 @@ export async function generateStableAudio3Medium(opts: {
         },
     );
 
+    // fal bills a COMPLETED job even when the output shape disappoints, so
+    // the flat receipt the success path bills is computable at every failure
+    // point after completion.
+    const flatUsage = {
+        completionAudioTokens: 1,
+        promptAudioTokens: isAudioToAudio ? 1 : 0,
+    };
     let result: FalAudioOutput;
     try {
         result = (await runFalJob(
@@ -3381,13 +3517,26 @@ export async function generateStableAudio3Medium(opts: {
     if (!audioUrl) {
         throw new UpstreamError(502 as ContentfulStatusCode, {
             message: "Stable Audio 3 Medium returned no audio URL",
+            billedUsage: flatUsage,
         });
     }
 
-    const fileResponse = await ensureUpstreamOk(
-        await fetch(audioUrl),
-        audioUrl,
-    );
+    let fileResponse: Response;
+    try {
+        fileResponse = await ensureUpstreamOk(await fetch(audioUrl), audioUrl);
+    } catch (error) {
+        // The generation completed and fal billed it — only the artifact
+        // download failed. Re-throw with the flat receipt attached.
+        const upstream = toUpstreamError(error);
+        throw new UpstreamError(upstream.status, {
+            message: upstream.message,
+            requestUrl: upstream.requestUrl,
+            upstreamStatus: upstream.upstreamStatus,
+            responseBody: upstream.responseBody,
+            upstreamHeaders: upstream.upstreamHeaders,
+            billedUsage: flatUsage,
+        });
+    }
     const audioBuffer = await fileResponse.arrayBuffer();
     // fal SA3 Medium defaults to MP3 output, but its CDN serves the file as
     // application/octet-stream — only trust the header when it's a real audio/*
@@ -3498,6 +3647,7 @@ export async function generateStableAudio3Large(opts: {
     const submitResponse = await ensureUpstreamOk(
         await fetch(endpoint, {
             method: "POST",
+            signal: AbortSignal.timeout(SPEECH_SUBMIT_TIMEOUT_MS),
             headers: {
                 Authorization: `Bearer ${apiKey}`,
                 Accept: "audio/*",
@@ -3507,7 +3657,26 @@ export async function generateStableAudio3Large(opts: {
         endpoint,
     );
 
-    const { id } = (await submitResponse.json()) as { id?: string };
+    // The submission body is the 202 acknowledgment: cap the read and surface
+    // a malformed body as a clean 502 instead of a raw SyntaxError 500.
+    const submitText = await readResponseText(
+        submitResponse,
+        TTS_INLINE_JSON_MAX_BYTES,
+        (total) =>
+            new UpstreamError(502 as ContentfulStatusCode, {
+                message: `Stable Audio 3 Large submission response is too large: ${total} bytes (max ${TTS_INLINE_JSON_MAX_BYTES})`,
+            }),
+    );
+    let submission: { id?: string };
+    try {
+        submission = JSON.parse(submitText) as { id?: string };
+    } catch {
+        throw new UpstreamError(502 as ContentfulStatusCode, {
+            message:
+                "Stable Audio 3 Large returned invalid JSON for the submission.",
+        });
+    }
+    const { id } = submission;
     if (!id) {
         throw new UpstreamError(500 as ContentfulStatusCode, {
             message: "Stable Audio 3 Large did not return a generation id",
@@ -3574,6 +3743,10 @@ export async function generateStableAudio3Large(opts: {
 
     throw new UpstreamError(504 as ContentfulStatusCode, {
         message: "Stable Audio 3 Large generation timed out",
+        // The submit was accepted (202) and Stability still completes and
+        // bills the flat fee server-side after the poll window gives up:
+        // settle the caller for the render that will land.
+        billedUsage: { completionAudioTokens: 1 },
     });
 }
 
@@ -4873,6 +5046,14 @@ export const audioRoutes = new Hono<Env>()
                 ...errorResponseDescriptions(400, 401, 402, 403, 429, 500),
             },
         }),
+        bodyLimit({
+            maxSize: 51 * 1024 * 1024,
+            onError: () => {
+                throw new HTTPException(413, {
+                    message: "Speech request must be 50 MB or smaller.",
+                });
+            },
+        }),
         resolveModel("generate.audio", {
             supportedEndpoint: "/v1/audio/speech",
         }),
@@ -4996,6 +5177,15 @@ export const audioRoutes = new Hono<Env>()
                     },
                 },
                 ...errorResponseDescriptions(400, 401, 402, 403, 429, 500),
+            },
+        }),
+        bodyLimit({
+            maxSize: 51 * 1024 * 1024,
+            onError: () => {
+                throw new HTTPException(413, {
+                    message:
+                        "Timestamped speech request must be 50 MB or smaller.",
+                });
             },
         }),
         resolveModel("generate.audio", {

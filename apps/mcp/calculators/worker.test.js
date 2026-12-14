@@ -109,6 +109,30 @@ for (const modern of [false, true])
         assert.equal(converted.utc, "2026-01-01T00:00:00Z");
         assert.match(converted.zones["Asia/Kathmandu"], /\+05:45/);
     });
+test("worker refuses a result over 512 KiB instead of shipping it", async (t) => {
+    const client = await clientFor(t);
+    // 100 000 CJK chars are a legal input; percent-encoding each to %E3%81%82
+    // yields a ~900 KB result, 12x the input size.
+    const result = await client.callTool({
+        name: "transform_encoding",
+        arguments: {
+            text: "あ".repeat(100000),
+            format: "url",
+            direction: "encode",
+        },
+    });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /512 KiB/);
+});
+test("worker still returns results under the cap", async (t) => {
+    const client = await clientFor(t);
+    const encoded = await call(client, "transform_encoding", {
+        text: "あ",
+        format: "url",
+        direction: "encode",
+    });
+    assert.equal(encoded.output, "%E3%81%82");
+});
 test("time conversion handles DST, fractional offsets and invalid dates", async (t) => {
     const client = await clientFor(t);
     const winter = await call(client, "time_convert", {
@@ -954,6 +978,29 @@ test("diff_text rejects input past the line cap", async (t) => {
         arguments: { before: tooMany, after: "x" },
     });
     assert.equal(result.isError, true);
+});
+
+test("diff_text rejects line-pair products past the DP cell cap", async (t) => {
+    const client = await clientFor(t);
+    // 2000 lines per side is inside the per-side cap, but 2000 x 2000 =
+    // 4,000,000 DP cells — twice the cell budget levenshtein enforces — and a
+    // 16 MB table per call. The pair must be refused, not computed.
+    const make = (seed) =>
+        Array.from({ length: 2000 }, (_, i) => `${seed}-${i}`).join("\n");
+    const result = await client.callTool({
+        name: "diff_text",
+        arguments: { before: make("a"), after: make("b") },
+    });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /cell limit/i);
+
+    // Asymmetric inputs inside the budget still work: 2000 x 1000 = 2,000,000
+    // cells exactly, with no common lines (3000 total edits).
+    const withinBudget = await call(client, "diff_text", {
+        before: make("c"),
+        after: Array.from({ length: 1000 }, (_, i) => `d-${i}`).join("\n"),
+    });
+    assert.equal(withinBudget.added + withinBudget.removed, 3000);
 });
 
 test("convert_number_base is exact past the safe integer range", async (t) => {

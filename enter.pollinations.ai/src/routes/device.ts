@@ -10,7 +10,7 @@ import {
 } from "@shared/auth/authorize-config.ts";
 import { isUserBanned } from "@shared/auth/ban.ts";
 import { USER_CODE_LENGTH } from "@shared/auth/device-code.ts";
-import { getRealClientIp } from "@shared/client-ip.ts";
+import { getRealClientIp, rateLimitAddress } from "@shared/client-ip.ts";
 import * as schema from "@shared/db/better-auth.ts";
 import { validator } from "@shared/middleware/validator.ts";
 import { getPublicOrigin } from "@shared/public-origin.ts";
@@ -19,7 +19,7 @@ import {
     limit,
     recordRateLimitRefusal,
 } from "@shared/rate-limit.ts";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { Context } from "hono";
 import { Hono } from "hono";
@@ -292,7 +292,7 @@ export const deviceRoutes = new Hono<Env>()
         await limit(
             c,
             "ACTION_RATE_LIMITER",
-            `device-code:ip:${getRealClientIp(c)}`,
+            `device-code:ip:${rateLimitAddress(getRealClientIp(c))}`,
             60,
         );
         const body = await parseFormOrJsonBody(c, [
@@ -443,38 +443,47 @@ export const deviceRoutes = new Hono<Env>()
                 });
             }
             const granted = getGrantedOAuthScope(requested, account);
-            // KV store and D1 update are independent — run concurrently
-            await Promise.all([
-                c.env.KV.put(
-                    `device-key:${device.deviceCode}`,
-                    JSON.stringify({
-                        key: body.apiKey,
-                        keyId: body.apiKeyId,
-                        expiresIn: body.expiresIn ?? null,
-                        // Granted scope — may be narrower than what the row
-                        // stored at issuance ("" = narrowed to zero)
-                        scope: granted ?? null,
-                    }),
-                    // Kept until the device code expires, so a CLI that
-                    // polls late still gets the key. KV's minimum is 60s.
-                    {
-                        expirationTtl: Math.max(
-                            KV_MIN_TTL,
-                            Math.ceil(
-                                (device.expiresAt.getTime() - Date.now()) /
-                                    1000,
-                            ),
+
+            // Atomically claim the pending row before publishing the key to KV
+            const updated = await db
+                .update(schema.deviceCode)
+                .set({
+                    status: "approved" satisfies DeviceStatus,
+                    userId: user.id,
+                })
+                .where(
+                    and(
+                        eq(schema.deviceCode.id, device.id),
+                        eq(schema.deviceCode.status, "pending"),
+                    ),
+                )
+                .returning({ id: schema.deviceCode.id });
+            if (updated.length !== 1) {
+                throw new HTTPException(409, {
+                    message: "Device code is no longer pending",
+                });
+            }
+            await c.env.KV.put(
+                `device-key:${device.deviceCode}`,
+                JSON.stringify({
+                    key: body.apiKey,
+                    keyId: body.apiKeyId,
+                    expiresIn: body.expiresIn ?? null,
+                    // Granted scope — may be narrower than what the row
+                    // stored at issuance ("" = narrowed to zero)
+                    scope: granted ?? null,
+                }),
+                // Kept until the device code expires, so a CLI that
+                // polls late still gets the key. KV's minimum is 60s.
+                {
+                    expirationTtl: Math.max(
+                        KV_MIN_TTL,
+                        Math.ceil(
+                            (device.expiresAt.getTime() - Date.now()) / 1000,
                         ),
-                    },
-                ),
-                db
-                    .update(schema.deviceCode)
-                    .set({
-                        status: "approved" satisfies DeviceStatus,
-                        userId: user.id,
-                    })
-                    .where(eq(schema.deviceCode.id, device.id)),
-            ]);
+                    ),
+                },
+            );
             captureFromRequest(c, "device_approved", user.id, {
                 flow_id: device.id,
                 client_id: device.clientId ?? "",
@@ -499,10 +508,21 @@ export const deviceRoutes = new Hono<Env>()
             const db = drizzle(c.env.DB, { schema });
             const device = await requirePendingDevice(db, body.userCode);
 
-            await db
+            const denied = await db
                 .update(schema.deviceCode)
                 .set({ status: "denied" satisfies DeviceStatus })
-                .where(eq(schema.deviceCode.id, device.id));
+                .where(
+                    and(
+                        eq(schema.deviceCode.id, device.id),
+                        eq(schema.deviceCode.status, "pending"),
+                    ),
+                )
+                .returning({ id: schema.deviceCode.id });
+            if (denied.length !== 1) {
+                throw new HTTPException(409, {
+                    message: "Device code is no longer pending",
+                });
+            }
             captureFromRequest(c, "device_denied", user.id, {
                 flow_id: device.id,
                 client_id: device.clientId ?? "",
@@ -555,7 +575,7 @@ export async function exchangeDeviceCode(
         });
     };
     const ipBudget = await c.env.DEVICE_POLL_IP_RATE_LIMITER?.limit({
-        key: `ip:${getRealClientIp(c)}`,
+        key: `ip:${rateLimitAddress(getRealClientIp(c))}`,
     });
     if (ipBudget?.success === false)
         return slowDown("DEVICE_POLL_IP_RATE_LIMITER");
@@ -592,7 +612,8 @@ export async function exchangeDeviceCode(
         return c.json({ error: "expired_token" }, 400);
     }
 
-    // Validate client_id matches what was used during code issuance (when provided)
+    // RFC 8628 §3.4: validate client_id matches what was used during code
+    // issuance (when provided)
     if (
         device.clientId &&
         body.client_id &&
@@ -631,13 +652,26 @@ export async function exchangeDeviceCode(
                 return c.json({ error: "authorization_pending" }, 400);
             }
 
-            // Delete device code row and KV entry concurrently
-            await Promise.all([
-                db
-                    .delete(schema.deviceCode)
-                    .where(eq(schema.deviceCode.id, device.id)),
-                c.env.KV.delete(`device-key:${device.deviceCode}`),
-            ]);
+            // Atomically consume the approved row so concurrent /token polls cannot double-redeem
+            const consumed = await db
+                .delete(schema.deviceCode)
+                .where(
+                    and(
+                        eq(schema.deviceCode.id, device.id),
+                        eq(schema.deviceCode.status, "approved"),
+                    ),
+                )
+                .returning({ id: schema.deviceCode.id });
+            await c.env.KV.delete(`device-key:${device.deviceCode}`);
+            if (consumed.length !== 1) {
+                return c.json(
+                    {
+                        error: "invalid_grant",
+                        error_description: "Device code already redeemed",
+                    },
+                    400,
+                );
+            }
             captureFromRequest(c, "device_token_issued", device.userId ?? "", {
                 flow_id: device.id,
                 client_id: device.clientId ?? "",
