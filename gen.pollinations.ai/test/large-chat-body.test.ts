@@ -284,29 +284,6 @@ describe("large chat route", () => {
         expect(await env.MEDIA.has(id)).toBe(false);
     });
 
-    it("rejects an anonymous oversized body before parsing it", async () => {
-        // A bare string over the 32 MiB branch threshold: on the pristine
-        // middleware the whole body is parsed (400 "Invalid JSON body" from
-        // the non-object check) before any gate rejects the keyless request.
-        const body = `"${"a".repeat(33 * 1024 * 1024)}"`;
-        const fetch = vi.spyOn(globalThis, "fetch");
-        try {
-            const response = await SELF.fetch(
-                new Request("https://gen.pollinations.ai/v1/chat/completions", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body,
-                }),
-            );
-            expect(response.status).toBe(401);
-            await response.arrayBuffer();
-            // No provider or media call may happen for an anonymous request.
-            expect(fetch).not.toHaveBeenCalled();
-        } finally {
-            fetch.mockRestore();
-        }
-    });
-
     it("accepts a 48 MiB mixed-media request through the real media service", async () => {
         const { key, userId } = await createTestApiKey({
             user: { packBalance: 100 },
@@ -353,6 +330,29 @@ describe("large chat route", () => {
         ]) {
             const id = chatInputId(userId, contentType, imageBytes);
             expect(await env.MEDIA.has(id)).toBe(true);
+        }
+    });
+
+    it("rejects an anonymous oversized body before parsing it", async () => {
+        // A bare string over the 32 MiB branch threshold: on the pristine
+        // middleware the whole body is parsed (400 "Invalid JSON body" from
+        // the non-object check) before any gate rejects the keyless request.
+        const body = `"${"a".repeat(33 * 1024 * 1024)}"`;
+        const fetch = vi.spyOn(globalThis, "fetch");
+        try {
+            const response = await SELF.fetch(
+                new Request("https://gen.pollinations.ai/v1/chat/completions", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body,
+                }),
+            );
+            expect(response.status).toBe(401);
+            await response.arrayBuffer();
+            // No provider or media call may happen for an anonymous request.
+            expect(fetch).not.toHaveBeenCalled();
+        } finally {
+            fetch.mockRestore();
         }
     });
 

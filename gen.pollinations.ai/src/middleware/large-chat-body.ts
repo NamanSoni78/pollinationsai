@@ -16,6 +16,8 @@ const MAX_REWRITTEN_BODY = 16 * 1024 * 1024;
 const MAX_MEDIA_DATA_URL = 20 * 1024 * 1024;
 const MAX_UNOFFLOADED_BYTES = MAX_REWRITTEN_BODY + MAX_MEDIA_DATA_URL;
 const PARSE_CHUNK_SIZE = 64 * 1024;
+// Only these file types may be offloaded from a large chat body: an
+// allowlist keeps binary payloads (executables, archives) out of Media.
 const ALLOWED_FILE_MIME_TYPES = new Set([
     "application/pdf",
     "text/plain",
@@ -210,6 +212,9 @@ export const largeChatBody = createMiddleware<Env>(async (c, next) => {
     const stream = c.req.raw.body;
     if (!stream) return next();
 
+    // An oversized body must not be parsed before identity is established:
+    // building the object graph is itself the isolate-exhaustion resource
+    // (#22522 capped the upload and image routes for the same reason).
     const user = c.var.auth.requireUser();
     if (c.var.auth.agentRun) {
         throw new HTTPException(403, {
@@ -250,7 +255,8 @@ export const largeChatBody = createMiddleware<Env>(async (c, next) => {
             (type === "image_url" &&
                 !/^image\/(?:jpeg|png|webp|gif)$/.test(match[1])) ||
             (type === "video_url" && !match[1].startsWith("video/")) ||
-            (type === "file" && !ALLOWED_FILE_MIME_TYPES.has(match[1]))
+            (type === "file" &&
+                !ALLOWED_FILE_MIME_TYPES.has(match[1].toLowerCase()))
         ) {
             throw new HTTPException(400, {
                 message: "Invalid inline media data URL",

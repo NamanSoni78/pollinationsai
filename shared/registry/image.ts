@@ -1857,6 +1857,9 @@ const IMAGE_BASE_SERVICES = {
             "reference_audios",
         ],
         maxReferenceImages: 2, // image[] carries the start and end frames only.
+        // Alibaba's HappyWan contract: up to 50 images, 10 videos, 10 audio
+        // clips (help.aliyun.com/model-studio/happywan-video-generation).
+        maxReferenceAudios: 10,
         minDuration: 2,
         maxDuration: 15,
         defaultDuration: 5,
@@ -1925,6 +1928,8 @@ const IMAGE_BASE_SERVICES = {
             "reference_audios",
         ],
         maxReferenceImages: 2, // image[] carries the start and end frames only.
+        // Same HappyWan input contract as the standard tier.
+        maxReferenceAudios: 10,
         minDuration: 2,
         maxDuration: 30,
         defaultDuration: 5,
@@ -2580,6 +2585,9 @@ const IMAGE_BASE_SERVICES = {
             "audio_output",
         ],
         maxReferenceImages: 2,
+        // ByteDance's Seedance 2.5 contract: 30 images, 10 videos, 10 audio
+        // clips (seed.bytedance.com, same limit family as seedance-2.5).
+        maxReferenceAudios: 10,
         minDuration: 4,
         maxDuration: 30,
         defaultDuration: 5,
