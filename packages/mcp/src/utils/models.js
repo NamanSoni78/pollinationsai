@@ -15,6 +15,11 @@ const MODEL_PATHS = {
     "3d": "/3d/models",
 };
 
+// Gen tries the names in order, so a real fallback list is short. The cap
+// keeps a multi-megabyte `model` string from spending seconds of CPU in the
+// per-name registry scans below.
+const MAX_MODEL_LIST = 16;
+
 async function fetchModels(url, context) {
     const response = await fetchWithAuth(url, {}, context);
 
@@ -55,6 +60,12 @@ async function validateAgainstRegistry(modelName, fetcher, kind, context) {
               .map((name) => name.trim())
               .filter(Boolean)
         : [modelName];
+    if (names.length > MAX_MODEL_LIST) {
+        return {
+            valid: false,
+            error: `A comma-separated model list may name at most ${MAX_MODEL_LIST} models.`,
+        };
+    }
     let unknown = names.filter((name) => !find(models, name));
 
     // The keyed list leaves out models the key can't pay for, such as paid-only
