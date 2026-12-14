@@ -5,46 +5,47 @@ import { describe, expect, it } from "vitest";
 // (validator("json") / resolveModel's multipart+JSON parse, model.ts:274-300)
 // before generationAccess can reject an anonymous request, so a pre-parse
 // bodyLimit must precede the first body-touching middleware in each chain.
+//
+// After upstream #22590 factored the shared limits into
+// routes/generation-handlers.ts, the caps stay path-scoped: a .use() line
+// registered ahead of the typed route chain applies the limit before any
+// route middleware can buffer the body.
 
 // Raw import: the workers test pool cannot read files off disk.
 import source from "../src/routes/proxy.ts?raw";
 
-function chainWindow(route: string, from: "first" | "last"): string {
-    const at =
-        from === "first"
-            ? source.indexOf(`"${route}`)
-            : source.lastIndexOf(`"${route}`);
-    expect(at).toBeGreaterThan(-1);
-    return source.slice(at, at + 3200);
+function assertScopedBeforeRoute(useLine: string, postAnchor: string) {
+    const limitAt = source.indexOf(useLine);
+    expect(limitAt).toBeGreaterThan(-1);
+    const postAt = source.indexOf(postAnchor);
+    expect(postAt).toBeGreaterThan(-1);
+    // Hono runs .use() middleware in registration order ahead of the route
+    // chain that follows it.
+    expect(limitAt).toBeLessThan(postAt);
 }
 
 describe("pre-parse bodyLimit precedes body buffering on the image/3D routes", () => {
     it("guards /v1/images/generations (JSON buffered by validator before auth)", () => {
-        const window = chainWindow("/v1/images/generations", "first");
-        const limitAt = window.indexOf("bodyLimit({");
-        const bufferAt = window.indexOf('validator("json"');
-        expect(limitAt).toBeGreaterThan(-1);
-        expect(bufferAt).toBeGreaterThan(-1);
-        expect(limitAt).toBeLessThan(bufferAt);
+        assertScopedBeforeRoute(
+            '.use("/v1/images/generations", imageBodyLimit)',
+            '.post(\n        "/v1/images/generations"',
+        );
     });
 
     it("guards /v1/images/edits (multipart/JSON buffered by resolveModel before auth)", () => {
-        const window = chainWindow("/v1/images/edits", "first");
-        const limitAt = window.indexOf("bodyLimit({");
-        const bufferAt = window.indexOf("resolveModel(");
-        expect(limitAt).toBeGreaterThan(-1);
-        expect(bufferAt).toBeGreaterThan(-1);
-        expect(limitAt).toBeLessThan(bufferAt);
+        assertScopedBeforeRoute(
+            '.use("/v1/images/edits", imageBodyLimit)',
+            '.post(\n        "/v1/images/edits"',
+        );
     });
 
     it("guards POST /3d/:prompt (JSON buffered by validator before auth)", () => {
-        // The GET /3d/:prompt route appears first; the POST is the last.
-        const window = chainWindow("/3d/:prompt", "last");
-        const limitAt = window.indexOf("bodyLimit({");
-        const bufferAt = window.indexOf('validator("json"');
-        expect(limitAt).toBeGreaterThan(-1);
-        expect(bufferAt).toBeGreaterThan(-1);
-        expect(limitAt).toBeLessThan(bufferAt);
+        // The path-scoped .use() cap is method-agnostic: it also covers the
+        // POST chain, whose route string appears after the GET chain.
+        assertScopedBeforeRoute(
+            '.use("/3d/:prompt{[\\\\s\\\\S]+}", imageBodyLimit)',
+            '.get(\n        "/3d/:prompt{[\\\\s\\\\S]+}"',
+        );
     });
 
     it("caps at the family ceiling (51 MiB gate, 50 MB docs message)", () => {
