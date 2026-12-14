@@ -117,10 +117,14 @@ describe("falQueueUrl pinning helper", () => {
         "https://attacker.example/status",
         "https://evil.fal.run.evil.com/x",
         "https://user:pass@queue.fal.run/x",
-        "not-a-url",
     ])("rejects %s", (url) => {
         expect(() => assertFalQueueUrl(url, "test")).toThrow(
             /outside \*\.fal\.run/,
+        );
+    });
+    it("rejects a value that is not a URL at all", () => {
+        expect(() => assertFalQueueUrl("not-a-url", "test")).toThrow(
+            /invalid queue URL/,
         );
     });
 });

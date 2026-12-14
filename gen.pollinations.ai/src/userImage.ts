@@ -1,8 +1,15 @@
+import { createHash } from "node:crypto";
 import type { ImageInputErrorCode } from "@shared/error.ts";
 import { UpstreamError } from "@shared/error.ts";
 import { detectImageMimeType } from "@shared/image-mime.ts";
-import { readResponseBytes } from "@shared/response-bytes.ts";
+import {
+    readResponseBytes,
+    readResponsePrefix,
+} from "@shared/response-bytes.ts";
 import { validateUserMediaUrl } from "@shared/user-media-url.ts";
+
+export const DATA_URI_PATTERN =
+    /^data:[a-z0-9.+-]+\/[a-z0-9.+-]+(?:;[a-z0-9.+-]+=[^;,\s]+)*;base64,[A-Za-z0-9+/=\s]+$/i;
 
 /**
  * A user-supplied image we could not use.
@@ -107,6 +114,8 @@ export type FetchUserImageOptions = {
      */
     redirect?: RequestRedirect;
     signal?: AbortSignal;
+    /** Read only this many leading bytes, e.g. to find an image's size. */
+    prefixBytes?: number;
     /** Overrides the fetch deadline. Tests use short deadlines. */
     timeoutMs?: number;
 };
@@ -134,11 +143,46 @@ function resolveMimeType(
 }
 
 /**
- * Decodes a `data:` image, which is what a multipart upload becomes before it
- * reaches here (see the `/v1/images/edits` form parser). The bytes are already
- * in hand, so only the size cap and the media type apply.
+ * Names a `data:` image by its content, as Media names a stored upload, so
+ * both share a cache entry. Only what `fetchUserImage` would accept gets a
+ * name: a cache hit skips decoding, so a malformed copy of an image must
+ * never reach the image's result.
  */
-function decodeDataUri(imageUrl: string, maxBytes: number): Uint8Array {
+export function inlineImageIdentity(imageUrl: string) {
+    // The image parameters refuse what this pattern does not match.
+    if (!imageUrl.startsWith("data:") || !DATA_URI_PATTERN.test(imageUrl))
+        return;
+    // The pattern allows no comma before the payload's.
+    const comma = imageUrl.indexOf(",");
+    // What atob decodes: ASCII whitespace dropped, padding only at the end.
+    const data = imageUrl.slice(comma + 1).replace(/[\t\n\f\r ]+/g, "");
+    if (
+        !/^[A-Za-z0-9+/]*={0,2}$/.test(data) ||
+        data.length % 4 === 1 ||
+        (data.endsWith("=") && data.length % 4 !== 0)
+    )
+        return;
+    const declared = imageUrl.slice(5, comma);
+    const hash = createHash("sha256");
+    let contentType: string | null = null;
+    // Whole 4-character groups decode alone, so the image is never copied whole.
+    for (let at = 0; at < data.length; at += 64 * 1024) {
+        const bytes = Buffer.from(data.slice(at, at + 64 * 1024), "base64");
+        contentType ??= resolveMimeType(bytes, declared);
+        hash.update(bytes);
+    }
+    if (contentType) return { sha256: hash.digest("hex"), contentType };
+}
+
+/**
+ * Decodes a `data:` image inlined in a JSON request. The bytes are already in
+ * hand, so only the size cap and the media type apply.
+ */
+function decodeDataUri(
+    imageUrl: string,
+    maxBytes: number,
+    prefixBytes?: number,
+): Uint8Array {
     const comma = imageUrl.indexOf(",");
     const header = comma < 0 ? "" : imageUrl.slice(0, comma);
     if (comma < 0 || !/;base64$/i.test(header)) {
@@ -150,7 +194,17 @@ function decodeDataUri(imageUrl: string, maxBytes: number): Uint8Array {
 
     let binary: string;
     try {
-        binary = atob(imageUrl.slice(comma + 1));
+        let data = imageUrl.slice(comma + 1);
+        if (prefixBytes) {
+            // Four base64 characters hold three bytes. Wrapped base64 has a
+            // line break every 76 characters, so twice the length is enough.
+            const length = Math.ceil(prefixBytes / 3) * 4;
+            data = data
+                .slice(0, length * 2)
+                .replace(/\s/g, "")
+                .slice(0, length);
+        }
+        binary = atob(data);
     } catch {
         throw new UserImageError(
             "Invalid media data URI: the base64 payload could not be decoded.",
@@ -170,6 +224,13 @@ function decodeDataUri(imageUrl: string, maxBytes: number): Uint8Array {
     return bytes;
 }
 
+/** Our storage failing is not the caller's error: it stays retryable. */
+const storageUnavailable = (upstreamStatus?: number) =>
+    new UpstreamError(502, {
+        message: "An uploaded image is temporarily unavailable",
+        upstreamStatus,
+    });
+
 /**
  * Fetches one user-supplied image: guarded, size-capped, and labelled with a
  * media type to forward. Takes either a remote URL or a `data:` URI, so an
@@ -187,6 +248,7 @@ export async function fetchUserImage(
         maxBytes = MAX_IMAGE_SIZE,
         redirect,
         signal,
+        prefixBytes,
         timeoutMs = USER_IMAGE_FETCH_TIMEOUT_MS,
     } = options;
 
@@ -194,6 +256,7 @@ export async function fetchUserImage(
         const bytes = decodeDataUri(
             imageUrl,
             Math.min(MAX_IMAGE_SIZE, maxBytes),
+            prefixBytes,
         );
         const mimeType = resolveMimeType(
             bytes,
@@ -209,11 +272,10 @@ export async function fetchUserImage(
     }
 
     const url = assertAllowedImageUrl(imageUrl);
+    const storedInput = /^\/i_[0-9a-f]{64}$/.test(url.pathname);
 
     const deadline = AbortSignal.timeout(timeoutMs);
-    const fetchSignal = signal
-        ? AbortSignal.any([signal, deadline])
-        : deadline;
+    const fetchSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
 
     let response: Response;
     try {
@@ -225,6 +287,7 @@ export async function fetchUserImage(
     } catch (thrown) {
         const error =
             thrown instanceof Error ? thrown : new Error(String(thrown));
+        if (storedInput && !signal?.aborted) throw storageUnavailable();
         if (deadline.aborted && !signal?.aborted) {
             throw new UserImageError(
                 `Timed out downloading media from ${imageUrl}: no response within ${timeoutMs} ms. Please use a faster host.`,
@@ -253,6 +316,8 @@ export async function fetchUserImage(
     }
 
     if (!response.ok) {
+        if (storedInput && response.status >= 500)
+            throw storageUnavailable(response.status);
         throw new UserImageError(
             unreachableMessage(imageUrl, response),
             "failed_to_download_image",
@@ -271,17 +336,22 @@ export async function fetchUserImage(
 
     let bytes: Uint8Array;
     try {
-        bytes = await readResponseBytes(
-            response,
-            cap,
-            (total) =>
-                new UserImageError(
-                    `Media too large: ${total} bytes (max ${cap} bytes remaining). Please use a smaller file.`,
-                    "image_too_large",
-                ),
-        );
+        bytes = prefixBytes
+            ? await readResponsePrefix(response, prefixBytes)
+            : await readResponseBytes(
+                  response,
+                  cap,
+                  (total) =>
+                      new UserImageError(
+                          `Media too large: ${total} bytes (max ${cap} bytes remaining). Please use a smaller file.`,
+                          "image_too_large",
+                      ),
+              );
     } catch (thrown) {
         if (thrown instanceof UserImageError) throw thrown;
+        const error =
+            thrown instanceof Error ? thrown : new Error(String(thrown));
+        if (storedInput && !signal?.aborted) throw storageUnavailable();
         if (deadline.aborted && !signal?.aborted) {
             throw new UserImageError(
                 `Timed out downloading media from ${imageUrl}: the host did not finish within ${timeoutMs} ms. Please use a faster host.`,
@@ -289,8 +359,6 @@ export async function fetchUserImage(
                 url,
             );
         }
-        const error =
-            thrown instanceof Error ? thrown : new Error(String(thrown));
         // The body never arrived. The media type is still unknown at this
         // point, so blaming it would send callers looking at an image we never
         // actually read.
