@@ -255,8 +255,12 @@ export const largeChatBody = createMiddleware<Env>(async (c, next) => {
             (type === "image_url" &&
                 !/^image\/(?:jpeg|png|webp|gif)$/.test(match[1])) ||
             (type === "video_url" && !match[1].startsWith("video/")) ||
+<<<<<<< HEAD
             (type === "file" &&
                 !ALLOWED_FILE_MIME_TYPES.has(match[1].toLowerCase()))
+=======
+            (type === "file" && !ALLOWED_FILE_MIME_TYPES.has(match[1]))
+>>>>>>> fork/main
         ) {
             throw new HTTPException(400, {
                 message: "Invalid inline media data URL",

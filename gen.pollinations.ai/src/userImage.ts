@@ -114,10 +114,10 @@ export type FetchUserImageOptions = {
      */
     redirect?: RequestRedirect;
     signal?: AbortSignal;
-    /** Read only this many leading bytes, e.g. to find an image's size. */
-    prefixBytes?: number;
     /** Overrides the fetch deadline. Tests use short deadlines. */
     timeoutMs?: number;
+    /** Read only this many leading bytes, e.g. to find an image's size. */
+    prefixBytes?: number;
 };
 
 /**
@@ -248,8 +248,8 @@ export async function fetchUserImage(
         maxBytes = MAX_IMAGE_SIZE,
         redirect,
         signal,
-        prefixBytes,
         timeoutMs = USER_IMAGE_FETCH_TIMEOUT_MS,
+        prefixBytes,
     } = options;
 
     if (imageUrl.startsWith("data:")) {
@@ -275,7 +275,9 @@ export async function fetchUserImage(
     const storedInput = /^\/i_[0-9a-f]{64}$/.test(url.pathname);
 
     const deadline = AbortSignal.timeout(timeoutMs);
-    const fetchSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
+    const fetchSignal = signal
+        ? AbortSignal.any([signal, deadline])
+        : deadline;
 
     let response: Response;
     try {
@@ -349,9 +351,6 @@ export async function fetchUserImage(
               );
     } catch (thrown) {
         if (thrown instanceof UserImageError) throw thrown;
-        const error =
-            thrown instanceof Error ? thrown : new Error(String(thrown));
-        if (storedInput && !signal?.aborted) throw storageUnavailable();
         if (deadline.aborted && !signal?.aborted) {
             throw new UserImageError(
                 `Timed out downloading media from ${imageUrl}: the host did not finish within ${timeoutMs} ms. Please use a faster host.`,
@@ -359,6 +358,9 @@ export async function fetchUserImage(
                 url,
             );
         }
+        const error =
+            thrown instanceof Error ? thrown : new Error(String(thrown));
+        if (storedInput && !signal?.aborted) throw storageUnavailable();
         // The body never arrived. The media type is still unknown at this
         // point, so blaming it would send callers looking at an image we never
         // actually read.
