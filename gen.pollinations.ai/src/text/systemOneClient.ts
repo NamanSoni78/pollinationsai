@@ -4,6 +4,7 @@ import {
     type CompletionUsage,
     CompletionUsageSchema,
 } from "@shared/schemas/openai.ts";
+import { validateUserMediaUrl } from "@shared/user-media-url.ts";
 import { completionToChatStream } from "./chat/stream.js";
 import { withUpstreamRequestUrl } from "./genericOpenAIClient.js";
 import { imageUrlToBase64Transform } from "./transforms/imageUrlToBase64Transform.ts";
@@ -108,6 +109,17 @@ function geminiInput(value: unknown): unknown {
                         mime_type: inline[1],
                         data: url.slice(inline[0].length),
                     };
+                // Google fetches uri parts server-side from its own network,
+                // so decision state and question media are held to the same
+                // public HTTP(S) URL policy as every other user-supplied media
+                // fetch; inline data: URIs are self-contained bytes and pass
+                // through above.
+                if (!validateUserMediaUrl(url).ok) {
+                    throw serviceError(
+                        "Decision media must use public HTTP(S) URLs without credentials or literal IP hosts.",
+                        400,
+                    );
+                }
                 return { type, uri: url };
             }
         }
@@ -480,6 +492,8 @@ export async function requestDecision(
     try {
         const response = await fetch(requestUrl, {
             method: "POST",
+            redirect: "manual",
+            signal: AbortSignal.timeout(60_000),
             headers: {
                 ...(gemini
                     ? { "x-goog-api-key": apiKey }

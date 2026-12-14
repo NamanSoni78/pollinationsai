@@ -2,6 +2,15 @@ import type { Logger } from "@logtape/logtape";
 import type { TinybirdEvent } from "./schemas/generation-event.ts";
 import { removeUnset } from "./util.ts";
 
+// Mirrors the sendErrorEventToTinybird deadline. sendToTinybird is awaited by
+// realtime session settlement (routes/realtime.ts), so a stalled ingest fetch
+// would block settlement; everywhere else it runs in waitUntil and a hang
+// drops the event and pins the worker.
+const TINYBIRD_INGEST_TIMEOUT_MS = 5000;
+// The error body read back for logging is bounded: the ingest endpoint is
+// env-configured, but a hostile/misbehaving endpoint must not be able to OOM
+// the worker through the error path.
+
 export type TinybirdErrorEvent = {
     timestamp: string;
     kind: "server_error";
@@ -57,12 +66,22 @@ export async function sendToTinybird(
                 "Content-Type": "application/x-ndjson",
             },
             body,
+            // Workers fetch supports only "follow"/"manual"; "error" throws.
+            // "manual" returns the opaque 3xx response, which lands in the
+            // !ok branch below and is logged — a redirect on the env-
+            // configured ingest URL must never be followed silently.
+            redirect: "manual",
+            signal: AbortSignal.timeout(TINYBIRD_INGEST_TIMEOUT_MS),
         });
 
         if (!response.ok) {
             log.error("Tinybird API error: status={status}", {
                 status: response.status,
             });
+        } else {
+            // Drain/cancel the unused success body so the socket is released
+            // instead of pinning the request slot.
+            response.body?.cancel().catch(() => {});
         }
     } catch {
         log.error("Failed to send event to Tinybird");

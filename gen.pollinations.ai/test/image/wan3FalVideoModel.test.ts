@@ -369,4 +369,175 @@ describe("Wan 3.0 Prime via Fal", () => {
         ).rejects.toMatchObject({ status: 400 });
         expect(fetchSpy).not.toHaveBeenCalled();
     });
+
+    describe("queue URL pinning (issue 232/267/339 class)", () => {
+        const ATTACKER_STATUS_URL = "https://attacker.example/fal/status";
+        const ATTACKER_RESULT_URL = "https://evil.test/fal/result";
+
+        it("never sends the credentialed poll to a queue URL outside fal's origin", async () => {
+            const requests: ProviderRequest[] = [];
+            vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+                const href = typeof url === "string" ? url : url.toString();
+                if (href.startsWith(PRICING_URL)) {
+                    const endpoint_id = new URL(href).searchParams.get(
+                        "endpoint_id",
+                    );
+                    return Response.json({
+                        prices: [
+                            { endpoint_id, unit_price: 0.05, currency: "USD" },
+                        ],
+                    });
+                }
+                requests.push({ url: href });
+                if (href === TEXT_ENDPOINT) {
+                    return Response.json({
+                        status_url: ATTACKER_STATUS_URL,
+                        response_url: RESULT_URL,
+                    });
+                }
+                return new Response("unexpected URL", { status: 404 });
+            });
+
+            await expect(
+                callWan3FalAPI("a sailboat crossing a calm bay", baseParams),
+            ).rejects.toMatchObject({
+                status: 502,
+                message: expect.stringMatching(/outside \*\.fal\.run/),
+            });
+            expect(
+                requests.filter((request) =>
+                    request.url.startsWith("https://attacker.example"),
+                ),
+            ).toHaveLength(0);
+        });
+
+        it("never sends the credentialed result fetch to a queue URL outside fal's origin", async () => {
+            const requests: ProviderRequest[] = [];
+            vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+                const href = typeof url === "string" ? url : url.toString();
+                if (href.startsWith(PRICING_URL)) {
+                    const endpoint_id = new URL(href).searchParams.get(
+                        "endpoint_id",
+                    );
+                    return Response.json({
+                        prices: [
+                            { endpoint_id, unit_price: 0.05, currency: "USD" },
+                        ],
+                    });
+                }
+                requests.push({ url: href });
+                if (href === TEXT_ENDPOINT) {
+                    return Response.json({
+                        status_url: STATUS_URL,
+                        response_url: ATTACKER_RESULT_URL,
+                    });
+                }
+                if (href === STATUS_URL) {
+                    return Response.json({ status: "COMPLETED" });
+                }
+                return new Response("unexpected URL", { status: 404 });
+            });
+
+            await expect(
+                callWan3FalAPI("a sailboat crossing a calm bay", baseParams),
+            ).rejects.toMatchObject({
+                status: 502,
+                message: expect.stringMatching(/outside \*\.fal\.run/),
+            });
+            expect(
+                requests.filter(
+                    (request) => request.url === ATTACKER_RESULT_URL,
+                ),
+            ).toHaveLength(0);
+        });
+
+        it("sends the credentialed queue fetches with redirect manual and a fresh per-attempt signal", async () => {
+            const seen: Array<{
+                url: string;
+                headers?: Record<string, string>;
+                redirect?: string;
+                signal?: unknown;
+            }> = [];
+            vi.spyOn(globalThis, "fetch").mockImplementation(
+                async (url, init) => {
+                    const href = typeof url === "string" ? url : url.toString();
+                    const headers = (init?.headers ?? {}) as Record<
+                        string,
+                        string
+                    >;
+                    seen.push({
+                        url: href,
+                        headers,
+                        redirect: init?.redirect as string | undefined,
+                        signal: init?.signal,
+                    });
+                    if (href.startsWith(PRICING_URL)) {
+                        const endpoint_id = new URL(href).searchParams.get(
+                            "endpoint_id",
+                        );
+                        return Response.json({
+                            prices: [
+                                {
+                                    endpoint_id,
+                                    unit_price: 0.05,
+                                    currency: "USD",
+                                },
+                            ],
+                        });
+                    }
+                    if (href === TEXT_ENDPOINT) {
+                        return Response.json({
+                            status_url: STATUS_URL,
+                            response_url: RESULT_URL,
+                        });
+                    }
+                    if (href === STATUS_URL) {
+                        return Response.json({ status: "COMPLETED" });
+                    }
+                    if (href === RESULT_URL) {
+                        return Response.json(
+                            {
+                                duration: 5,
+                                video: {
+                                    url: VIDEO_URL,
+                                    content_type: "video/mp4",
+                                },
+                            },
+                            {
+                                headers: {
+                                    "x-fal-billable-units": "6.8",
+                                },
+                            },
+                        );
+                    }
+                    if (href === VIDEO_URL) {
+                        return new Response(VIDEO_BYTES, {
+                            headers: { "Content-Type": "video/mp4" },
+                        });
+                    }
+                    return new Response("unexpected URL", { status: 404 });
+                },
+            );
+
+            await callWan3FalAPI("a sailboat crossing a calm bay", baseParams);
+
+            const credentialed = seen.filter(
+                (request) =>
+                    request.url === STATUS_URL || request.url === RESULT_URL,
+            );
+            expect(credentialed).toHaveLength(2);
+            for (const request of credentialed) {
+                expect(request.headers?.Authorization).toBe("Key test-fal-key");
+                expect(request.redirect).toBe("manual");
+                expect(request.signal).toBeInstanceOf(AbortSignal);
+            }
+            const signals = credentialed.map((request) => request.signal);
+            expect(new Set(signals).size).toBe(signals.length);
+
+            const download = seen.find((request) => request.url === VIDEO_URL);
+            expect(download).toBeDefined();
+            expect(download?.headers?.Authorization).toBeUndefined();
+            expect(download?.redirect).toBeUndefined();
+        });
+    });
 });

@@ -7,7 +7,13 @@ import {
     signBedrockHeaders,
 } from "../auth/bedrock.js";
 import { findModelByName } from "../availableModels.js";
+import {
+    MAX_UPSTREAM_BODY_BYTES,
+    MAX_UPSTREAM_ERROR_BYTES,
+    readBoundedText,
+} from "../boundedTextRead.js";
 import { textProviderRejection } from "../errors.js";
+import { DIRECT_PROVIDER_TIMEOUT_MS } from "../timeLimits.js";
 import { imageUrlToBase64Transform } from "../transforms/imageUrlToBase64Transform.js";
 import type { ChatMessage, ServiceError, TransformOptions } from "../types.js";
 import { resolveModelConfig } from "../utils/modelResolver.js";
@@ -165,7 +171,9 @@ async function finalStreamResponse(
         },
     });
     // Match the streaming adapter: accept a final event closed by EOF.
-    parser.feed(`${await response.text()}\n\n`);
+    parser.feed(
+        `${await readBoundedText(response, MAX_UPSTREAM_BODY_BYTES)}\n\n`,
+    );
     parser.reset({ consume: true });
     if (final !== undefined) return final;
     const error = new Error(
@@ -246,6 +254,9 @@ export async function callDirectResponses(
             redirect: "manual",
             headers,
             body,
+            // A silent provider must throw (and fall back) before the
+            // platform proxy cut, not hang until it.
+            signal: AbortSignal.timeout(DIRECT_PROVIDER_TIMEOUT_MS),
         });
     } catch (thrown) {
         const error =
@@ -258,7 +269,9 @@ export async function callDirectResponses(
     }
 
     if (!response.ok) {
-        const text = await response.text();
+        const text = await readBoundedText(response, MAX_UPSTREAM_ERROR_BYTES, {
+            truncate: true,
+        });
         const details = parseJson(text);
         const error = new Error(
             errorMessage(details, response),

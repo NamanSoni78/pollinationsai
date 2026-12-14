@@ -76,6 +76,9 @@ describe("video frame capabilities", () => {
         ["bytedance/seedance-2.5", 10],
         ["alibaba/wan-3.0", 5],
         ["minimax/minimax-h3-max", 3],
+        ["bytedance/seedance-2.5-flash", 10],
+        ["alibaba/happywan", 10],
+        ["alibaba/happywan-prime", 10],
     ] as const)("limits %s to %i reference audio clips", (model, limit) => {
         const clips = Array.from(
             { length: limit },
@@ -94,6 +97,32 @@ describe("video frame capabilities", () => {
             reference_audios: [...clips, "https://example.com/extra.mp3"],
         });
         expect(result.error?.issues[0]?.path).toEqual(["reference_audios"]);
+    });
+
+    // A model that accepts reference audio clips must reject excess clips
+    // BEFORE generation, either through its own maxReferenceAudios registry
+    // cap or through a schema-level combined-reference check. Models listed
+    // here are enforced by the model-specific combined checks in
+    // ImageParamsSchema instead of a per-model registry cap; the list stays
+    // empty the day every audio model carries the registry cap.
+    const AUDIOS_CAPPED_BY_COMBINED_CHECK = new Set<string>([
+        "black-forest-labs/flux-3.1-video", // at most 8 references of any kind, combined
+        "black-forest-labs/flux-3.1-video:openrouter", // same model on the OpenRouter route
+    ]);
+
+    it("gives every reference-audio model a pre-generation clip limit", () => {
+        const missing: string[] = [];
+        for (const model of getVideoModelIds()) {
+            const definition = IMAGE_SERVICES[
+                model as ImageModelName
+            ] as ModelDefinition;
+            if (!definition.videoCapabilities?.includes("reference_audios"))
+                continue;
+            if (AUDIOS_CAPPED_BY_COMBINED_CHECK.has(model)) continue;
+            if (definition.maxReferenceAudios === undefined)
+                missing.push(model);
+        }
+        expect(missing).toEqual([]);
     });
 
     it.each(["reference_images", "reference_videos", "reference_audios"])(
@@ -120,6 +149,22 @@ describe("video frame capabilities", () => {
         });
         expect(result.error?.issues.map((issue) => issue.message)).toContain(
             "FLUX 3.1 Video cannot combine an opening frame with reference images, videos or audio.",
+        );
+    });
+
+    it.each([
+        "black-forest-labs/flux-3.1-video",
+        "black-forest-labs/flux-3.1-video:openrouter",
+    ])("limits %s to 8 combined references before dispatch", (model) => {
+        const result = ImageParamsSchema.safeParse({
+            model,
+            reference_audios: Array.from(
+                { length: 9 },
+                (_, i) => `https://example.com/${i}.mp3`,
+            ),
+        });
+        expect(result.error?.issues.map((issue) => issue.message)).toContain(
+            "FLUX 3.1 Video accepts at most 8 reference images, videos and audio clips in total.",
         );
     });
 

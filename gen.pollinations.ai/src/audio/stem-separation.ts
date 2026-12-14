@@ -34,7 +34,7 @@ export const stemRequestCost = createMiddleware<Env>(async (c, next) => {
         STEM_VARIATIONS.includes(variation as StemVariation)
     ) {
         try {
-            seconds = await stemInputSeconds(file);
+            seconds = await stemHoldSeconds(file);
         } catch {
             seconds = undefined;
         }
@@ -63,19 +63,7 @@ function mp3DecodedSeconds(
     sampleRate: number,
 ): number | undefined {
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    let start = 0;
-    if (
-        bytes.length >= 10 &&
-        new TextDecoder().decode(bytes.subarray(0, 3)) === "ID3"
-    ) {
-        start =
-            10 +
-            ((bytes[6] & 127) << 21) +
-            ((bytes[7] & 127) << 14) +
-            ((bytes[8] & 127) << 7) +
-            (bytes[9] & 127);
-        if (bytes[5] & 16) start += 10;
-    }
+    const start = id3TagLength(bytes);
     for (
         let frame = start;
         frame < Math.min(start + 4096, bytes.length - 4);
@@ -115,14 +103,33 @@ function mp3DecodedSeconds(
     }
 }
 
-async function audioSeconds(bytes: Uint8Array): Promise<number> {
+function id3TagLength(bytes: Uint8Array): number {
+    if (
+        bytes.length < 10 ||
+        new TextDecoder().decode(bytes.subarray(0, 3)) !== "ID3"
+    )
+        return 0;
+    return (
+        10 +
+        ((bytes[6] & 127) << 21) +
+        ((bytes[7] & 127) << 14) +
+        ((bytes[8] & 127) << 7) +
+        (bytes[9] & 127) +
+        (bytes[5] & 16 ? 10 : 0)
+    );
+}
+
+async function audioSeconds(
+    bytes: Uint8Array,
+): Promise<{ duration: number; layer3: boolean }> {
     const { format } = await parseBuffer(
         bytes,
         { size: bytes.length },
         { duration: true, skipCovers: true },
     );
+    const layer3 = format.codec?.includes("Layer 3") === true;
     const duration =
-        format.codec?.includes("Layer 3") && format.sampleRate
+        layer3 && format.sampleRate
             ? (mp3DecodedSeconds(bytes, format.sampleRate) ?? format.duration)
             : format.duration;
     if (
@@ -133,17 +140,38 @@ async function audioSeconds(bytes: Uint8Array): Promise<number> {
         format.hasVideo
     )
         throw new Error("Invalid audio duration");
-    return duration;
+    return { duration, layer3 };
 }
 
 export async function stemInputSeconds(file: File): Promise<number> {
     try {
-        return await audioSeconds(new Uint8Array(await file.arrayBuffer()));
+        return (
+            await audioSeconds(new Uint8Array(await file.arrayBuffer()))
+        ).duration;
     } catch {
         throw new UpstreamError(400, {
             message: "Upload a valid audio file with a readable duration.",
         });
     }
+}
+
+/**
+ * The hold must cover what a decoder will actually meter, not what the upload
+ * claims. MP3 decoders (and ElevenLabs' separation pipeline) read frames to
+ * EOF; the Xing/LAME frame count in the first frame is advisory metadata a
+ * caller can set to any value, and the settlement side already refuses to
+ * bill less than the returned stems. A Layer III stream of N audio bytes
+ * cannot decode to less than N*8/320000 s — 320 kbps is the format's maximum
+ * bitrate — so the reservation is floored by that bound and a forged header
+ * cannot shrink it. FLAC, PCM WAV and other codecs legitimately exceed
+ * 320 kbps, so their metadata duration stands.
+ */
+export async function stemHoldSeconds(file: File): Promise<number> {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const { duration, layer3 } = await audioSeconds(bytes);
+    if (!layer3) return duration;
+    const audioBytes = bytes.length - id3TagLength(bytes);
+    return Math.max(duration, (audioBytes * 8) / 320_000);
 }
 
 export async function handleStemSeparation(c: Context<Env>): Promise<Response> {

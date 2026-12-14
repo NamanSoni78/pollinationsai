@@ -1,6 +1,7 @@
 import { nameD1Caller, withD1Calls } from "@shared/d1-calls.ts";
 import { handleError } from "@shared/error.ts";
 import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
+import { readResponseText } from "@shared/response-bytes.ts";
 import { Hono } from "hono";
 import type { Env } from "@/env.ts";
 import { authFromSnapshot } from "@/middleware/auth.ts";
@@ -12,6 +13,7 @@ import type {
     GenerationOutcome,
 } from "@/middleware/generation-deduplication.ts";
 import { logger } from "@/middleware/logger.ts";
+import { edgeRateLimit } from "@/middleware/rate-limit-edge.ts";
 import { generationExecutorRoutes } from "@/routes/generation-executor.ts";
 import { isTextResultHeader } from "@/utils/text-cache.ts";
 
@@ -27,13 +29,65 @@ const ERROR_BODY_BYTES = 64 * 1024;
 const ERROR_HEADERS = new Set(["content-type", "retry-after"]);
 const ERROR_HEADER_PREFIXES = ["x-moderation-", "x-safety-"];
 
-async function captureError(
+/** Reads at most `maxBytes` from the response body, cancelling the rest of
+ * the stream, so an attacker-sized error body can never be fully buffered. */
+async function readAtMost(
+    response: Response,
+    maxBytes: number,
+): Promise<Uint8Array> {
+    const reader = response.body?.getReader();
+    if (!reader) {
+        return new Uint8Array(await response.arrayBuffer()).slice(0, maxBytes);
+    }
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    try {
+        while (total < maxBytes) {
+            const { done, value } = await reader.read();
+            if (done || !value) break;
+            const take = Math.min(value.byteLength, maxBytes - total);
+            chunks.push(value.slice(0, take));
+            total += take;
+            if (take < value.byteLength) break;
+        }
+    } finally {
+        try {
+            await reader.cancel();
+        } catch {
+            // The stream may already be closed or errored.
+        }
+    }
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+        bytes.set(chunk, offset);
+        offset += chunk.byteLength;
+    }
+    return bytes;
+}
+
+const UNCACHED_TEXT_BODY_BYTES = 8 * 1024 * 1024;
+
+/** Uncached (no-store) text outcomes are serialized through the coordinator
+ * RPC; fail closed instead of buffering an unbounded success body. */
+export async function readUncachedTextBody(
+    response: Response,
+): Promise<string> {
+    return readResponseText(
+        response,
+        UNCACHED_TEXT_BODY_BYTES,
+        () =>
+            new Error(
+                `Uncached text body exceeded ${UNCACHED_TEXT_BODY_BYTES} bytes`,
+            ),
+    );
+}
+
+export async function captureError(
     response: Response,
     chatMessage: string | undefined,
 ): Promise<GenerationErrorSnapshot> {
-    const body = new Uint8Array(
-        (await response.arrayBuffer()).slice(0, ERROR_BODY_BYTES),
-    );
+    const body = await readAtMost(response, ERROR_BODY_BYTES);
     return {
         httpStatus: response.status,
         headers: [...response.headers.entries()].filter(([name]) => {
@@ -162,7 +216,7 @@ export async function executeGeneration(
             return {
                 result: {
                     status: "uncached",
-                    body: await response.text(),
+                    body: await readUncachedTextBody(response),
                     headers: [...response.headers.entries()].filter(
                         ([name]) =>
                             name === "cache-control" ||
@@ -225,9 +279,14 @@ function handoffOutcome(outcome: GenerationOutcome): HandoffOutcome {
 }
 
 /** Runs a job handed off by a coordinator alarm, under this request's zone. */
-export const generationHandoffRoutes = new Hono<Env>().post(
-    "/:id{[0-9a-f]{64}}",
-    async (c) => {
+export const generationHandoffRoutes = new Hono<Env>()
+    // The nonce check lives inside the Durable Object, so an unthrottled
+    // request otherwise performs a DO stub call (and an on-demand DO
+    // instantiation) for any 64-hex id before it can be refused. Real
+    // handoffs are internal and low-volume; internal calls arrive without
+    // a client IP and are not limited.
+    .use("*", edgeRateLimit)
+    .post("/:id{[0-9a-f]{64}}", async (c) => {
         const coordinators = c.env.GENERATION_COORDINATOR;
         let id: DurableObjectId;
         try {
@@ -257,5 +316,4 @@ export const generationHandoffRoutes = new Hono<Env>().post(
         );
         c.executionCtx.waitUntil(settlement);
         return c.json(handoffOutcome(result));
-    },
-);
+    });

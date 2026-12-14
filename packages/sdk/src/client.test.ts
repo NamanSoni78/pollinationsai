@@ -332,7 +332,9 @@ describe("Pollinations request attempts", () => {
                 new Response(
                     outcome === "parse error"
                         ? "invalid json"
-                        : JSON.stringify({ choices: [] }),
+                        : JSON.stringify({
+                              choices: [{ message: { content: "ok" } }],
+                          }),
                     { status: outcome === "http error" ? 503 : 200 },
                 ),
             );
@@ -341,7 +343,9 @@ describe("Pollinations request attempts", () => {
                 { signal: controller.signal },
             );
             if (outcome === "success")
-                await expect(request).resolves.toEqual({ choices: [] });
+                await expect(request).resolves.toEqual({
+                    choices: [{ message: { content: "ok" } }],
+                });
             else if (outcome === "http error")
                 await expect(request).rejects.toMatchObject({ status: 503 });
             else await expect(request).rejects.toBeInstanceOf(SyntaxError);
@@ -3202,5 +3206,52 @@ describe("device polling deadline", () => {
         controller.abort();
         await expect(auth.poll()).rejects.toMatchObject({ code: "CANCELLED" });
         expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe("malformed 200 chat bodies", () => {
+    beforeEach(() => {
+        configure({ apiKey: "sk_test", baseUrl: "https://example.test" });
+    });
+
+    it("rejects a 200 body with no choices instead of returning it", async () => {
+        for (const body of [{}, { choices: [] }, { choices: [{}] }]) {
+            fetchMock.mockResolvedValueOnce(makeResponse(body));
+
+            await expect(
+                newClient().chat([{ role: "user", content: "hi" }]),
+            ).rejects.toMatchObject({
+                code: "INVALID_RESPONSE",
+                status: 502,
+            });
+        }
+    });
+
+    it("generateText rejects an empty-choices body instead of returning empty text", async () => {
+        fetchMock.mockResolvedValueOnce(makeResponse({ id: "x", choices: [] }));
+
+        await expect(generateText("hello")).rejects.toMatchObject({
+            code: "INVALID_RESPONSE",
+            status: 502,
+        });
+    });
+
+    it("still returns a refusal message through text()", async () => {
+        fetchMock.mockResolvedValueOnce(
+            makeResponse({
+                choices: [
+                    {
+                        message: {
+                            content: null,
+                            refusal: "I cannot help with that.",
+                        },
+                    },
+                ],
+            }),
+        );
+
+        await expect(newClient().text("hello")).resolves.toBe(
+            "I cannot help with that.",
+        );
     });
 });

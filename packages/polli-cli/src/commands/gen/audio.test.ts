@@ -1,4 +1,10 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    rmSync,
+    statSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -290,4 +296,42 @@ describe("gen audio output", () => {
             );
         },
     );
+
+    it("keeps wav audio when speech.wav is a directory", async () => {
+        const folder = mkdtempSync(join(tmpdir(), "polli-audio-test-"));
+        try {
+            process.chdir(folder);
+            setKeyOverride("sk_test");
+            setOutputMode("json");
+            const output: string[] = [];
+            vi.spyOn(process.stdout, "write").mockImplementation((value) => {
+                output.push(String(value));
+                return true;
+            });
+            vi.stubGlobal(
+                "fetch",
+                async () =>
+                    new Response(
+                        Buffer.from("RIFF\u0000\u0000\u0000\u0000WAVE"),
+                        {
+                            headers: { "Content-Type": "audio/wav" },
+                        },
+                    ),
+            );
+            mkdirSync("speech.wav");
+
+            await createAudioCommand().parseAsync(["hello"], {
+                from: "user",
+            });
+
+            const { path } = JSON.parse(output.join(""));
+            expect(path).not.toBe("speech.wav");
+            expect(path).toMatch(/\.wav$/);
+            expect(readFileSync(path, "utf-8")).toContain("RIFF");
+            expect(statSync("speech.wav").isDirectory()).toBe(true);
+        } finally {
+            process.chdir(originalCwd);
+            rmSync(folder, { recursive: true, force: true });
+        }
+    });
 });
