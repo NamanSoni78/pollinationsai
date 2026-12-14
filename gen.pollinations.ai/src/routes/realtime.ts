@@ -23,6 +23,7 @@ import {
 } from "@shared/client-ip.ts";
 import { ensureUpstreamOk, UpstreamError } from "@shared/error.ts";
 import { sendToTinybird } from "@shared/events.ts";
+import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
 import {
     type BillingAdjustment,
     type CostDefinition,
@@ -147,10 +148,8 @@ type RealtimeBillingContext = {
     deductionAttempted: boolean;
     walletHold?: WalletHold & { renewedAt: number };
     funding: boolean;
-    /** Set when a Gemini Live client leaves; a turn still open then costs the hold. */
-    clientClosed?: boolean;
-    /** Turns still open when the Gemini Live client left. */
-    openResponses: number;
+    /** The hold raise in flight; settlement waits for it. */
+    funded?: Promise<void>;
     /** Ends the session when its hold cannot grow; set by each adapter. */
     stop?: () => void;
 };
@@ -189,7 +188,6 @@ async function connectOpenAIRealtime(
         endpoint.searchParams.set("model", deployment);
     }
     const response = (await fetch(endpoint.toString(), {
-        signal: AbortSignal.timeout(REALTIME_HANDSHAKE_TIMEOUT_MS),
         headers: {
             ...(direct
                 ? { Authorization: `Bearer ${apiKey}` }
@@ -232,12 +230,6 @@ const DEFAULT_SCRIBE_CONFIG: ScribeRealtimeConfig = {
     audioFormat: "pcm_24000",
     commitStrategy: "manual",
 };
-
-const REALTIME_HANDSHAKE_TIMEOUT_MS = 10_000;
-const REALTIME_DISCONNECT_DRAIN_MS = 15_000;
-const MAX_SCRIBE_CHUNK_BASE64_CHARS = 1_400_000;
-const MAX_SCRIBE_QUEUE_FRAMES = 512;
-const MAX_SCRIBE_QUEUE_BYTES = 8 * 1024 * 1024;
 
 const SCRIBE_BYTES_PER_SECOND: Record<ScribeAudioFormat, number> = {
     pcm_24000: 48_000,
@@ -289,7 +281,6 @@ async function connectScribeRealtime(
     const response = (await fetch(
         buildScribeRealtimeUrl(config, c.var.model.resolved),
         {
-            signal: AbortSignal.timeout(REALTIME_HANDSHAKE_TIMEOUT_MS),
             headers: {
                 "xi-api-key": apiKey,
                 Upgrade: "websocket",
@@ -372,11 +363,6 @@ function inspectAudioBase64(
 ): { audioSeconds: number } | { error: string } {
     if (typeof base64 !== "string") {
         return { error: "input_audio_buffer.append requires audio." };
-    }
-    if (base64.length > MAX_SCRIBE_CHUNK_BASE64_CHARS) {
-        return {
-            error: `input_audio_buffer.append audio chunk exceeds maximum size (${MAX_SCRIBE_CHUNK_BASE64_CHARS} base64 chars).`,
-        };
     }
     if (
         !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}(?:==)?|[A-Za-z0-9+/]{3}=?)?$/.test(
@@ -860,13 +846,12 @@ async function settleRealtimeSession(
     tracking: RealtimeBillingContext,
 ): Promise<void> {
     if (tracking.settled) return;
+    // Settle what the session reserved, including a raise still in flight.
+    await tracking.funded;
     tracking.settlementAttempts += 1;
 
     const usage = positiveEntries(tracking.usage);
-    // A Gemini Live turn whose usage never arrived after the client left
-    // costs the hold instead of releasing it.
-    const unreported = tracking.clientClosed && tracking.openResponses > 0;
-    if (!hasPositiveUsage(usage) && !unreported) {
+    if (!hasPositiveUsage(usage)) {
         if (!tracking.deductionAttempted) {
             try {
                 await handleBalanceDeduction({
@@ -887,21 +872,7 @@ async function settleRealtimeSession(
         return;
     }
 
-    const billing = sessionBilling(tracking, usage);
-    const { cost, adjustments } = billing;
-    // An unreported turn costs the whole hold, which covers the reported
-    // usage plus the reserve set aside for usage not yet reported. Reported
-    // usage above the hold is still charged in full. The hold already
-    // includes any BYOP markup, so that charge adds none.
-    const price = unreported
-        ? {
-              ...billing.price,
-              totalPrice: Math.max(
-                  billing.price.totalPrice,
-                  tracking.walletHold?.amount ?? 0,
-              ),
-          }
-        : billing.price;
+    const { cost, price, adjustments } = sessionBilling(tracking, usage);
     if (price.totalPrice <= 0) {
         if (!tracking.deductionAttempted) {
             try {
@@ -939,7 +910,7 @@ async function settleRealtimeSession(
             apiKeyId: tracking.identity.apiKeyId,
             apiKeyPollenBalance: tracking.apiKeyPollenBalance,
             apiKeyReservedAmount: tracking.apiKeyReservedAmount,
-            byopClientKeyId: unreported ? null : tracking.byopClientKeyId,
+            byopClientKeyId: tracking.byopClientKeyId,
             modelPaidOnly: requiresPaidBalance(
                 tracking.modelDefinition.paidOnly,
             ),
@@ -976,9 +947,11 @@ const UNFUNDED_MESSAGE = "Session ended: the balance cannot cover more usage.";
 const HOLD_RENEW_MS = (HOLD_TTL_SECONDS / 2) * 1000;
 
 /**
- * A session's hold covers what it has spent plus one more UNSIZED_HOLD. When
- * the balance cannot cover that, or the hold cannot be checked, the session
- * ends, so it overruns its funds by at most the last usage report.
+ * A session's hold covers what it has spent plus one more UNSIZED_HOLD, and a
+ * key with a budget reserves the same, or all it has left down to what was
+ * spent. When the balance or the key cannot cover that, or the hold cannot be
+ * checked, the session ends, so it overruns its funds by at most the last
+ * usage report.
  */
 async function fundSession(
     c: Context<Env>,
@@ -988,34 +961,51 @@ async function fundSession(
     if (!hold || tracking.funding) return;
     tracking.funding = true;
     try {
-        while (!tracking.deductionAttempted) {
+        // Once settlement starts, it takes the hold and the key as they are.
+        while (!tracking.deductionAttempted && !tracking.settlementInFlight) {
             const spent = withByopMarkup(
                 sessionBilling(tracking, positiveEntries(tracking.usage)).price
                     .totalPrice,
                 Boolean(c.var.auth.apiKey?.byopMarkupApplies),
             );
             const renew = Date.now() - hold.renewedAt >= HOLD_RENEW_MS;
-            if (spent <= hold.amount && !renew) return;
-            const amount = Math.max(
-                hold.amount,
-                roundPollenLedgerAmount(spent + UNSIZED_HOLD),
-            );
-            const raised = await raiseWalletHold(drizzle(c.env.DB), {
-                ...hold,
-                userId: tracking.identity.userId,
-                amount,
-            });
-            // Settlement may have taken the hold while this raise ran.
-            if (!raised) return stopSession(tracking);
-            hold.amount = amount;
-            hold.renewedAt = Date.now();
+            const keyShort =
+                tracking.apiKeyReservedAmount !== undefined &&
+                roundPollenLedgerAmount(spent) > tracking.apiKeyReservedAmount;
+            if (spent <= hold.amount && !renew && !keyShort) return;
+            if (spent > hold.amount || renew) {
+                const amount = Math.max(
+                    hold.amount,
+                    roundPollenLedgerAmount(spent + UNSIZED_HOLD),
+                );
+                const raised = await raiseWalletHold(drizzle(c.env.DB), {
+                    ...hold,
+                    userId: tracking.identity.userId,
+                    amount,
+                });
+                if (!raised) return stopSession(tracking);
+                hold.amount = amount;
+                hold.renewedAt = Date.now();
+            }
+            if (keyShort) {
+                c.var.balance.apiKeyBudgetEstimate = Math.min(
+                    hold.amount,
+                    Math.max(tracking.apiKeyPollenBalance ?? 0, spent),
+                );
+                await reserveApiKeyBudget(c.var, c.env);
+                tracking.apiKeyReservedAmount =
+                    c.var.balance.apiKeyReservation?.amount;
+            }
         }
     } catch (error) {
-        c.get("log")
-            .getChild("realtime")
-            .error("Realtime wallet hold not raised: {error}", {
-                error: error instanceof Error ? error.message : String(error),
-            });
+        // A key out of budget ends the session like an empty wallet.
+        if (!(error instanceof PaymentRequiredError))
+            c.get("log")
+                .getChild("realtime")
+                .error("Realtime session not funded: {error}", {
+                    error:
+                        error instanceof Error ? error.message : String(error),
+                });
         stopSession(tracking);
     } finally {
         tracking.funding = false;
@@ -1033,7 +1023,9 @@ function addSessionUsage(
     usage: Usage,
 ): Promise<void> {
     addUsage(tracking.usage, usage);
+    const raising = tracking.funding;
     const funded = fundSession(c, tracking);
+    if (!raising && tracking.funding) tracking.funded = funded;
     c.executionCtx.waitUntil(funded);
     return funded;
 }
@@ -1205,102 +1197,8 @@ function proxyRealtimeWebSockets(
             : (data) =>
                   rewriteSessionModel(data, deployment, c.var.model.resolved),
     );
-    let pendingTurns = 0;
-    let downstreamClosed = false;
-    let drainTimer: ReturnType<typeof setTimeout> | null = null;
-    let resolveDrain: (() => void) | null = null;
-
-    const finishDrain = (code = 1000, reason = "") => {
-        if (drainTimer !== null) {
-            clearTimeout(drainTimer);
-            drainTimer = null;
-        }
-        closeSocket(upstream, code, reason);
-        scheduleRealtimeSettlement(c, tracking);
-        const done = resolveDrain;
-        resolveDrain = null;
-        done?.();
-    };
-
-    upstream.addEventListener("message", (event) => {
-        const eventData = asRecord(parseEventData(event.data));
-        const eventType = eventData.type;
-        if (
-            eventType === "response.created" ||
-            eventType === "input_audio_buffer.committed"
-        ) {
-            pendingTurns += 1;
-        } else if (
-            eventType === "response.done" ||
-            isInputAudioTranscriptionEventType(eventType)
-        ) {
-            pendingTurns = Math.max(0, pendingTurns - 1);
-            if (downstreamClosed && pendingTurns === 0) {
-                finishDrain(1000, "Billing drain complete");
-            }
-        }
-    });
-
-    downstream.addEventListener("close", (event) => {
-        downstreamClosed = true;
-        if (event.wasClean && downstream.readyState !== WebSocket.CLOSED) {
-            const closeCode = normalizeCloseCode(event.code);
-            if (closeCode) downstream.close(closeCode, event.reason);
-            else downstream.close();
-        }
-        if (pendingTurns > 0 && upstream.readyState === WebSocket.OPEN) {
-            c.executionCtx.waitUntil(
-                new Promise<void>((resolve) => {
-                    resolveDrain = resolve;
-                    drainTimer = setTimeout(() => {
-                        finishDrain(event.code, event.reason);
-                    }, REALTIME_DISCONNECT_DRAIN_MS);
-                }),
-            );
-            return;
-        }
-        finishDrain(event.code, event.reason);
-    });
-    downstream.addEventListener("error", () => {
-        downstreamClosed = true;
-        closeSocket(downstream, 1011, "Realtime proxy error");
-        finishDrain(1011, "Realtime proxy error");
-    });
-
-    upstream.addEventListener("close", (event) => {
-        if (drainTimer !== null) {
-            clearTimeout(drainTimer);
-            drainTimer = null;
-        }
-        try {
-            closeSocket(downstream, event.code, event.reason);
-            if (event.wasClean && upstream.readyState !== WebSocket.CLOSED) {
-                const closeCode = normalizeCloseCode(event.code);
-                if (closeCode) upstream.close(closeCode, event.reason);
-                else upstream.close();
-            }
-        } finally {
-            scheduleRealtimeSettlement(c, tracking);
-            const done = resolveDrain;
-            resolveDrain = null;
-            done?.();
-        }
-    });
-    upstream.addEventListener("error", () => {
-        if (drainTimer !== null) {
-            clearTimeout(drainTimer);
-            drainTimer = null;
-        }
-        try {
-            closeSocket(downstream, 1011, "Realtime proxy error");
-            closeSocket(upstream, 1011, "Realtime proxy error");
-        } finally {
-            scheduleRealtimeSettlement(c, tracking);
-            const done = resolveDrain;
-            resolveDrain = null;
-            done?.();
-        }
-    });
+    wireClose(c, downstream, upstream, tracking);
+    wireClose(c, upstream, downstream, tracking);
     downstream.accept({ allowHalfOpen: true });
     upstream.accept({ allowHalfOpen: true });
     if (allowTranscription) {
@@ -1384,46 +1282,21 @@ function proxyScribeOpenAIRealtime(
     let emittedTranscript = "";
     const pendingItemIds: string[] = [];
     const queue: QueuedScribeInput[] = [];
-    let queuedBytes = 0;
     const log = c.get("log").getChild("realtime");
     tracking.stop = () => {
         closed = true;
         endUnfundedSession(c, tracking, downstream, upstream);
     };
 
-    const pushQueuedInput = (input: QueuedScribeInput): boolean => {
-        if (
-            queue.length >= MAX_SCRIBE_QUEUE_FRAMES ||
-            queuedBytes + input.payload.length > MAX_SCRIBE_QUEUE_BYTES
-        ) {
-            closed = true;
-            sendRealtimeError(
-                downstream,
-                "Realtime audio buffer limit exceeded.",
-                "rate_limit_error",
-            );
-            closeSocket(downstream, 1008, "Audio buffer limit exceeded");
-            if (upstream)
-                closeSocket(upstream, 1008, "Audio buffer limit exceeded");
-            scheduleRealtimeSettlement(c, tracking);
-            return false;
-        }
-        queue.push(input);
-        queuedBytes += input.payload.length;
-        return true;
-    };
-
     const sendQueue = () => {
-        const batch = queue.splice(0);
-        queuedBytes = 0;
-        for (const input of batch) sendQueuedInput(input);
+        for (const input of queue.splice(0)) sendQueuedInput(input);
     };
     const sendQueuedInput = (input: QueuedScribeInput) => {
         if (!upstream || !isOpen(upstream)) return;
         // Audio can arrive faster than real time; hold it while the wallet
         // hold grows, so a session overruns its funds by one chunk at most.
         if (tracking.funding) {
-            pushQueuedInput(input);
+            queue.push(input);
             return;
         }
         upstream.send(input.payload);
@@ -1598,7 +1471,7 @@ function proxyScribeOpenAIRealtime(
             audioSeconds: inspected.audioSeconds,
         };
         if (upstream && isOpen(upstream)) sendQueuedInput(input);
-        else if (!pushQueuedInput(input)) return;
+        else queue.push(input);
         ensureUpstream();
     };
 
@@ -1731,7 +1604,6 @@ async function createRealtimeBillingContext(
         settled: false,
         deductionAttempted: false,
         funding: false,
-        openResponses: 0,
     };
 }
 
@@ -1790,9 +1662,8 @@ async function releaseSessionHold(
 }
 
 async function authorizeRealtimeSession(c: Context<Env>): Promise<string> {
-    // Prepaid keys share one wallet. A session grows its wallet hold as it
-    // runs without checking the key's budget again, so it could spend other
-    // buyers' credit.
+    // Prepaid keys share one wallet. A session can overrun its key budget by
+    // its last usage report, which would spend other buyers' credit.
     if (isPrepaidKey(c.var.auth.apiKey))
         throw new HTTPException(403, { message: PREPAID_KEY_REFUSAL });
     // Same user, key model and estimated-price balance gates as every other
@@ -1842,17 +1713,6 @@ export async function handleRealtimeWebSocket(
                 },
                 usage: (usage) => addSessionUsage(c, tracking, usage),
                 settle: () => scheduleRealtimeSettlement(c, tracking),
-                // The client left with a turn in flight: a settlement without
-                // that turn's usage charges the hold instead of releasing it.
-                abandon: () => {
-                    tracking.clientClosed = true;
-                    tracking.openResponses = 1;
-                },
-                // The in-flight turn resolved after the client left, so its
-                // usage (if any) reaches the settlement the normal way.
-                resume: () => {
-                    tracking.openResponses = 0;
-                },
                 stop: (end) => {
                     tracking.stop = () => end(UNFUNDED_MESSAGE);
                 },
