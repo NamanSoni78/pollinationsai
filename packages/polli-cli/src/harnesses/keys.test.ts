@@ -323,6 +323,38 @@ describe("harness keys", () => {
         expect(harnessKeyIds(ctx, "pi")).toEqual([]);
     });
 
+    it("skips a stored id that is not a single path segment (issue 203)", async () => {
+        await resolve({ expiresIn: "600" }); // mints key-1 under this login
+        // A hand-edited file is the realistic way a hostile id gets stored
+        // (minting only records well-formed ids).
+        mkdirSync(join(home, ".pollinations"), { recursive: true });
+        writeFileSync(
+            join(home, ".pollinations", "harness-keys.json"),
+            '{"pi":["../sites/prod","key-1"]}',
+        );
+
+        await expect(revokeHarnessKeys(ctx, "pi")).resolves.toBe(1);
+        // Only the well-formed id reached the network at its own path.
+        expect(revoked).toEqual(["key-1"]);
+        expect(requests).toContain("DELETE /account/keys/key-1");
+        expect(requests.join("\n")).not.toContain("sites");
+        // The hostile id stays recorded so a later `off` can report it.
+        expect(harnessKeyIds(ctx, "pi")).toEqual(["../sites/prod"]);
+    });
+
+    it("records every hostile stored id as failed without any request", async () => {
+        mkdirSync(join(home, ".pollinations"), { recursive: true });
+        writeFileSync(
+            join(home, ".pollinations", "harness-keys.json"),
+            '{"pi":["abc?x=1","a/b"]}',
+        );
+
+        await expect(revokeHarnessKeys(ctx, "pi")).resolves.toBe(0);
+        expect(revoked).toEqual([]);
+        expect(requests.join("\n")).not.toContain("abc");
+        expect(harnessKeyIds(ctx, "pi")).toEqual(["abc?x=1", "a/b"]);
+    });
+
     it("splits a budgeted login when --budget is given", async () => {
         setKeyOverride("sk_budget_login");
 
