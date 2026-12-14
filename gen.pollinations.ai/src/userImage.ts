@@ -275,7 +275,9 @@ export async function fetchUserImage(
     const storedInput = /^\/i_[0-9a-f]{64}$/.test(url.pathname);
 
     const deadline = AbortSignal.timeout(timeoutMs);
-    const fetchSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
+    const fetchSignal = signal
+        ? AbortSignal.any([signal, deadline])
+        : deadline;
 
     let response: Response;
     try {
@@ -287,6 +289,7 @@ export async function fetchUserImage(
     } catch (thrown) {
         const error =
             thrown instanceof Error ? thrown : new Error(String(thrown));
+        if (storedInput && !signal?.aborted) throw storageUnavailable();
         if (deadline.aborted && !signal?.aborted) {
             throw new UserImageError(
                 `Timed out downloading media from ${imageUrl}: no response within ${timeoutMs} ms. Please use a faster host.`,
@@ -294,7 +297,6 @@ export async function fetchUserImage(
                 url,
             );
         }
-        if (storedInput && !signal?.aborted) throw storageUnavailable();
         throw new UserImageError(
             transportMessage(imageUrl, error),
             "failed_to_download_image",

@@ -245,18 +245,12 @@ export const largeChatBody = createMiddleware<Env>(async (c, next) => {
             /^data:([\w.+-]+\/[\w.+-]+);base64,([A-Za-z0-9+/]+={0,2})$/.exec(
                 dataUrl,
             );
-        if (!match) {
-            throw new HTTPException(400, {
-                message: "Invalid inline media data URL",
-            });
-        }
-        const mimeType = match[1].toLowerCase();
         if (
             !match ||
             (type === "image_url" &&
-                !/^image\/(?:jpeg|png|webp|gif)$/.test(mimeType)) ||
-            (type === "video_url" && !mimeType.startsWith("video/")) ||
-            (type === "file" && !ALLOWED_FILE_MIME_TYPES.has(mimeType))
+                !/^image\/(?:jpeg|png|webp|gif)$/.test(match[1])) ||
+            (type === "video_url" && !match[1].startsWith("video/")) ||
+            (type === "file" && !ALLOWED_FILE_MIME_TYPES.has(match[1]))
         ) {
             throw new HTTPException(400, {
                 message: "Invalid inline media data URL",
@@ -273,14 +267,14 @@ export const largeChatBody = createMiddleware<Env>(async (c, next) => {
                 user.id,
                 c.var.auth.apiKey?.byopClientKeyId ?? null,
             ),
-            mimeType,
+            match[1],
             createHash("sha256").update(bytes).digest("hex"),
         );
         return c.env.MEDIA.storeInput(
             id,
             new Blob([bytes]).stream(),
             bytes.byteLength,
-            mimeType,
+            match[1],
         );
     });
 
