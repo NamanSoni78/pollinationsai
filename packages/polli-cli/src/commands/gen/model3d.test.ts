@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -163,5 +163,39 @@ describe("gen 3d output", () => {
             createModel3dCommand().parseAsync([], { from: "user" }),
         ).rejects.toThrow("exit 1");
         expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it("saves a generated model when its inferred filename is a directory", async () => {
+        const folder = mkdtempSync(join(tmpdir(), "polli-3d-test-"));
+        process.chdir(folder);
+        setKeyOverride("sk_test");
+        setOutputMode("json");
+        const output: string[] = [];
+        vi.spyOn(process.stdout, "write").mockImplementation((value) => {
+            output.push(String(value));
+            return true;
+        });
+        vi.stubGlobal(
+            "fetch",
+            async () =>
+                new Response(new Uint8Array([1, 2, 3]), {
+                    headers: { "content-type": "model/gltf-binary" },
+                }),
+        );
+        try {
+            mkdirSync("model.glb");
+            await createModel3dCommand().parseAsync(["a red fox"], {
+                from: "user",
+            });
+
+            const { path } = JSON.parse(output.join(""));
+            expect(path).not.toBe("model.glb");
+            expect(path).toMatch(/\.glb$/);
+            expect([...readFileSync(path)]).toEqual([1, 2, 3]);
+            expect(statSync("model.glb").isDirectory()).toBe(true);
+        } finally {
+            process.chdir(originalCwd);
+            rmSync(folder, { recursive: true, force: true });
+        }
     });
 });
