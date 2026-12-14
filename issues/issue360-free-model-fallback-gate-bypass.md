@@ -44,3 +44,15 @@ No prior ledger issue covers the #22304 gates (grepped for `22304`, `5 RPM`, `fr
 ## Notes for review
 
 Two hardening legs were considered and deliberately left out: (1) exempting *paid* primaries whose price is ε-but-nonzero is intentionally NOT done — the PR's own test pins "priced models are exempt from the $0.10 floor", and a paid purchase falling back is the PR's documented "fallback serves the original purchase" semantic (below-gate: an ε-priced listing technically undercuts the floor while paying ε per request — a product-policy question, not a gate bypass); (2) a distinct-`quotedBy` settlement change (billing the free model's own price) would alter the PR's non-list quoting semantics and is out of scope. The one-signal fix (`!c.var.walletHold`) closes the $0.00 serving path exactly, leaves paying requests untouched, and adds no pricing computation to the gate path.
+
+## Addendum — 2026-12-14 (round 170, session web-fabbafb3): RESOLVED UPSTREAM — the landed #22304 iteration closes this vector; fork PR #421 superseded
+
+**Verdict (re-verified first-hand at upstream HEAD `f211b184ad`):** the pool-bypass vector of this issue is **closed by upstream's own final iteration** of #22304 (commit `56b64f2981`), which changed the gate predicate rather than adding ours:
+
+- `shared/registry/registry.ts:711-715` — `isFreeModel = !definition.billing && all rate-sheet rates === 0`, with **no `paidOnly`/balance-type exclusion** (the PR-head `isFreeCatalogModel` exclusion this issue exploited was dropped upstream: "fix: share zero-price limits regardless of balance type"). A zero-priced `paidOnly` listing **is** `isFreeModel` at HEAD.
+- `gen.pollinations.ai/src/utils/model-rate-limit.ts:26-38` — the **primary** attempt itself consults the shared `free-models:{userId}` pool and sets `freeModelAdmitted`; the free-catalog fallback candidate then returns early at the `freeModelAdmitted` check: **exactly one slot per chain request**, same as a direct ask.
+- The `$0.10`-floor leg targets a control upstream **removed** (no `FREE_MODEL_MIN_CREDIT`/`minimumCredit` anywhere at HEAD; docs now read "positive Quest or paid balance").
+
+**Regression probe at HEAD (deterministic, zero network):** reproducing this issue's exact chain (zero-price `paidOnly` dead primary + free-catalog `entry` fallback) through `withModelFallback` + `enforceModelRateLimit` against the live `CommunityModelRateLimiter` DO → 20 chains admitted, the DO recorded exactly 20 admissions, the 21st → **429 "20 requests per minute across all free models"**. This issue's RED probe (50 requests, zero pool consultations) no longer reproduces.
+
+**Fork PR #421** (base `pr22304-base`, the PR-head mirror): superseded — [comment posted with this evidence](https://github.com/NamanSoni78/pollinationsai/pull/421#issuecomment-7704897035) recommending closure; left open for the owner's decision per concurrency discipline (no sibling PR closed by this session). The analysis in this MD stands as the record.
