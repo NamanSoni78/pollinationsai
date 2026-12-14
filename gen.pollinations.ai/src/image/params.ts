@@ -348,8 +348,13 @@ export const ImageParamsSchema = z
                 capability: "reference_audios" as const,
             },
         ];
+        // The OpenRouter route serves the same FLUX 3.1 Video model and
+        // inherits its reference contract.
+        const isFlux31Video =
+            data.model === "black-forest-labs/flux-3.1-video" ||
+            data.model === "black-forest-labs/flux-3.1-video:openrouter";
         if (
-            data.model === "black-forest-labs/flux-3.1-video" &&
+            isFlux31Video &&
             data.image?.length &&
             references.some(({ values }) => values.length > 0)
         ) {
@@ -361,7 +366,7 @@ export const ImageParamsSchema = z
             });
         }
         if (
-            data.model === "black-forest-labs/flux-3.1-video" &&
+            isFlux31Video &&
             references.reduce((sum, { values }) => sum + values.length, 0) > 8
         ) {
             ctx.addIssue({
