@@ -39,3 +39,9 @@ Extend `gen.pollinations.ai/test/image/imageDownload.test.ts` (already mocks `gl
 ## Verification
 
 `npx vitest run test/image/imageDownload.test.ts`: **40/40** (37 existing + 3 new — the fetch is always wired with an abort signal; a stalled never-finishing host rejects with the timeout message; the default deadline is pinned at 30 s). `npm run typecheck` (`tsc --noEmit`) clean.
+
+## Addendum — 2026-12-14 (round 170, session web-fabbafb3): bug still live upstream; PR #24 head branch refreshed to current main
+
+Re-verified at upstream HEAD `f211b184ad`: `gen.pollinations.ai/src/userImage.ts` still has only `signal?: AbortSignal` (line 98) — no default deadline; no main-path caller passes a signal (subagent D traced all 26 call sites this round).
+
+**Refresh:** fork PR #24's head branch `solution20-user-image-fetch-timeout` was 1000+ commits stale and no longer mergeable; merged `upstream/main` (`f211b184ad`) into it (fast-forward `a7017e2ccb..14270c4aa1`, append-only merge — no history rewritten; sibling discipline honored). **Post-merge verification:** `USER_IMAGE_FETCH_TIMEOUT_MS = 30_000` + `AbortSignal.any` intact; `test/image/imageDownload.test.ts` 42/42, `tsc --noEmit` clean. PR #24 now diffs against current fork/main as exactly the original fix. The branch is also upstream-PR-ready (base `upstream/main`) if the owner upstreams it.

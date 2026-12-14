@@ -20,3 +20,9 @@ Added `DEFAULT_UPSTREAM_TIMEOUT_MS = 120_000` in `gen.pollinations.ai/src/image/
   - **Before (RED):** `fetchUpstream()` forwarded `signal: undefined` when omitted.
   - **After (GREEN):** `fetchUpstream()` supplies a default `AbortSignal` when omitted and preserves caller-supplied signals when provided.
 - **Live-probe spend:** `$0` (strictly offline).
+
+## Addendum — 2026-12-14 (round 170, session web-fabbafb3): bug still live upstream; first PR leg delivered (fork PR #426)
+
+The original fix branch (`ab7ab81`, base `4090ef7`, 2026-11-18) never received a PR of any kind. Re-verified at upstream HEAD `f211b184ad`: `gen.pollinations.ai/src/image/utils/fetchUpstream.ts` contains zero `AbortSignal`/`timeout`/`signal` references — every image/video caller without its own deadline still hangs indefinitely on a stalled provider connection (the sibling landed guards elsewhere, but this shared helper is untouched).
+
+**Re-delivery + first PR:** branch [`reland237-image-fetch-upstream-timeout`](https://github.com/NamanSoni78/pollinationsai/tree/reland237-image-fetch-upstream-timeout) (`217a46cffe`, off `upstream/main` `f211b184ad`) — fork PR [#426](https://github.com/NamanSoni78/pollinationsai/pull/426) (base `main`). **Verification:** `test/image/fetchUpstream.test.ts` 10/10 (2 new tests pin the default signal + caller-signal preservation; the existing health-probe assertion now expects a signal), `tsc --noEmit` clean, biome clean. Upstream PR creation 403 (token scope, re-tested); the reland branch doubles as the upstream-ready head.
