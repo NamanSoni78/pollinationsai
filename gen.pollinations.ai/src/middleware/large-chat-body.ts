@@ -202,6 +202,11 @@ export const largeChatBody = createMiddleware<Env>(async (c, next) => {
     const stream = c.req.raw.body;
     if (!stream) return next();
 
+    // An oversized body must not be parsed before identity is established:
+    // building the object graph is itself the isolate-exhaustion resource
+    // (#22522 capped the upload and image routes for the same reason).
+    c.var.auth.requireUser();
+
     const body = await readLargeChatBody(stream, async (dataUrl, type) => {
         const user = c.var.auth.requireUser();
         // An app's key keeps its inputs apart from the account's other apps.
