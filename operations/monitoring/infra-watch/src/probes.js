@@ -8,12 +8,12 @@ export const MAX_TEXT_PROBE_BYTES = 2 * 1024 * 1024;
 export const MAX_IMAGE_PROBE_BYTES = 12 * 1024 * 1024;
 
 // Retry budget only: this state never decides model visibility or health.
-// A model is probed again 4 hours after its last probe, doubling with each
+// A model is probed again 12 hours after its last probe, doubling with each
 // server or protocol failure up to 6 days.
 export function nextProbeAt(previous) {
     if (!previous) return 0;
     return (
-        previous.lastAt + Math.min(4 * 2 ** previous.failures, 144) * HOUR_MS
+        previous.lastAt + Math.min(12 * 2 ** previous.failures, 144) * HOUR_MS
     );
 }
 
