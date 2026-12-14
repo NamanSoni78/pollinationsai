@@ -1647,4 +1647,93 @@ describe("GenerationCoordinator", () => {
         expect(seen.forgotten).toBeNull();
         expect(seen.left).toEqual([]);
     });
+
+    // x402 prepaid keys all resolve to the shared holding account, so
+    // ownerIds alone cannot tell buyers apart. Ownership for a prepaid
+    // caller is decided by key id (issue 356).
+    it("separates prepaid buyers who share the holding account", async () => {
+        const stub = env.GENERATION_COORDINATOR.getByName(
+            `prepaid-${crypto.randomUUID()}`,
+        );
+        const seen = await runInDurableObject(
+            stub,
+            async (coordinator, state) => {
+                const base = testJob(`prepaid-${crypto.randomUUID()}`);
+                // Buyer A submits with a prepaid key that resolves to the
+                // holding account, like every x402 purchase.
+                await coordinator.submit({
+                    ...base,
+                    auth: {
+                        user: { id: "holding-user", tier: "seed" },
+                        apiKey: {
+                            id: "prepaid-a",
+                            metadata: { createdVia: "x402" },
+                        },
+                    },
+                });
+                const buyerA = await coordinator.status({
+                    userId: "holding-user",
+                    prepaidKeyId: "prepaid-a",
+                });
+                const buyerB = await coordinator.status({
+                    userId: "holding-user",
+                    prepaidKeyId: "prepaid-b",
+                });
+                // Buyer B submits the identical request, joining the shared
+                // record without another upstream run.
+                await coordinator.submit({
+                    ...base,
+                    auth: {
+                        user: { id: "holding-user", tier: "seed" },
+                        apiKey: {
+                            id: "prepaid-b",
+                            metadata: { createdVia: "x402" },
+                        },
+                    },
+                });
+                const joinedB = await coordinator.status({
+                    userId: "holding-user",
+                    prepaidKeyId: "prepaid-b",
+                });
+                const joinedA = await coordinator.status({
+                    userId: "holding-user",
+                    prepaidKeyId: "prepaid-a",
+                });
+                // A non-prepaid caller keeps plain user-id semantics.
+                const bareHolding = await coordinator.status("holding-user");
+                const normalUser = await coordinator.status({
+                    userId: "user-1",
+                });
+                await state.storage.deleteAlarm();
+                return {
+                    buyerA,
+                    buyerB,
+                    joinedB,
+                    joinedA,
+                    bareHolding,
+                    normalUser,
+                };
+            },
+        );
+        expect(seen.buyerA).toMatchObject({
+            status: "pending",
+            ownerIds: ["holding-user"],
+            ownerKeyIds: ["prepaid-a"],
+        });
+        // The other prepaid buyer cannot read A's job, even though both
+        // share the holding account's user id.
+        expect(seen.buyerB).toBeNull();
+        // An identical prepaid submission joins the shared record.
+        expect(seen.joinedB).toMatchObject({
+            ownerKeyIds: ["prepaid-a", "prepaid-b"],
+        });
+        expect(seen.joinedA).toMatchObject({
+            ownerKeyIds: ["prepaid-a", "prepaid-b"],
+        });
+        // Non-prepaid membership keeps its semantics: the shared holding
+        // user id still reads (an admin session without a prepaid key), and
+        // an unrelated account still cannot.
+        expect(seen.bareHolding).not.toBeNull();
+        expect(seen.normalUser).toBeNull();
+    });
 });
