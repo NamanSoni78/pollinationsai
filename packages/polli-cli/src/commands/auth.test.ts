@@ -94,7 +94,8 @@ describe("device login output", () => {
         vi.stubGlobal("fetch", async (target: string) => {
             if (target.endsWith("/api/device/code")) {
                 return Response.json({
-                    verification_uri_complete: "https://example.test/authorize",
+                    verification_uri_complete:
+                        "https://enter.pollinations.ai/authorize",
                     user_code: "DEMO1234",
                     device_code: "private-device-code",
                     interval: 10,
@@ -394,7 +395,7 @@ describe("device polling network failures", () => {
     const deviceCode = {
         device_code: "private-test-code",
         user_code: "DEMO1234",
-        verification_uri_complete: "https://example.test/authorize",
+        verification_uri_complete: "https://enter.pollinations.ai/authorize",
         interval: 5,
         expires_in: 60,
     };
