@@ -839,7 +839,7 @@ test("updated provider prices are reflected for xAI media and text routes", () =
     ).toBeCloseTo(0.00000007 * 1.055, 12);
     expect(
         getCostDefinition("mistralai/mistral-small-3.2").promptCachedTokens,
-    ).toBeUndefined();
+    ).toBeCloseTo(0.000000015 * 1.055, 12);
     expect(
         getCostDefinition("stepfun/step-3.5-flash").promptCachedTokens,
     ).toBeUndefined();

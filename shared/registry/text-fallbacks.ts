@@ -291,6 +291,9 @@ export const TEXT_FALLBACKS = {
             addedDate: new Date("2026-12-06").getTime(),
             cost: {
                 promptTextTokens: perMillion(0.03) * 1.055,
+                // Keep the parent's cache-read line on the rescue route;
+                // Parasail (vLLM) prefix-cache hits report cached_tokens.
+                promptCachedTokens: perMillion(0.015) * 1.055,
                 completionTextTokens: perMillion(0.15) * 1.055,
             },
         },
@@ -899,6 +902,9 @@ export const TEXT_FALLBACKS = {
             // Bedrock US Standard reports image input in the prompt total.
             cost: {
                 promptTextTokens: perMillion(0.5),
+                // Bedrock's OpenAI-compat surface reports cached_tokens;
+                // keep the parent's cache-read line on the rescue route.
+                promptCachedTokens: perMillion(0.05),
                 completionTextTokens: perMillion(1.5),
             },
         },
@@ -946,6 +952,8 @@ export const TEXT_FALLBACKS = {
             cost: {
                 promptTextTokens: perMillion(0.075),
                 promptImageTokens: perMillion(0.075),
+                // DeepInfra cache hits at a fifth of the input rate.
+                promptCachedTokens: perMillion(0.015),
                 completionTextTokens: perMillion(0.2),
             },
         },
@@ -996,6 +1004,8 @@ export const TEXT_FALLBACKS = {
             cost: {
                 promptTextTokens: perMillion(0.15),
                 promptImageTokens: perMillion(0.15),
+                // DeepInfra cache hits at a fifth of the input rate.
+                promptCachedTokens: perMillion(0.03),
                 completionTextTokens: perMillion(0.45),
             },
         },
@@ -1511,6 +1521,9 @@ export const TEXT_FALLBACKS = {
             cost: {
                 promptTextTokens: perMillion(0.15) * 1.055,
                 promptImageTokens: perMillion(0.15) * 1.055,
+                // DeepInfra cache hits at a fifth of the input rate,
+                // like the primary's cached line plus the gateway fee.
+                promptCachedTokens: perMillion(0.03) * 1.055,
                 completionTextTokens: perMillion(0.6) * 1.055,
             },
         },

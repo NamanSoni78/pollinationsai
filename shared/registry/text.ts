@@ -1162,6 +1162,9 @@ const TEXT_BASE_SERVICES = {
         cost: {
             promptTextTokens: perMillion(0.075) * 1.055,
             promptImageTokens: perMillion(0.075) * 1.055,
+            // Mistral cache hits at a fifth of the input rate, like
+            // mistral-small-4:openrouter's cached line.
+            promptCachedTokens: perMillion(0.015) * 1.055,
             completionTextTokens: perMillion(0.2) * 1.055,
         },
         title: "Mistral Small 3.2",
@@ -3906,6 +3909,8 @@ const TEXT_BASE_SERVICES = {
         cost: {
             // Vercel AI Gateway list rate (2026-12-02). Decisions generate no output tokens.
             promptTextTokens: perMillion(0.04),
+            // Same gateway and day as subq-savant-1.4's cache-read line.
+            promptCachedTokens: perMillion(0.01),
             completionTextTokens: perMillion(0),
         },
         title: "SubQ Snap 1.2",
@@ -4220,6 +4225,8 @@ const TEXT_BASE_SERVICES = {
             // Vercel AI Gateway pinned to DeepInfra, verified 2026-09-15.
             promptTextTokens: perMillion(0.1),
             promptImageTokens: perMillion(0.1),
+            // DeepInfra cache hits at a fifth of the input rate.
+            promptCachedTokens: perMillion(0.02),
             completionTextTokens: perMillion(0.3),
         },
         title: "Llama 4 Scout",
@@ -5081,6 +5088,9 @@ const TEXT_BASE_SERVICES = {
         cost: {
             promptTextTokens: perMillion(0.15),
             promptImageTokens: perMillion(0.15),
+            // DeepInfra bills cache hits at a fifth of the input rate
+            // (the kimi-k2.6:deepinfra sibling convention).
+            promptCachedTokens: perMillion(0.03),
             completionTextTokens: perMillion(0.6),
         },
         title: "Qwen3 VL 30B A3B Instruct",
@@ -5116,6 +5126,10 @@ const TEXT_BASE_SERVICES = {
             // Alibaba Model Studio Singapore PAYG, verified 2026-08-28.
             promptTextTokens: perMillion(0.4),
             promptImageTokens: perMillion(0.4),
+            // Cache reads at a fifth of input and writes at 1.25x,
+            // the family rule every alibaba qwen sheet carries.
+            promptCachedTokens: perMillion(0.08),
+            promptCacheWriteTokens: perMillion(0.5),
             completionTextTokens: perMillion(4),
             completionReasoningTokens: perMillion(4),
         },
