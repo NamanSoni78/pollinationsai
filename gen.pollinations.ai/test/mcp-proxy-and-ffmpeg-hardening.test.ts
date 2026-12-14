@@ -3,10 +3,10 @@
 // sources are imported as raw strings because the workers test pool cannot
 // read arbitrary files off disk (node:fs is virtualized).
 import { describe, expect, it } from "vitest";
+import ff from "../../apps/mcp/ffmpeg/worker.js?raw";
+import wr from "../../apps/mcp/ffmpeg/wrangler.jsonc?raw";
 import mcp from "../src/routes/mcp.ts?raw";
 import proxy from "../src/routes/proxy.ts?raw";
-import wr from "../../apps/mcp/ffmpeg/wrangler.jsonc?raw";
-import ff from "../../apps/mcp/ffmpeg/worker.js?raw";
 
 describe("MCP & proxy unconditional body limits + FFmpeg SSRF/timeout hardening", () => {
     it("applies limitMcpBody unconditionally to all POST /mcp/:serverId requests", () => {
@@ -23,11 +23,9 @@ describe("MCP & proxy unconditional body limits + FFmpeg SSRF/timeout hardening"
         // anonymous-caller cap still precedes body buffering.
         expect(proxy).toContain("maxSize: 51 * 1024 * 1024");
         expect(proxy).toContain(
-            'textBodyLimit,\n        // The JSON validator buffers',
+            "textBodyLimit,\n        // The JSON validator buffers",
         );
-        expect(proxy).toContain(
-            'validator("json", CreateImageRequestSchema)',
-        );
+        expect(proxy).toContain('validator("json", CreateImageRequestSchema)');
     });
 
     it("enables global_fetch_strictly_public and bounds FFmpeg source transfers by the run deadline", () => {

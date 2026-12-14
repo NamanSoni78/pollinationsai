@@ -481,16 +481,9 @@ export const deviceRoutes = new Hono<Env>()
                         Math.ceil(
                             (device.expiresAt.getTime() - Date.now()) / 1000,
                         ),
-                    },
-                ),
-                db
-                    .update(schema.deviceCode)
-                    .set({
-                        status: "approved" satisfies DeviceStatus,
-                        userId: user.id,
-                    })
-                    .where(eq(schema.deviceCode.id, device.id)),
-            ]);
+                    ),
+                },
+            );
             captureFromRequest(c, "device_approved", user.id, {
                 flow_id: device.id,
                 client_id: device.clientId ?? "",

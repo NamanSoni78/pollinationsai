@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { syncImageEnv } from "../../src/image/env.ts";
 import {
-    callAzureFlux11Pro,
     callAzureFlux2,
+    callAzureFlux11Pro,
     callAzureFluxKontext,
 } from "../../src/image/models/azureFluxKontextModel.ts";
 import { callAzureMaiImage } from "../../src/image/models/azureMaiImageModel.ts";
@@ -41,46 +41,58 @@ afterEach(() => {
 
 describe("Direct image provider fetch hardening", () => {
     it("pins redirect: manual and AbortSignal timeout on Azure Flux, Azure MAI, and InferencePort image calls", async () => {
-        syncImageEnv({
-            AZURE_MYCELI_PROD_API_KEY: "test-azure-key",
-            INFERENCEPORT_API_KEY: "test-ip-key",
-        } as unknown as CloudflareBindings, [
-            "AZURE_MYCELI_PROD_API_KEY",
-            "INFERENCEPORT_API_KEY",
-        ] as (keyof CloudflareBindings)[]);
+        syncImageEnv(
+            {
+                AZURE_MYCELI_PROD_API_KEY: "test-azure-key",
+                INFERENCEPORT_API_KEY: "test-ip-key",
+            } as unknown as CloudflareBindings,
+            [
+                "AZURE_MYCELI_PROD_API_KEY",
+                "INFERENCEPORT_API_KEY",
+            ] as (keyof CloudflareBindings)[],
+        );
 
         const providerInits: (RequestInit | undefined)[] = [];
-        vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-            const url = String(input);
-            if (url.includes("contentsafety")) {
-                return Response.json({ categoriesAnalysis: [] });
-            }
-            providerInits.push(init);
-            if (url.includes("/mai/v1/images")) {
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                const url = String(input);
+                if (url.includes("contentsafety")) {
+                    return Response.json({ categoriesAnalysis: [] });
+                }
+                providerInits.push(init);
+                if (url.includes("/mai/v1/images")) {
+                    return Response.json({
+                        data: [
+                            { b64_json: Buffer.from("png").toString("base64") },
+                        ],
+                        usage: { num_output_tokens: 100 },
+                    });
+                }
+                if (url.includes("api.inferenceport.ai")) {
+                    return Response.json({
+                        data: [
+                            { b64_json: Buffer.from("png").toString("base64") },
+                        ],
+                        usage: { image_count: 1 },
+                    });
+                }
                 return Response.json({
                     data: [{ b64_json: Buffer.from("png").toString("base64") }],
-                    usage: { num_output_tokens: 100 },
+                    // Azure FLUX models bill by megapixels and reject answers
+                    // without request_meta (upstream hardening).
+                    request_meta: { input_mp: 1, output_mp: 1 },
                 });
-            }
-            if (url.includes("api.inferenceport.ai")) {
-                return Response.json({
-                    data: [{ b64_json: Buffer.from("png").toString("base64") }],
-                    usage: { image_count: 1 },
-                });
-            }
-            return Response.json({
-                data: [{ b64_json: Buffer.from("png").toString("base64") }],
-                // Azure FLUX models bill by megapixels and reject answers
-                // without request_meta (upstream hardening).
-                request_meta: { input_mp: 1, output_mp: 1 },
-            });
-        });
+            },
+        );
 
         await callAzureFluxKontext("a lighthouse", BASE_PARAMS, USER_INFO);
         await callAzureFlux11Pro("a lighthouse", BASE_PARAMS, USER_INFO);
         await callAzureFlux2(
             "a lighthouse",
-            { ...BASE_PARAMS, model: "black-forest-labs/flux.2-pro" } as ImageParams,
+            {
+                ...BASE_PARAMS,
+                model: "black-forest-labs/flux.2-pro",
+            } as ImageParams,
             USER_INFO,
         );
         await callAzureMaiImage(
@@ -90,7 +102,10 @@ describe("Direct image provider fetch hardening", () => {
         );
         await callInferencePortImage(
             "a lighthouse",
-            { ...BASE_PARAMS, model: "inferenceport-ai/lightning-image-turbo" } as ImageParams,
+            {
+                ...BASE_PARAMS,
+                model: "inferenceport-ai/lightning-image-turbo",
+            } as ImageParams,
             USER_INFO,
         );
 
@@ -102,13 +117,16 @@ describe("Direct image provider fetch hardening", () => {
     });
 
     it("wraps network/timeout failures as UpstreamError 502 and caps oversized InferencePort error bodies", async () => {
-        syncImageEnv({
-            AZURE_MYCELI_PROD_API_KEY: "test-azure-key",
-            INFERENCEPORT_API_KEY: "test-ip-key",
-        } as unknown as CloudflareBindings, [
-            "AZURE_MYCELI_PROD_API_KEY",
-            "INFERENCEPORT_API_KEY",
-        ] as (keyof CloudflareBindings)[]);
+        syncImageEnv(
+            {
+                AZURE_MYCELI_PROD_API_KEY: "test-azure-key",
+                INFERENCEPORT_API_KEY: "test-ip-key",
+            } as unknown as CloudflareBindings,
+            [
+                "AZURE_MYCELI_PROD_API_KEY",
+                "INFERENCEPORT_API_KEY",
+            ] as (keyof CloudflareBindings)[],
+        );
 
         vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
             if (String(input).includes("contentsafety")) {
@@ -123,7 +141,10 @@ describe("Direct image provider fetch hardening", () => {
         await expect(
             callAzureMaiImage(
                 "a lighthouse",
-                { ...BASE_PARAMS, model: "microsoft/mai-image-2.7" } as ImageParams,
+                {
+                    ...BASE_PARAMS,
+                    model: "microsoft/mai-image-2.7",
+                } as ImageParams,
                 USER_INFO,
             ),
         ).rejects.toMatchObject({ status: 502 });

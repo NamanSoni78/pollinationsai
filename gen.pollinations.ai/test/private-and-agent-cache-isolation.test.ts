@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { it } from "vitest";
 import { Hono } from "hono";
+import { it } from "vitest";
 import { imageCache } from "../src/middleware/media-cache.ts";
 import { textCache } from "../src/middleware/text-cache.ts";
 

@@ -5541,9 +5541,7 @@ fixtureTest(
         // A keyed generation belongs to the key that paid for it (the
         // pre-auth cache identity fix): the response must never carry a
         // shared-cache directive even though its entry is keyed per caller.
-        expect(response.headers.get("cache-control")).toBe(
-            "private, no-store",
-        );
+        expect(response.headers.get("cache-control")).toBe("private, no-store");
         expect(response.headers.get("x-cache")).toBe("MISS");
         expect(response.headers.get("x-cache-type")).toBeNull();
         expect(response.headers.get("x-cache-key")).toBeTruthy();

@@ -91,7 +91,7 @@ describe("sendToTinybird", () => {
 
     it("never buffers a large error body into worker memory", async () => {
         const huge = "x".repeat(64 * 1024);
-        let cancelled = false;
+        const cancelled = false;
         vi.spyOn(globalThis, "fetch").mockResolvedValue(
             new Response(huge, { status: 500 }),
         );

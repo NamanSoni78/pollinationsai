@@ -5,7 +5,6 @@ import dev from "../src/routes/device.ts?raw";
 import oauth from "../src/routes/oauth.ts?raw";
 
 describe("device.ts atomic state transitions & RFC 8628 client_id binding + oauth.ts constant-time PKCE", () => {
-
     it("gates /approve and /deny updates on status='pending' with returning()", () => {
         const pendingGuards =
             dev.match(/eq\(schema\.deviceCode\.status,\s*"pending"\)/g) ?? [];

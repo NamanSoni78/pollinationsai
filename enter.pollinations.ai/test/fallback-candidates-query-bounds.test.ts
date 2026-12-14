@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
 import { parseListingPayload } from "@shared/community-endpoints.ts";
+import { describe, expect, it } from "vitest";
 import { fallbackTargetRejection } from "../src/routes/community-endpoints/fallbacks.ts";
 // Raw import: the workers test pool cannot read files off disk.
 import source from "../src/routes/community-endpoints.ts?raw";
@@ -38,7 +38,9 @@ describe("GET /:id/fallback-candidates bounds and throttling", () => {
         expect(
             handler,
             "candidate query must restrict type to proxy in SQL",
-        ).toMatch(/eq\s*\(\s*schema\.communityEndpoint\.type\s*,\s*"proxy"\s*\)/);
+        ).toMatch(
+            /eq\s*\(\s*schema\.communityEndpoint\.type\s*,\s*"proxy"\s*\)/,
+        );
         expect(
             handler,
             "candidate query must apply a defensive SQL LIMIT",
@@ -103,7 +105,11 @@ describe("GET /:id/fallback-candidates bounds and throttling", () => {
         };
 
         expect(
-            fallbackTargetRejection(primary, "bob/cheap-proxy", publicCandidate),
+            fallbackTargetRejection(
+                primary,
+                "bob/cheap-proxy",
+                publicCandidate,
+            ),
             "eligible public proxy candidate must be accepted with projected columns",
         ).toBeNull();
         expect(
