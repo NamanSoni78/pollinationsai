@@ -6168,3 +6168,25 @@ No index claimed (0 gate-passing findings). **Next free index: 361** (re-verifie
 
 ### Concurrency discipline
 No remote branches deleted or rewritten; sibling syncs integrated via normal merges; sibling solution PRs #413/#423/#424 untouched. This session pushed: `fork/main` → `6325f8d678` and this append-only `issues_mds` entry. Live-probe spend: **$0**.
+
+## Round 170 — 2026-12-14 (session LEDGER-1, task AutonomousBugBounty round 170, documentation delivery): fork/main synced to upstream `f211b184ad` (window #22308→#22682, 110 commits) with ALL hardening preserved; 5-subagent fresh-window audit → **ONE gate-passing finding: issue 363** (decisions `state` media URL policy, fork PR #425 MERGED, tests RED→GREEN); next free index 364
+
+**Sync:** upstream advanced to `f211b184ad` (110 commits, #22308→#22682). This round's lineage: `1cb590020d` (the window merge keeping fork hardening) plus reconciliations `a5f0d5ba1b` (integrates PR #413 + main_sync) and `7a91ee02ff` (integrates PRs #423 + #424). The owner's automated `main_sync` had **regressed the ssh.ts/server.py hardening** — detected and restored by the reconciliation: `hmac.compare_digest` on GPU tokens, `posixShellQuote`d ProxyCommand host patterns, bounded envd reads.
+
+**Audit (5 parallel read-only subagents over the fresh window #22308→#22682, $0 live spend, all offline; first-hand re-verification by the main agent before filing):**
+
+- **Auth/staging:** CLEAN — session-token env binding (audience-bound HS256, cross-env replay rejected), staging invitation rechecks, Better Auth team gates.
+- **Billing/holds:** CLEAN — #22639 quarter-hold traced end-to-end (over-reserve clamps, under-hold settles by actual usage), #21795 funded-race (single-flight raise, EXISTS-guarded release).
+- **MCP/apps:** CLEAN.
+- **Enter/quests:** CLEAN.
+- **Gen routes:** ONE gate-passing finding → **issue 363**.
+
+**Issue 363 — decisions `state` media URIs forwarded unvalidated to provider (SSRF-by-proxy):** `geminiInput()` (`gen.pollinations.ai/src/text/systemOneClient.ts`) turns `state`/questions media parts into `{type, uri:<raw>}` in the upstream POST to `generativelanguage.googleapis.com/v1beta/decisions` **without `validateUserMediaUrl`** — the field both issue 16's 3D scope and upstream #22194's gate scope missed. Platform-billed, platform-triggered provider fetches of attacker-chosen destinations (any scheme, loopback/RFC1918/169.254.169.254, credentialed URLs) with decision answers/errors as a result oracle. **Fix (`solution363-decision-state-media-url-policy`, `f0bf0e68e9`, off `f211b184ad`):** `validateUserMediaUrl` gate in `geminiInput()` for every non-`data:` media URL (400 "Decision media must use public HTTP(S) URLs without credentials or literal IP hosts."; `data:` inlining preserved; one fix point covers the native route, question-embedded media, and the chat-adapter leg). **Tests:** 9 rejection + 3 acceptance cases in `gen.pollinations.ai/test/text/systemOneClient.test.ts` — RED 9-fail on pristine → GREEN 12/12 with fix; 4 regression guards (openrouter passthrough, Microsoft text-only gate, d3 limits, openai-protocol inlining) unchanged. Fork PR [#425](https://github.com/NamanSoni78/pollinationsai/pull/425) **MERGED** into fork/main (`0d81002e047d51b97699c2d7b222dd8b1759f86e`); upstream PR creation remains blocked by token scope (standing protocol). **Live canary: billing-blocked pre-inference** — `google/gemini-decision-1` (the only gemini-protocol decisions model) is paidOnly and the workflow key is Quest-only → 402 QUEST_POLLEN_ONLY, $0 spend (artifact `/home/z/my-project/bounty/probe-decisions-canary.json`); the finding is code-verified offline (RED harness) per the issue-16 class precedent. Watch item for a future round: raw-passthrough decisions legs (`cloudflare/clef-2`, `heygen/heygen-decision-1`, `jaredpalmer/kev-4b`, `respan/span-01-lite` via OpenRouter) forward the raw request (including `state` image parts) unvalidated — separate leg, not verified this round.
+
+### Index accounting
+
+Round start: 363 expected free (sibling round-171 entry reported next-free 363 after claiming 361/362). Parallel sessions claimed indices **361** (anonymous-large-chat-body-gate, fork PR #423) and **362** (mcp-comma-model-list-cap, fork PR #424) mid-round — honored, no duplicates. **363 verified free at claim time (0 `solution363*` refs, 0 `issue363*` files); this session claimed it and filed `issues/issue363-decision-state-media-url-policy.md`.** Next free index: **364**.
+
+### Concurrency discipline
+
+No remote branches deleted or rewritten; append-only entries only (prior entries and sibling files untouched); sibling claims 361/362 honored; `solution*` branches and fork main untouched by this session (the round's `solution363` branch and PR #425 were merged by the audit session itself). This session pushed only this append-only `issues_mds` entry. Live-probe spend: **$0** (a single 402 QUEST_POLLEN_ONLY pre-inference request + one models GET; bounty key otherwise untouched).
