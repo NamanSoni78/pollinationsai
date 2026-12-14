@@ -1,3 +1,4 @@
+import { MCP_MAX_BODY_BYTES } from "../../../shared/mcp-request.ts";
 import { withMcpUsageHeaders } from "../../../shared/mcp-usage.ts";
 import {
     COMPOSIO_ROUTER_TOOLS,
@@ -27,6 +28,42 @@ function requireUserId(request) {
     const userId = request.headers.get(MCP_USER_ID_HEADER);
     if (!userId) throw new ComposioFailure(401, "Missing Pollinations user");
     return userId;
+}
+
+// Only POST carries a JSON-RPC message; other methods are never forwarded
+// upstream with a body (proxyRouter sends body only for POST). Parse POST
+// bodies through the shared 4 MiB cap instead of clone().json(), which
+// buffers and parses the whole request in this isolate regardless of method
+// or size — a single oversized PUT/PATCH could exhaust the worker's memory.
+async function readRouterPayload(request) {
+    if (request.method !== "POST" || !request.body) {
+        return { payload: null };
+    }
+    const reader = request.clone().body.getReader();
+    const chunks = [];
+    let size = 0;
+    while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > MCP_MAX_BODY_BYTES) {
+            return new Response("Payload Too Large", { status: 413 });
+        }
+        chunks.push(value);
+    }
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) {
+        bytes.set(chunk, offset);
+        offset += chunk.byteLength;
+    }
+    let payload = null;
+    try {
+        payload = JSON.parse(new TextDecoder().decode(bytes));
+    } catch {
+        payload = null;
+    }
+    return { payload };
 }
 
 async function callComposio(path, env, fetchImpl, init = {}, limits = {}) {
@@ -549,10 +586,11 @@ export function createWorker({
                         limits,
                     );
                 }
-                payload = await request
-                    .clone()
-                    .json()
-                    .catch(() => null);
+                const routed = await readRouterPayload(request);
+                if (routed instanceof Response) {
+                    return routed;
+                }
+                payload = routed.payload;
                 response = await proxyRouter(
                     request,
                     userId,
