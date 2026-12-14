@@ -269,6 +269,14 @@ export function throwImageError(error: unknown): never {
                           ? error.message
                           : String(error)) || "Image generation failed",
                   cause: error,
+                  // Raw carriers can carry a paid usage receipt (the Replicate
+                  // fleet's artifact body-read failures attach `billedUsage` to
+                  // the raw error). Settlement reads it only off the rethrown
+                  // UpstreamError, so re-wrapping must not drop it. Plain
+                  // errors carry neither property and stay unbilled.
+                  billedUsage: (error as Partial<UpstreamError>).billedUsage,
+                  billedPricingInput: (error as Partial<UpstreamError>)
+                      .billedPricingInput,
               });
     // Explicit codes (including user-image failures) already define the public contract.
     if (upstream.errorCode) throw upstream;
