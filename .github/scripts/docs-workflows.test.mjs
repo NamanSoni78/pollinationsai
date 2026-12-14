@@ -25,7 +25,7 @@ const [ci, production, regeneration] = await Promise.all(
     ].map(async (name) => parse(await read(`.github/workflows/${name}.yml`))),
 );
 const selection = ci.jobs.gen.steps.find((step) => step.id === "gen-files").run;
-const ciPattern = new RegExp(selection.match(/grep -E '([^']+)'/)[1]);
+const ciPattern = new RegExp(selection.match(/grep (?:-z )?-E '([^']+)'/)[1]);
 const productionPaths = production.on.push.paths;
 const genPaths = parse(
     production.jobs.changes.steps.find((step) => step.id === "filter").with
