@@ -480,6 +480,12 @@ export async function requestDecision(
     try {
         const response = await fetch(requestUrl, {
             method: "POST",
+            // The endpoint is a provider config, but guard the credentialed
+            // fetch anyway: never follow a redirect out of the configured
+            // origin with the bearer/x-goog key attached, and never hang the
+            // decisions request past a bounded deadline.
+            redirect: "manual",
+            signal: AbortSignal.timeout(60_000),
             headers: {
                 ...(gemini
                     ? { "x-goog-api-key": apiKey }

@@ -72,6 +72,29 @@ afterEach(() => {
 });
 
 describe("System One adapter", () => {
+    it("sends the decisions fetch with redirect refusal and a deadline", async () => {
+        const fetchSpy = vi
+            .spyOn(globalThis, "fetch")
+            .mockImplementationOnce(async (_input, init) => {
+                expect(init?.redirect).toBe("manual");
+                expect(init?.signal).toBeInstanceOf(AbortSignal);
+                return Response.json({
+                    answers,
+                    usage: { input_tokens: 1, output_tokens: 1 },
+                });
+            });
+        await requestDecision(
+            { state: nativeState, questions: nativeQuestions },
+            {
+                modelConfig: {
+                    ...modelConfig,
+                    decisionsProtocol: "typesafe",
+                } as unknown as typeof modelConfig,
+            },
+        );
+        expect(fetchSpy).toHaveBeenCalledTimes(1);
+    });
+
     it("rejects nested image parts before calling Microsoft Decision 1.1", async () => {
         await expect(
             requestDecision(
