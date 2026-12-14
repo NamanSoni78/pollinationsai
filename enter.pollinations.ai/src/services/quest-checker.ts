@@ -81,9 +81,11 @@ export async function checkQuestsForUser(
         .from(rewards)
         .where(or(eq(rewards.userId, user.id), linked));
     const earned = new Set(rows.map((row) => row.questId));
+    // The per-account earned set gates every non-repeatable quest; a custom
+    // idempotency key (issue 197) must not bypass it.
     const proposals = candidates.filter(
         (proposal) =>
-            proposal.idempotencyKey ||
+            proposal.quest.repeatable ||
             proposal.quest.scope === "once" ||
             !earned.has(proposal.quest.id),
     );

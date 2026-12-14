@@ -75,7 +75,6 @@ import {
     errorResponseDescriptions,
     mediaResponseHeaders,
 } from "@shared/utils/api-docs.ts";
-import { bodyLimit } from "hono/body-limit";
 import { createFactory } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";

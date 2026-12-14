@@ -87,6 +87,8 @@ import {
     UNDIARIZED_TRANSCRIPTION_RESPONSE_FORMATS,
 } from "./transcription-response.ts";
 import { generateZonosSpeech } from "./zonos-speech.ts";
+import { bodyLimit } from "hono/body-limit";
+import { HTTPException } from "hono/http-exception";
 
 export const CreateSpeechRequestSchema = z
     .object({
