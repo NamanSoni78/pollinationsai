@@ -127,7 +127,6 @@ async function exchangeAuthorizationCode(args: {
 }): Promise<string> {
     const response = await fetch(`${args.enterUrl}/api/oauth/token`, {
         method: "POST",
-        redirect: "manual",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams({
             grant_type: "authorization_code",
@@ -136,7 +135,6 @@ async function exchangeAuthorizationCode(args: {
             redirect_uri: args.redirectUrl,
             code_verifier: args.verifier,
         }),
-        signal: AbortSignal.timeout(15_000),
     });
     const body = (await response.json().catch(() => null)) as {
         access_token?: string;
