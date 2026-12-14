@@ -61,7 +61,9 @@ const getConnection = db.prepare(`
 `);
 
 // Replace this function with the host app's authenticated-session lookup.
-function currentUser() {
+// It must resolve the user from the request (e.g. the session cookie) so that
+// /callback can re-verify the session that completes the OAuth flow.
+function currentUser(request) {
     return db.prepare("SELECT id FROM users WHERE id = 1").get();
 }
 
@@ -104,8 +106,8 @@ function redirect(response, location) {
     response.end();
 }
 
-function home(response) {
-    const user = currentUser();
+function home(response, request) {
+    const user = currentUser(request);
     const connected = getConnection.get(user.id);
     send(
         response,
@@ -118,8 +120,8 @@ function home(response) {
     );
 }
 
-function connect(response) {
-    const user = currentUser();
+function connect(response, request) {
+    const user = currentUser(request);
     const verifier = base64url(randomBytes(32));
     const state = base64url(randomBytes(32));
     const challenge = base64url(createHash("sha256").update(verifier).digest());
@@ -136,10 +138,16 @@ function connect(response) {
     redirect(response, `${enterUrl}/authorize?${params}`);
 }
 
-async function callback(response, url) {
+async function callback(response, url, request) {
     const login = consumeLogin.get(url.searchParams.get("state"));
     if (!login || login.expires_at < Date.now()) {
         throw new Error("OAuth state is missing or expired.");
+    }
+    // The flow must be completed by the same session that started it;
+    // otherwise an attacker's state could capture a victim's delegated
+    // token (linking CSRF / delegation theft).
+    if (currentUser(request)?.id !== login.user_id) {
+        throw new Error("OAuth session changed during the flow.");
     }
     if (url.searchParams.get("error")) {
         throw new Error(`Authorization: ${url.searchParams.get("error")}`);
@@ -179,8 +187,8 @@ async function callback(response, url) {
     redirect(response, "/");
 }
 
-async function generate(response) {
-    const connection = getConnection.get(currentUser().id);
+async function generate(response, request) {
+    const connection = getConnection.get(currentUser(request).id);
     if (!connection) return send(response, 401, "Connect Pollinations first.");
 
     const generationResponse = await fetch(`${genUrl}/v1/chat/completions`, {
@@ -209,13 +217,13 @@ createServer(async (request, response) => {
     const url = new URL(request.url, appUrl);
     try {
         if (request.method === "GET" && url.pathname === "/")
-            return home(response);
+            return home(response, request);
         if (request.method === "GET" && url.pathname === "/connect")
-            return connect(response);
+            return connect(response, request);
         if (request.method === "GET" && url.pathname === "/callback")
-            return await callback(response, url);
+            return await callback(response, url, request);
         if (request.method === "POST" && url.pathname === "/generate")
-            return await generate(response);
+            return await generate(response, request);
         send(response, 404, "Not found.", "text/plain");
     } catch {
         send(

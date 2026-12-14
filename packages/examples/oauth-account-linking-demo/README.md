@@ -4,9 +4,13 @@ An optional server-backed example for apps that already have users and a
 database. It binds OAuth state to the current app user, stores the delegated key
 encrypted, and later uses that key for a server-side Pollinations request.
 
-The demo seeds one local `Demo User`. In a real app, replace `currentUser()` with
-your existing authenticated-session lookup; the OAuth code does not implement a
-second login system.
+The demo seeds one local `Demo User`. In a real app, replace `currentUser(request)`
+with your existing authenticated-session lookup; the OAuth code does not implement a
+second login system. The lookup must resolve the user from the request (e.g. the
+session cookie), because `/connect` binds the OAuth state to the session user and
+`/callback` re-verifies that the same session completes the flow — this stops an
+attacker from having a victim's approval land in the attacker's connection row
+(linking CSRF / delegated-token theft).
 
 ## Run
 
