@@ -757,6 +757,65 @@ test.for([...MCP_SERVERS.map(({ id }) => id), "unknown"])(
     },
 );
 
+// The proxy forwards request.body for every method except GET/HEAD
+// (requestForMcp), so the body cap must cover those methods too — not only
+// POST. Otherwise an oversized PUT/PATCH/DELETE is streamed to the backend
+// unbounded.
+test.for(["PUT", "PATCH", "DELETE"])(
+    "rejects oversized streamed %s requests before forwarding",
+    async (method) => {
+        const { key } = await createTestApiKey();
+        const response = await SELF.fetch(
+            "https://gen.pollinations.ai/mcp/composio",
+            {
+                method,
+                headers: {
+                    Authorization: `Bearer ${key}`,
+                    "Content-Type": "application/json",
+                },
+                body: new Blob([
+                    new Uint8Array(MCP_MAX_BODY_BYTES + 1),
+                ]).stream(),
+            },
+        );
+
+        expect(response.status).toBe(413);
+        expect(await response.json()).toMatchObject({
+            error: { code: "PAYLOAD_TOO_LARGE" },
+        });
+    },
+);
+
+test("routes a small non-POST body through the cap unchanged", async () => {
+    const { key } = await createTestApiKey({
+        user: { tierBalance: 1 },
+    });
+    const payload = {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "list_sandboxes", arguments: {} },
+    };
+    const response = await SELF.fetch(
+        "https://gen.pollinations.ai/mcp/machines",
+        {
+            method: "PUT",
+            headers: {
+                Authorization: `Bearer ${key}`,
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify(payload),
+        },
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+        pathname: "/",
+        authorization: `Bearer ${key}`,
+        cookie: null,
+        payload,
+    });
+});
+
 test("routes a streamed Computer call and bills the authenticated user", async () => {
     const { key, userId } = await createTestApiKey({
         user: { packBalance: 1, githubId: 583231, githubUsername: "octocat" },
@@ -893,7 +952,7 @@ test("gives each agent its own Computer on the account, kept across runs", async
         await runOf("community/owner/agent-one"),
     );
     expect(agentOne).toContain(
-        `computer:${parent.userId}:agent:community/owner/agent-one:`,
+        `computer:${parent.userId}:agent:community/owner/agent-one:null`,
     );
     expect(await computerFor(await runOf("community/owner/agent-one"))).toBe(
         agentOne,
@@ -903,6 +962,70 @@ test("gives each agent its own Computer on the account, kept across runs", async
     ).not.toBe(agentOne);
     expect(await computerFor(parent.key)).not.toBe(agentOne);
 });
+
+test("withholds the account owner's GitHub identity from agent runs on Computer", async () => {
+    const parent = await createTestApiKey({
+        user: { tierBalance: 1, githubId: 583231, githubUsername: "octocat" },
+    });
+    const token = await signAgentRunToken({
+        secret: env.BETTER_AUTH_SECRET,
+        parentApiKeyId: parent.id,
+        parentRequestId: crypto.randomUUID(),
+        agentModelId: "community/owner/agent-one",
+    });
+
+    const agentResponse = await SELF.fetch(
+        "https://gen.pollinations.ai/mcp/computer",
+        {
+            method: "POST",
+            headers: {
+                Authorization: `Bearer ${token}`,
+                "x-pollinations-user-github": "1+spoofed",
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify(MCP_REQUEST),
+        },
+    );
+    expect(agentResponse.status).toBe(200);
+    expect(await agentResponse.json()).toEqual({
+        jsonrpc: "2.0",
+        id: 1,
+        result: {
+            content: [
+                {
+                    type: "text",
+                    text: `computer:${parent.userId}:agent:community/owner/agent-one:null`,
+                },
+            ],
+        },
+    });
+
+    const ownerResponse = await SELF.fetch(
+        "https://gen.pollinations.ai/mcp/computer",
+        {
+            method: "POST",
+            headers: {
+                Authorization: `Bearer ${parent.key}`,
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify(MCP_REQUEST),
+        },
+    );
+    expect(ownerResponse.status).toBe(200);
+    expect(await ownerResponse.json()).toEqual({
+        jsonrpc: "2.0",
+        id: 1,
+        result: {
+            content: [
+                {
+                    type: "text",
+                    text: `computer:${parent.userId}:583231+octocat`,
+                },
+            ],
+        },
+    });
+});
+
 
 // The dashboard calls gen with its session token only for sandboxes.
 test.for(["composio", "computer"])(

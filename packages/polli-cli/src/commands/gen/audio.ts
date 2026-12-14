@@ -1,4 +1,5 @@
-import { writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { statSync, writeFileSync } from "node:fs";
 import { Command } from "commander";
 import { exitWithError, fetchGen } from "../../lib/errors.js";
 import {
@@ -106,6 +107,7 @@ export function createAudioCommand() {
 
             const isHuman = getOutputMode() === "human";
             let output = opts.output ?? `speech.${opts.format}`;
+            let exclusiveWrite = false;
             const inputText = textArg || (await readStdin()).trim();
             if (!inputText) {
                 printError(
@@ -138,11 +140,26 @@ export function createAudioCommand() {
                         .toLowerCase();
                     if (!opts.output && contentType === "audio/wav") {
                         output = "speech.wav";
+                        // The swap lands after the paid request, so a
+                        // directory named speech.wav must not discard the
+                        // audio. Same fallback as gen image and gen 3d.
+                        if (
+                            statSync(output, {
+                                throwIfNoEntry: false,
+                            })?.isDirectory()
+                        ) {
+                            output = `speech-${randomUUID()}.wav`;
+                            exclusiveWrite = true;
+                        }
                     }
                     buffer = Buffer.from(await res.arrayBuffer());
                 }
 
-                writeFileSync(output, buffer);
+                writeFileSync(
+                    output,
+                    buffer,
+                    exclusiveWrite ? { flag: "wx" } : undefined,
+                );
                 printMeta({
                     path: output,
                     size: buffer.length,

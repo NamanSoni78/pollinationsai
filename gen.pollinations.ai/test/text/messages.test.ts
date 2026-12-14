@@ -9,6 +9,7 @@ import type { TinybirdEvent } from "@shared/schemas/generation-event.ts";
 import { createTestApiKey } from "@shared/test/fixtures/index.ts";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CreateChatCompletionRequestSchema } from "@shared/schemas/openai.ts";
 import { CreateMessageRequestSchema } from "@/text/messages/schema.ts";
 import { chatToMessagesStream } from "@/text/messages/stream.ts";
 import {
@@ -76,6 +77,47 @@ function request(body: Record<string, unknown>) {
 }
 
 describe("Messages request translation", () => {
+    it("keeps cache_control on image blocks through chat-route re-validation", () => {
+        // /v1/messages dispatches the translated request into
+        // /v1/chat/completions, whose schema re-validates it
+        // (src/routes/messages.ts). The cache marker on an image block must
+        // survive that round trip: Claude Code places cache_control on the
+        // final content block, which is usually the screenshot.
+        const chat = messagesToChatRequest(
+            request({
+                messages: [
+                    {
+                        role: "user",
+                        content: [
+                            {
+                                type: "image",
+                                source: {
+                                    type: "base64",
+                                    media_type: "image/png",
+                                    data: "aGk=",
+                                },
+                                cache_control: { type: "ephemeral" },
+                            },
+                        ],
+                    },
+                ],
+            }),
+        );
+        const revalidated = CreateChatCompletionRequestSchema.parse(chat);
+        expect(revalidated.messages).toEqual([
+            {
+                role: "user",
+                content: [
+                    {
+                        type: "image_url",
+                        image_url: { url: "data:image/png;base64,aGk=" },
+                        cache_control: { type: "ephemeral" },
+                    },
+                ],
+            },
+        ]);
+    });
+
     it("keeps system blocks, mid-conversation system entries and cache_control", () => {
         const chat = messagesToChatRequest(
             request({

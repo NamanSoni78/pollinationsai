@@ -5,6 +5,10 @@ import Busboy from "busboy";
 
 const PART_SIZE = 8 * 1024 * 1024;
 const INITIAL_BUFFER_SIZE = 64 * 1024;
+// The whole multipart body, headers and field text included, stays within the
+// file cap plus this much, so a hostile form of ignored or oversized parts
+// cannot drain unbounded bytes through the parser.
+const MULTIPART_WIRE_OVERHEAD_BYTES = 1024 * 1024;
 
 type UploadBody =
     | { bytes: Uint8Array<ArrayBuffer>; temporaryKey?: never }
@@ -131,6 +135,9 @@ export async function readMultipart<File>(
         files: number;
         /** Text of all fields together, e.g. to fit an RPC result. */
         fieldsSize?: number;
+        /** Whole-body cap, so ignored or oversized parts cannot drain
+         * unbounded bytes through the parser. */
+        maxWireBytes?: number;
     },
     onFile: (
         field: string,
@@ -142,6 +149,7 @@ export async function readMultipart<File>(
     if (!body) throw multipartUploadError(400, "Missing multipart body");
 
     let parser: ReturnType<typeof Busboy>;
+    const { maxWireBytes, ...busboyLimits } = limits;
     try {
         parser = Busboy({
             headers: { "content-type": contentType },
@@ -151,7 +159,7 @@ export async function readMultipart<File>(
             // re-encodes a second time.
             defParamCharset: "utf8",
             limits: {
-                ...limits,
+                ...busboyLimits,
                 parts: limits.fields + limits.files,
                 headerPairs: 50,
             },
@@ -264,8 +272,21 @@ export async function readMultipart<File>(
     let delimiters = 0;
     // Busboy reads the first delimiter as if a line break preceded it.
     let carry = Buffer.from("\r\n");
+    let wireBytes = 0;
     async function* counted() {
         for await (const chunk of body as unknown as AsyncIterable<Uint8Array>) {
+            // A hostile form of ignored or oversized parts would otherwise
+            // drain unbounded bytes; refuse the whole body instead.
+            wireBytes += chunk.byteLength;
+            if (maxWireBytes !== undefined && wireBytes > maxWireBytes) {
+                fail(
+                    multipartUploadError(
+                        413,
+                        `Multipart body is too large. Max wire size: ${maxWireBytes} bytes`,
+                    ),
+                );
+                return;
+            }
             const data = Buffer.concat([carry, chunk]);
             for (
                 let at = data.indexOf(delimiter);
@@ -340,7 +361,12 @@ export async function stageMultipartUpload(
     const parts = await readMultipart(
         request.body,
         request.headers.get("content-type") || "",
-        { fieldSize: 8192, fields: 20, files: 2 },
+        {
+            fieldSize: 8192,
+            fields: 20,
+            files: 2,
+            maxWireBytes: maxSize + MULTIPART_WIRE_OVERHEAD_BYTES,
+        },
         async (field, file, info) => {
             if (field !== "file") {
                 file.resume();

@@ -11,7 +11,8 @@ import type { ImageParams } from "../params.ts";
 import { sleep } from "../util.ts";
 import { closestRatioLogSpace } from "../utils/aspectRatio.ts";
 import { fetchFalVideo, runAzureFalVideo } from "../utils/azureFalVideo.ts";
-import { falBillableUnits } from "../utils/falBillableUnits.ts";
+import { falBillableUnits, falUnitPrice } from "../utils/falBillableUnits.ts";
+import { assertFalQueueUrl } from "../utils/falQueueUrl.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
 
 const logOps = debug("pollinations:kling:ops");
@@ -22,12 +23,14 @@ const KLING_MODELS = {
     "kwaivgi/kling-v4.0-flash": "v4/flash",
 } as const;
 type KlingModel = keyof typeof KLING_MODELS;
-const KLING_UNIT_PRICES = {
-    "kwaivgi/kling-v3.0-std": 0.14,
+// Azure's deployment is not priced by fal's public pricing API; the direct
+// legs read fal's live unit price instead (the wan3/fal-fallback convention),
+// so these constants remain only as the Azure queue's price.
+const KLING_AZURE_UNIT_PRICE = {
     "kwaivgi/kling-v3.0-pro": 0.14,
-    "kwaivgi/kling-v4.0-flash": 0.094,
 } as const;
 const KLING_POLL_INTERVAL_MS = 3_000;
+const FAL_QUEUE_FETCH_TIMEOUT_MS = 30_000;
 
 interface FalQueueSubmission {
     status_url?: string;
@@ -57,13 +60,22 @@ async function readJson<T>(response: Response, message: string): Promise<T> {
 
 // Retrying a status/result GET is safe; never retry the paid submission.
 // fal can keep running and billing the job after a polling connection drops.
+// Credentialed queue-API reads never follow redirects and are bounded per
+// attempt; plain output downloads keep fetch's default behavior.
 async function fetchKlingRead(
     url: string,
     options: Parameters<typeof fetchUpstream>[1],
+    credentialed = false,
 ) {
     for (let attempt = 0; ; attempt++) {
         try {
-            return await fetchUpstream(url, options);
+            return await fetchUpstream(url, {
+                ...options,
+                ...(credentialed && {
+                    redirect: "manual" as const,
+                    signal: AbortSignal.timeout(FAL_QUEUE_FETCH_TIMEOUT_MS),
+                }),
+            });
         } catch (error) {
             if (
                 !(error instanceof UpstreamError) ||
@@ -88,14 +100,20 @@ async function generateFalKling(
         });
     }
 
-    const endpoint = `https://queue.fal.run/fal-ai/kling-video/${KLING_MODELS[model]}/${operation}`;
+    const endpointId = `fal-ai/kling-video/${KLING_MODELS[model]}/${operation}`;
+    const endpoint = `https://queue.fal.run/${endpointId}`;
     const authorization = { Authorization: `Key ${apiKey}` };
+
+    // Fetched before the paid submission, so a pricing failure costs nothing.
+    const unitCost = await falUnitPrice(endpointId, apiKey);
 
     const submissionResponse = await fetchUpstream(endpoint, {
         method: "POST",
         headers: { ...authorization, "Content-Type": "application/json" },
         body: JSON.stringify(requestBody),
         errorLabel: "Kling submission failed",
+        redirect: "manual",
+        signal: AbortSignal.timeout(FAL_QUEUE_FETCH_TIMEOUT_MS),
     });
     const submission = await readJson<FalQueueSubmission>(
         submissionResponse,
@@ -106,12 +124,20 @@ async function generateFalKling(
             message: "Kling returned an invalid submission",
         });
     }
+    // The queue URLs come from the upstream response; pin them to fal's
+    // queue origin before any credentialed fetch uses them.
+    const statusUrl = assertFalQueueUrl(submission.status_url, "Kling");
+    const responseUrl = assertFalQueueUrl(submission.response_url, "Kling");
 
     while (true) {
-        const statusResponse = await fetchKlingRead(submission.status_url, {
-            headers: authorization,
-            errorLabel: "Kling status check failed",
-        });
+        const statusResponse = await fetchKlingRead(
+            statusUrl,
+            {
+                headers: authorization,
+                errorLabel: "Kling status check failed",
+            },
+            true,
+        );
         const status = await readJson<FalQueueStatus>(
             statusResponse,
             "Kling returned an invalid status",
@@ -130,11 +156,15 @@ async function generateFalKling(
         await sleep(KLING_POLL_INTERVAL_MS);
     }
 
-    const resultResponse = await fetchKlingRead(submission.response_url, {
-        headers: authorization,
-        errorLabel: "Kling result fetch failed",
-    });
-    return resultResponse;
+    const resultResponse = await fetchKlingRead(
+        responseUrl,
+        {
+            headers: authorization,
+            errorLabel: "Kling result fetch failed",
+        },
+        true,
+    );
+    return { resultResponse, unitCost };
 }
 
 export async function callKlingVideoAPI(
@@ -185,14 +215,25 @@ export async function callKlingVideoAPI(
 
     const operation = isImageToVideo ? "image-to-video" : "text-to-video";
     const azure = model === "kwaivgi/kling-v3.0-pro:azure";
-    const resultResponse = azure
-        ? await runAzureFalVideo(
-              "Fal-Kling-V3-Pro",
-              "kling/v3/pro",
-              operation,
-              requestBody,
-          )
-        : await generateFalKling(model, operation, requestBody);
+    let resultResponse: Response;
+    // fal's live unit price for the direct legs, read before submission.
+    let falUnitCost: number | undefined;
+    if (azure) {
+        resultResponse = await runAzureFalVideo(
+            "Fal-Kling-V3-Pro",
+            "kling/v3/pro",
+            operation,
+            requestBody,
+        );
+    } else {
+        const generation = await generateFalKling(
+            model as KlingModel,
+            operation,
+            requestBody,
+        );
+        resultResponse = generation.resultResponse;
+        falUnitCost = generation.unitCost;
+    }
     const result = await readJson<KlingResult>(
         resultResponse,
         "Kling returned an invalid result",
@@ -211,8 +252,9 @@ export async function callKlingVideoAPI(
                 ? Number(rates.completionAudioSeconds ?? 0)
                 : 0;
         const rate = rates.completionVideoSeconds + audioRate;
-        const unitPrice =
-            KLING_UNIT_PRICES[azure ? "kwaivgi/kling-v3.0-pro" : model];
+        const unitPrice = azure
+            ? KLING_AZURE_UNIT_PRICE["kwaivgi/kling-v3.0-pro"]
+            : (falUnitCost as number);
         billedSeconds = Number(
             ((falBillableUnits(resultResponse) * unitPrice) / rate).toFixed(9),
         );

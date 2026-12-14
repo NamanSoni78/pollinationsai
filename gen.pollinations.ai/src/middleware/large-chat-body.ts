@@ -16,6 +16,15 @@ const MAX_REWRITTEN_BODY = 16 * 1024 * 1024;
 const MAX_MEDIA_DATA_URL = 20 * 1024 * 1024;
 const MAX_UNOFFLOADED_BYTES = MAX_REWRITTEN_BODY + MAX_MEDIA_DATA_URL;
 const PARSE_CHUNK_SIZE = 64 * 1024;
+// Only these file types may be offloaded from a large chat body: an
+// allowlist keeps binary payloads (executables, archives) out of Media.
+const ALLOWED_FILE_MIME_TYPES = new Set([
+    "application/pdf",
+    "text/plain",
+    "text/markdown",
+    "text/csv",
+    "application/json",
+]);
 
 type InlineMedia = {
     type: "image_url" | "video_url" | "file";
@@ -203,8 +212,40 @@ export const largeChatBody = createMiddleware<Env>(async (c, next) => {
     const stream = c.req.raw.body;
     if (!stream) return next();
 
+    // An oversized body must not be parsed before identity is established:
+    // building the object graph is itself the isolate-exhaustion resource
+    // (#22522 capped the upload and image routes for the same reason).
+    const user = c.var.auth.requireUser();
+    if (c.var.auth.agentRun) {
+        throw new HTTPException(403, {
+            message:
+                "Large inline media offload requires a secret (sk_) API key",
+        });
+    }
+    const allowedModels = c.var.auth.apiKey?.permissions?.models;
+    if (Array.isArray(allowedModels) && allowedModels.length === 0) {
+        throw new HTTPException(403, {
+            message:
+                "API key has no model permissions for large inline media offload",
+        });
+    }
+    const keyBudget = c.var.auth.apiKey?.pollenBalance;
+    if (typeof keyBudget === "number" && keyBudget <= 0) {
+        throw new HTTPException(402, {
+            message: "API key pollen budget is exhausted",
+        });
+    }
+    const userBalance = await c.var.balance.getBalance(user.id);
+    const availableBalance = c.var.auth.apiKey?.questPollenOnly
+        ? userBalance.tierBalance
+        : userBalance.tierBalance + userBalance.packBalance;
+    if (!Number.isFinite(availableBalance) || availableBalance <= 0) {
+        throw new HTTPException(402, {
+            message: "Insufficient balance for large inline media offload",
+        });
+    }
+
     const body = await readLargeChatBody(stream, async (dataUrl, type) => {
-        const user = c.var.auth.requireUser();
         const match =
             /^data:([\w.+-]+\/[\w.+-]+);base64,([A-Za-z0-9+/]+={0,2})$/.exec(
                 dataUrl,
@@ -213,7 +254,9 @@ export const largeChatBody = createMiddleware<Env>(async (c, next) => {
             !match ||
             (type === "image_url" &&
                 !/^image\/(?:jpeg|png|webp|gif)$/.test(match[1])) ||
-            (type === "video_url" && !match[1].startsWith("video/"))
+            (type === "video_url" && !match[1].startsWith("video/")) ||
+            (type === "file" &&
+                !ALLOWED_FILE_MIME_TYPES.has(match[1].toLowerCase()))
         ) {
             throw new HTTPException(400, {
                 message: "Invalid inline media data URL",

@@ -293,6 +293,24 @@ function parseChatStreamData(data: string): ChatStreamChunk {
  * const client = new Pollinations();
  * ```
  */
+/** Encode a single URL path segment and reject dot-segment traversal ('.', '..'). */
+export function encodePathSegment(value: string, label: string): string {
+    if (
+        typeof value !== "string" ||
+        value.length === 0 ||
+        value === "." ||
+        value === ".." ||
+        value.includes("\0")
+    ) {
+        throw new PollinationsError(
+            `Invalid ${label}: must be a non-empty path segment (not '.' or '..')`,
+            "INVALID_INPUT",
+            400,
+        );
+    }
+    return encodeURIComponent(value);
+}
+
 export class Pollinations {
     private apiKey: string;
     private baseUrl: string;
@@ -730,21 +748,60 @@ export class Pollinations {
         invalidResponseMessage = "Unexpected image item shape in response",
     ): Promise<ImageResponse> {
         if (item.url) {
-            const url = item.url;
-            return fetchWithTimeout(
-                url,
-                {},
-                this.imageTimeout,
-                signal,
-                async (imgResponse) => {
-                    if (!imgResponse.ok) {
-                        await this.handleErrorResponse(imgResponse);
-                    }
-                    const buffer = await imgResponse.arrayBuffer();
-                    const contentType =
-                        imgResponse.headers.get("content-type") || "image/png";
-                    return { buffer, contentType, url };
-                },
+            let currentUrl = assertSafeImageUrl(item.url);
+            for (let hop = 0; hop <= MAX_IMAGE_REDIRECTS; hop++) {
+                const hopUrl = currentUrl.toString();
+                const outcome = await fetchWithTimeout(
+                    hopUrl,
+                    { redirect: "manual" },
+                    this.imageTimeout,
+                    signal,
+                    async (imgResponse) => {
+                        if (
+                            imgResponse.type === "opaqueredirect" ||
+                            (imgResponse.status >= 300 &&
+                                imgResponse.status < 400)
+                        ) {
+                            const location =
+                                imgResponse.headers.get("location");
+                            await imgResponse.body?.cancel();
+                            if (!location || hop === MAX_IMAGE_REDIRECTS) {
+                                throw new PollinationsError(
+                                    "Image URL redirected too many times or lacked a Location header",
+                                    "INVALID_RESPONSE",
+                                    502,
+                                );
+                            }
+                            return {
+                                nextUrl: assertSafeImageUrl(
+                                    new URL(location, currentUrl).toString(),
+                                ),
+                            };
+                        }
+                        if (!imgResponse.ok) {
+                            await this.handleErrorResponse(imgResponse);
+                        }
+                        const buffer = await readBoundedArrayBuffer(
+                            imgResponse,
+                            MAX_IMAGE_RESPONSE_BYTES,
+                        );
+                        const contentType =
+                            imgResponse.headers.get("content-type") ||
+                            "image/png";
+                        return {
+                            result: { buffer, contentType, url: hopUrl },
+                        };
+                    },
+                );
+                if ("result" in outcome) {
+                    return outcome.result;
+                }
+                currentUrl = outcome.nextUrl;
+            }
+            throw new PollinationsError(
+                "Image URL redirected too many times",
+                "INVALID_RESPONSE",
+                502,
             );
         }
         if (item.b64_json) {
@@ -1148,7 +1205,17 @@ export class Pollinations {
                 }
 
                 const data = (await response.json()) as ChatResponse;
-                if (!data || typeof data !== "object" || Array.isArray(data)) {
+                // A chat completion must carry at least one choice with a
+                // message; anything else is a malformed body that would
+                // otherwise surface as a silent empty string from text().
+                if (
+                    !data ||
+                    typeof data !== "object" ||
+                    Array.isArray(data) ||
+                    !Array.isArray(data.choices) ||
+                    data.choices.length === 0 ||
+                    typeof data.choices[0]?.message !== "object"
+                ) {
                     throw new PollinationsError(
                         "Invalid chat completion response",
                         "INVALID_RESPONSE",
@@ -2336,7 +2403,7 @@ export class Pollinations {
         options: RequestOptions = {},
     ): Promise<Site> {
         return fetchWithTimeout(
-            `${this.baseUrl}/account/sites/${encodeURIComponent(name)}`,
+            `${this.baseUrl}/account/sites/${encodePathSegment(name, "site name")}`,
             {
                 method: "PUT",
                 headers: this.getHeaders("application/json"),
@@ -2364,7 +2431,7 @@ export class Pollinations {
         options: RequestOptions = {},
     ): Promise<void> {
         return fetchWithTimeout(
-            `${this.baseUrl}/account/sites/${encodeURIComponent(name)}`,
+            `${this.baseUrl}/account/sites/${encodePathSegment(name, "site name")}`,
             { method: "DELETE", headers: this.getHeaders() },
             this.textTimeout,
             options.signal,
@@ -2395,7 +2462,7 @@ export class Pollinations {
         }
 
         return fetchWithTimeout(
-            `${this.baseUrl}/account/keys/${encodeURIComponent(id)}`,
+            `${this.baseUrl}/account/keys/${encodePathSegment(id, "key id")}`,
             {
                 method: "DELETE",
                 headers: this.getHeaders(),
@@ -2410,4 +2477,117 @@ export class Pollinations {
             },
         );
     }
+}
+
+const MAX_IMAGE_RESPONSE_BYTES = 50 * 1024 * 1024;
+const MAX_IMAGE_REDIRECTS = 3;
+
+function isDisallowedImageHost(hostname: string): boolean {
+    const host = hostname
+        .replace(/\.$/, "")
+        .replace(/^\[|\]$/g, "")
+        .toLowerCase();
+    if (
+        !host ||
+        host === "localhost" ||
+        host.endsWith(".localhost") ||
+        host.endsWith(".local") ||
+        host.endsWith(".internal") ||
+        host.includes(":")
+    ) {
+        return true;
+    }
+    const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+    if (!ipv4) return false;
+    const [a, b] = [Number(ipv4[1]), Number(ipv4[2])];
+    return (
+        a === 0 ||
+        a === 10 ||
+        a === 127 ||
+        (a === 100 && b >= 64 && b <= 127) ||
+        (a === 169 && b === 254) ||
+        (a === 172 && b >= 16 && b <= 31) ||
+        (a === 192 && b === 168) ||
+        a >= 224
+    );
+}
+
+function assertSafeImageUrl(raw: string): URL {
+    let url: URL;
+    try {
+        url = new URL(raw);
+    } catch {
+        throw new PollinationsError(
+            "Invalid image URL in response",
+            "INVALID_RESPONSE",
+            400,
+        );
+    }
+    if (
+        url.protocol !== "https:" ||
+        url.username ||
+        url.password ||
+        isDisallowedImageHost(url.hostname)
+    ) {
+        throw new PollinationsError(
+            "Blocked unsafe image URL in response",
+            "INVALID_RESPONSE",
+            400,
+        );
+    }
+    return url;
+}
+
+async function readBoundedArrayBuffer(
+    response: Response,
+    maxBytes: number,
+): Promise<ArrayBuffer> {
+    const contentLength = Number(response.headers.get("content-length"));
+    if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+        await response.body?.cancel();
+        throw new PollinationsError(
+            `Image response exceeded maximum size of ${maxBytes} bytes`,
+            "RESPONSE_TOO_LARGE",
+            413,
+        );
+    }
+    if (!response.body) {
+        const buffer = await response.arrayBuffer();
+        if (buffer.byteLength > maxBytes) {
+            throw new PollinationsError(
+                `Image response exceeded maximum size of ${maxBytes} bytes`,
+                "RESPONSE_TOO_LARGE",
+                413,
+            );
+        }
+        return buffer;
+    }
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    try {
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            total += value.byteLength;
+            if (total > maxBytes) {
+                await reader.cancel();
+                throw new PollinationsError(
+                    `Image response exceeded maximum size of ${maxBytes} bytes`,
+                    "RESPONSE_TOO_LARGE",
+                    413,
+                );
+            }
+            chunks.push(value);
+        }
+    } finally {
+        await reader.cancel().catch(() => undefined);
+    }
+    const combined = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+        combined.set(chunk, offset);
+        offset += chunk.byteLength;
+    }
+    return combined.buffer;
 }

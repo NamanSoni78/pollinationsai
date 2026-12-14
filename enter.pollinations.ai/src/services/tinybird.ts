@@ -2,6 +2,7 @@ import { getLogger } from "@logtape/logtape";
 import { HTTPException } from "hono/http-exception";
 
 const log = getLogger(["enter", "tinybird"]);
+const TINYBIRD_READ_TIMEOUT_MS = 15_000;
 
 /**
  * Thrown when Tinybird returns 429 (rate limit / vCPU budget exceeded). This is
@@ -37,14 +38,19 @@ export async function fetchTinybirdRows<T>(
         headers: {
             Authorization: `Bearer ${token}`,
         },
+        redirect: "manual",
+        signal: AbortSignal.timeout(TINYBIRD_READ_TIMEOUT_MS),
     }).catch(() => {
         throw new Error("Tinybird request failed");
     });
     const durationMs = Date.now() - startedAt;
 
     if (!response.ok) {
-        await response.body?.cancel().catch(() => undefined);
-        const message = `Tinybird error: ${response.status}`;
+        const errorText = await readBoundedErrorText(
+            response,
+            MAX_ERROR_BODY_BYTES,
+        );
+        const message = `Tinybird error: ${response.status} ${errorText || "(empty response)"}`;
         log.error(
             "TINYBIRD_ERROR: pipe={pipe} status={status} durationMs={durationMs}",
             { pipe, status: response.status, durationMs },

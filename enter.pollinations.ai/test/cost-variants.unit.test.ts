@@ -30,6 +30,8 @@ function bill(
     });
 }
 
+const perM = (dollarsPerMillion: number) => dollarsPerMillion / 1_000_000;
+
 function fallbackBill(
     model: ModelName,
     servedBy: ModelName,
@@ -469,6 +471,44 @@ describe("long-context cost variants", () => {
         });
     });
 
+    it("the direct Alibaba fallback prices the list the primary sheet was re-pinned to", () => {
+        // 2026-12-11 (#21645) re-pinned the OpenRouter leg to the current
+        // Alibaba list (0.2208/0.0448/0.2752/0.2208/0.8808 per million, and
+        // 3x that above 256K) but left this leg on the 20%-off list it was
+        // first recorded with (0.32/0.064/0.4/0.32/1.28, 3x above 256K), so a
+        // fallback-served request billed ~38% more cost than the caller's
+        // price (margin -1.44824 on 1M text + 0.5M image + 1M completion).
+        // The leg must price the same list, without OpenRouter's 5.5% fee,
+        // which the caller's price then earns as margin.
+        const usage = {
+            promptTextTokens: 150_000,
+            promptImageTokens: 50_000,
+            completionTextTokens: 200_000,
+        };
+        const billing = fallbackBill(
+            "qwen/qwen3.7-plus",
+            "qwen/qwen3.7-plus:alibaba",
+            usage,
+        );
+        expect(billing.cost.totalCost).toBeCloseTo(
+            0.2208 * 0.15 + 0.2208 * 0.05 + 0.8808 * 0.2,
+            12,
+        );
+        expect(billing.price.totalPrice).toBeCloseTo(
+            (0.2208 * 0.15 + 0.2208 * 0.05 + 0.8808 * 0.2) * 1.055,
+            12,
+        );
+        // The leg's own sheet carries the list without the fee; the quoted
+        // sheet (the base) carries it with the fee.
+        expect(
+            bill("qwen/qwen3.7-plus:alibaba", usage).priceDefinition
+                .promptTextTokens,
+        ).toBeCloseTo(0.2208 / 1e6, 12);
+        expect(
+            bill("qwen/qwen3.7-plus", usage).priceDefinition.promptTextTokens,
+        ).toBeCloseTo((0.2208 / 1e6) * 1.055, 12);
+    });
+
     it("bills reasoning tokens at the selected completion rate", () => {
         const billing = bill("openai/gpt-5.4", {
             promptTextTokens: 300_000,
@@ -616,6 +656,108 @@ describe("resolution cost variants", () => {
                         10,
                     );
                 }
+            }
+        } finally {
+            now.mockRestore();
+        }
+    });
+
+    it("Gemini 3.7 and 3.8 Flash quote both intro and list rates at the 2027-01-01 cutoff", () => {
+        const cutoff = Date.parse("2027-01-01T00:00:00Z");
+        const now = vi.spyOn(Date, "now");
+        try {
+            for (const model of [
+                "google/gemini-3.7-flash",
+                "google/gemini-3.8-flash",
+            ] as const) {
+                const definition = getRegistryModelDefinition(model);
+                const route = getRegistryModelDefinition(
+                    `${model}:openrouter:vertex-global` as ModelName,
+                );
+                for (const [time, multiplier] of [
+                    [cutoff - 1, 1],
+                    [cutoff, 2],
+                    [cutoff + 1, 2],
+                ] as const) {
+                    now.mockReturnValue(time);
+                    const info = modelInfoFromDefinition(model, definition);
+                    expect(Number(info.pricing.promptTextTokens)).toBeCloseTo(
+                        perM(0.75 * multiplier),
+                        12,
+                    );
+                    expect(Number(info.pricing.promptCachedTokens)).toBeCloseTo(
+                        perM(0.075 * multiplier),
+                        12,
+                    );
+                    expect(
+                        Number(info.pricing.promptCacheWriteTokens),
+                    ).toBeCloseTo(perM(0.75 * multiplier), 12);
+                    expect(Number(info.pricing.promptAudioTokens)).toBeCloseTo(
+                        perM(0.75 * multiplier),
+                        12,
+                    );
+                    expect(Number(info.pricing.promptImageTokens)).toBeCloseTo(
+                        perM(0.75 * multiplier),
+                        12,
+                    );
+                    expect(Number(info.pricing.promptVideoTokens)).toBeCloseTo(
+                        perM(0.75 * multiplier),
+                        12,
+                    );
+                    expect(
+                        Number(info.pricing.completionTextTokens),
+                    ).toBeCloseTo(perM(3.75 * multiplier), 12);
+                    // The OpenRouter vertex-global route leg mirrors the
+                    // schedule with the 5.5% credit fee.
+                    const routeInfo = modelInfoFromDefinition(
+                        `${model}:openrouter:vertex-global` as ModelName,
+                        route,
+                    );
+                    expect(
+                        Number(routeInfo.pricing.promptTextTokens),
+                    ).toBeCloseTo(perM(0.75 * multiplier) * 1.055, 12);
+                    expect(
+                        Number(routeInfo.pricing.promptCachedTokens),
+                    ).toBeCloseTo(perM(0.075 * multiplier) * 1.055, 12);
+                    expect(
+                        Number(routeInfo.pricing.completionTextTokens),
+                    ).toBeCloseTo(perM(3.75 * multiplier) * 1.055, 12);
+                }
+                // The sheet settles directly for the Vertex-served primary.
+                now.mockReturnValue(cutoff + 1);
+                const billed = bill(model, { promptTextTokens: 1_000_000 });
+                expect(billed.cost.totalCost).toBeCloseTo(1.5, 6);
+            }
+        } finally {
+            now.mockRestore();
+        }
+    });
+
+    it("Solar Mini 4.5 quotes both launch and list rates at the 2026-12-16 cutoff", () => {
+        const model = "upstage/solar-mini-4-5" as const;
+        const definition = getRegistryModelDefinition(model);
+        const cutoff = Date.parse("2026-12-16T00:00:00Z");
+        const now = vi.spyOn(Date, "now");
+        try {
+            for (const [time, prompt, completion] of [
+                [cutoff - 1, 0.01, 0.04],
+                [cutoff, 0.1, 0.4],
+                [cutoff + 1, 0.1, 0.4],
+            ] as const) {
+                now.mockReturnValue(time);
+                const info = modelInfoFromDefinition(model, definition);
+                expect(Number(info.pricing.promptTextTokens)).toBeCloseTo(
+                    perM(prompt) * 1.055,
+                    12,
+                );
+                expect(Number(info.pricing.promptCachedTokens)).toBeCloseTo(
+                    perM(prompt / 10) * 1.055,
+                    12,
+                );
+                expect(Number(info.pricing.completionTextTokens)).toBeCloseTo(
+                    perM(completion) * 1.055,
+                    12,
+                );
             }
         } finally {
             now.mockRestore();

@@ -41,12 +41,18 @@ const CATEGORY_EMOJI = {
 
 function clean(value, maxLength = 200) {
     if (!value || value === "_No response_") return "";
-    return String(value)
-        .replace(/[|`<>]/g, " ")
-        .replace(/\p{Cc}/gu, " ")
-        .replace(/\s+/g, " ")
-        .trim()
-        .slice(0, maxLength);
+    return (
+        String(value)
+            // Square brackets never survive: the name and description are
+            // interpolated inside markdown [label](url) constructs in the
+            // auto-merged catalog PR and README.md, and a surviving "]" lets a
+            // crafted name close the link early and point it anywhere.
+            .replace(/[[\]|`<>]/g, " ")
+            .replace(/\p{Cc}/gu, " ")
+            .replace(/\s+/g, " ")
+            .trim()
+            .slice(0, maxLength)
+    );
 }
 
 function section(body, label) {
@@ -149,18 +155,59 @@ function parseSubmission(body) {
 
 // The name and description go into the auto-merged catalog PR's title, body and
 // commit, where GitHub reads "Fixes #123" as an order to close issue #123.
+// The URL fields go into the same PR body (and README.md) inside a markdown
+// link, so a ")" or whitespace in them breaks the link open and turns
+// anything after it into body text GitHub will parse.
 const CLOSING_REFERENCE =
     /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b\s*:?\s*(?:[\w.-]+\/[\w.-]+#\d|#\d|gh-\d|https:\/\/github\.com\/)/i;
+
+// Percent-decoded copies can carry the same phrases past a raw-only check.
+function hasClosingReference(value) {
+    const raw = String(value || "");
+    if (CLOSING_REFERENCE.test(raw)) return true;
+    let decoded = raw;
+    try {
+        decoded = decodeURIComponent(raw);
+    } catch {
+        // Malformed percent-encoding stays as-is.
+    }
+    return decoded !== raw && CLOSING_REFERENCE.test(decoded);
+}
 
 function validateSubmission(submission) {
     const errors = [];
     for (const [field, value] of [
         ["App Name", submission.name],
         ["App Description", submission.description],
+        ["App URL", submission.appUrl],
+        ["GitHub Repository URL", submission.repoUrl],
     ]) {
-        if (CLOSING_REFERENCE.test(value))
+        if (hasClosingReference(value))
             errors.push(
                 `${field} can't contain an issue-closing phrase such as "fixes #123"; reword it.`,
+            );
+    }
+    for (const [field, value] of [
+        ["App URL", submission.appUrl],
+        ["GitHub Repository URL", submission.repoUrl],
+    ]) {
+        // These fields are interpolated inside a markdown link
+        // [name](url) in the auto-merged catalog PR body and README.md.
+        // Raw whitespace ends the link, and an unmatched ")" closes it
+        // early, spilling attacker-chosen text into body text that GitHub
+        // parses (issue-closing keywords included). Balanced parentheses
+        // are safe: GitHub's markdown keeps them inside the link target.
+        const url = String(value || "");
+        if (!url) continue;
+        const reason = /[\s]/.test(url)
+            ? "spaces"
+            : (url.match(/\(/g) || []).length !==
+                (url.match(/\)/g) || []).length
+              ? "unmatched parentheses"
+              : "";
+        if (reason)
+            errors.push(
+                `${field} must be a plain URL without ${reason}; percent-encode the URL.`,
             );
     }
     if (!submission.name) errors.push("App Name is required.");

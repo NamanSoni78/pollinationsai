@@ -285,3 +285,45 @@ test("a new Barbara gets what the sign-in has left after a day of rent", async (
     );
     assert.ok(calls.includes('PATCH /account/keys/k1 {"pollenBudget":10}'));
 });
+
+test("outbound fetches attach AbortSignal timeouts, redirect: error, and cancel oversized streams", async (t) => {
+    await load({
+        get: async () => ({
+            99: {
+                key: "sk_owner",
+                barbaras: [{ bot: "b", botId: 1, box: "ib", created: "" }],
+            },
+        }),
+        put: async () => {},
+    } as never);
+
+    const seenInits: RequestInit[] = [];
+    let chunksPulled = 0;
+    let cancelled = false;
+    const hugeStream = new ReadableStream<Uint8Array>({
+        pull(controller) {
+            chunksPulled++;
+            controller.enqueue(new Uint8Array(256 * 1024).fill(97));
+            if (chunksPulled >= 20) controller.close();
+        },
+        cancel() {
+            cancelled = true;
+        },
+    });
+
+    t.mock.method(
+        globalThis,
+        "fetch",
+        async (_url: string, init: RequestInit = {}) => {
+            seenInits.push(init);
+            return new Response(hugeStream, { status: 200 });
+        },
+    );
+
+    await checkSignIns();
+    assert.equal(seenInits.length, 1);
+    assert.equal(seenInits[0].redirect, "error");
+    assert.ok(seenInits[0].signal instanceof AbortSignal);
+    assert.equal(cancelled, true);
+    assert.ok(chunksPulled <= 6, `expected early cancel, got ${chunksPulled}`);
+});

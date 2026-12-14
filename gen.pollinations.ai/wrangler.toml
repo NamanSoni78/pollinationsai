@@ -376,6 +376,19 @@ deleted_classes = ["GenerationCoordinator"]
 binding = "REFUSAL_METRICS"
 dataset = "rate_limit_refusals"
 
+# The /text/:prompt, /image/:prompt and /audio/:text routes carry the full
+# prompt in the URL path, so an invocation log records the prompt verbatim.
+# Worker Logs default on (enter and media pin the same stanza off); query-string
+# redaction cannot help because the prompt is the path.
+[env.production.observability]
+enabled = true
+head_sampling_rate = 1
+redact_query_string = true
+
+[env.production.observability.logs]
+enabled = true
+invocation_logs = false
+
 [env.production.vars]
 REFUSAL_SERVICE = "gen"
 ENVIRONMENT = "production"
