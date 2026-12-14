@@ -21,9 +21,19 @@ export async function enforceModelRateLimit(
         await checkLimit(c, candidate.id, limit, inList);
     }
 
-    // A provider fallback serves the original request. A caller's list can
-    // enter the free pool later, but still uses only one slot per request.
-    if (c.var.freeModelAdmitted || (!inList && candidate.entry)) return;
+    // A provider fallback serves the original request: a request that paid
+    // keeps its purchase across the provider switch, and a caller's list
+    // can enter the free pool later, but still uses only one slot per
+    // request. A free-catalog fallback of a request that set nothing aside
+    // serves for free: it takes a shared free-model slot, as a direct
+    // ask would.
+    if (c.var.freeModelAdmitted) return;
+    if (
+        !inList &&
+        candidate.entry &&
+        (c.var.walletHold || !isFreeCatalogCandidate(candidate))
+    )
+        return;
     if (isFreeCatalogCandidate(candidate)) {
         await checkLimit(c, null, FREE_MODEL_RPM, inList);
         c.set("freeModelAdmitted", true);

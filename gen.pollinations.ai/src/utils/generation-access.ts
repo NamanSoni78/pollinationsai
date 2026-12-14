@@ -218,6 +218,26 @@ export async function requireModelAttemptAccess(
             true,
         );
         await reserveApiKeyBudget(c.var, c.env);
+    } else if (
+        !callerList &&
+        candidate.entry &&
+        candidate.definition &&
+        isFreeCatalogCandidate(candidate) &&
+        !c.var.walletHold
+    ) {
+        // A free-catalog fallback of a request that set nothing aside serves
+        // for free: it meets the free models' minimum credit, as a direct
+        // ask would. The middleware already admitted the primary.
+        await checkBalance(
+            c.var,
+            c.env,
+            {
+                resolved: candidate.id,
+                definition: candidate.definition,
+                communityEndpoint: candidate.communityEndpoint,
+            },
+            true,
+        );
     }
     await enforceModelRateLimit(c, candidate, callerList);
     // A provider switch serves the same purchase. Its hold stays in place,
