@@ -6,6 +6,8 @@ import { HTTPException } from "hono/http-exception";
 import type { RequestIdVariables } from "hono/request-id";
 import type { AuthVariables } from "@/middleware/auth.ts";
 import type { LoggerVariables } from "@/middleware/logger.ts";
+import type { StoredInput } from "@/middleware/multipart-inputs.ts";
+import type { ModelVariables } from "./model.ts";
 
 /** Caller-specific attempts must not share another payer's refusal or result. */
 export function callerCacheScope(
@@ -14,6 +16,27 @@ export function callerCacheScope(
     if (auth?.apiKey?.id) return `key:${auth.apiKey.id}`;
     if (auth?.user?.id) return `user:${auth.user.id}`;
     return "anonymous";
+}
+
+/**
+ * Caller lists and publisher fallbacks depend on current permissions. The
+ * cached answer must belong to that permitted list, not just to the key.
+ */
+export function callerListCacheScope(
+    auth: AuthVariables["auth"] | undefined,
+    model: ModelVariables["model"] | undefined,
+): string | undefined {
+    if (!model) return undefined;
+    const callerList = model.requested?.includes(",");
+    if (!callerList && !model.filteredFallbacks) return undefined;
+    const permitted = [
+        model.resolved,
+        ...(model.fallbackEntries ?? []).map(({ id }) => id),
+    ];
+    // Explicit lists depend on caller budget. A filtered publisher chain
+    // can still share results across keys with the same permitted models.
+    const scope = callerList ? callerCacheScope(auth) : "publisher";
+    return `${scope}:models:${permitted.join(",")}`;
 }
 
 export type GenerationCacheStorage = "media" | "text";
@@ -30,6 +53,12 @@ export async function hashGenerationCacheIdentity(
 export type GenerationCacheVariables = {
     /** Caller-scoped entries stay internal; shared HTTP caches must not replay them. */
     generationCachePrivate?: boolean;
+    generationCacheSkipWrite?: boolean;
+    /** Detached media can hand the cache its only copy of a large provider stream. */
+    generationMediaStream?: {
+        body: ReadableStream<Uint8Array>;
+        length: number;
+    };
     generationCache?: {
         adapter: GenerationCacheAdapter;
         key: string;
@@ -41,6 +70,10 @@ export type GenerationCacheVariables = {
     generationRequestBody?: string | Uint8Array;
     /** Multipart body parsed during model resolution and reused downstream. */
     formData?: FormData;
+    /** Uploaded files Media stored for this request, by URL. */
+    storedInputs?: Map<string, StoredInput>;
+    /** Media's refusal of the inputs, raised once the request is tracked. */
+    inputError?: { status: 400 | 413 | 429; message: string };
     /** Content type for a normalized multipart body. */
     generationRequestContentType?: string;
     /** Canonical body identity used by body-aware cache adapters. */
@@ -56,7 +89,10 @@ export type GenerationCacheVariables = {
 
 export type GenerationCacheEnv = {
     Bindings: CloudflareBindings;
-    Variables: LoggerVariables & RequestIdVariables & GenerationCacheVariables;
+    Variables: LoggerVariables &
+        RequestIdVariables &
+        GenerationCacheVariables &
+        Partial<AuthVariables>;
 };
 
 export type GenerationCacheAdapter = {
@@ -129,8 +165,14 @@ export const prepareGenerationRequest = createMiddleware<GenerationCacheEnv>(
         }
 
         if (c.var.generationRequestBody !== undefined) {
+            // A route that already declared its cache identity keeps it: the
+            // replayable body carries fields, such as the response format,
+            // that do not change the generated file. Deriving one it would
+            // discard copies a body that may hold megabytes of inline images.
+            if (c.var.generationCacheBody !== undefined) return next();
             const body = c.var.generationRequestBody;
-            const identity =
+            c.set(
+                "generationCacheBody",
                 typeof body === "string"
                     ? normalizedJsonBody(body)
                     : bytesToHex(
@@ -138,13 +180,8 @@ export const prepareGenerationRequest = createMiddleware<GenerationCacheEnv>(
                               "SHA-256",
                               body.slice().buffer,
                           ),
-                      );
-            // A route that already declared its cache identity keeps it: the
-            // replayable body carries fields, such as the response format,
-            // that do not change the generated file.
-            if (c.var.generationCacheBody === undefined) {
-                c.set("generationCacheBody", identity);
-            }
+                      ),
+            );
             return next();
         }
 
@@ -196,7 +233,6 @@ async function lookup(
     cacheKey: string,
 ): Promise<Response | null> {
     const log = c.get("log").getChild(adapter.label);
-    log.debug("Cache key: {key}", { key: cacheKey });
     const cached = await adapter.get(c, cacheKey);
     if (cached) {
         log.info("Cache HIT");
@@ -220,6 +256,10 @@ function capture(
         return;
     }
 
+    if (c.var.generationCacheSkipWrite) {
+        c.res.headers.set("Cache-Control", "private, no-store");
+        return;
+    }
     c.get("log").getChild(adapter.label).debug("Caching response");
     const captured = adapter.capture(c, cacheKey, c.res);
     replaceCapturedResponse(c, captured.response);
@@ -229,6 +269,8 @@ function capture(
 /** Shared cache lifecycle; storage and serialization stay adapter-owned. */
 export function createGenerationCache(adapter: GenerationCacheAdapter) {
     return createMiddleware<GenerationCacheEnv>(async (c, next) => {
+        // A cached result is still that model's output: check the key may use it.
+        c.var.auth?.requireModelAccess();
         const log = c.get("log").getChild(adapter.label);
         const cacheKey = await adapter.getKey(c);
         const track = (
@@ -245,7 +287,7 @@ export function createGenerationCache(adapter: GenerationCacheAdapter) {
             const cached = await lookup(c, adapter, cacheKey);
             if (cached) return cached;
         } catch (error) {
-            log.error("Error retrieving cached response: {error}", { error });
+            log.error("Error retrieving cached response");
             if (coordinate) {
                 throw new HTTPException(503, {
                     message: "Generation cache is temporarily unavailable",
@@ -266,8 +308,8 @@ export function createGenerationCache(adapter: GenerationCacheAdapter) {
         const cacheWrite = capture(c, adapter, cacheKey);
         if (cacheWrite) {
             c.executionCtx.waitUntil(
-                cacheWrite.catch((error) => {
-                    log.error("Error caching response: {error}", { error });
+                cacheWrite.catch(() => {
+                    log.error("Error caching response");
                 }),
             );
         }
@@ -289,7 +331,7 @@ export function createGenerationExecutionCache(
             const cached = await lookup(c, adapter, cacheKey);
             if (cached) return cached;
         } catch (error) {
-            log.error("Error retrieving cached response: {error}", { error });
+            log.error("Error retrieving cached response");
             throw new HTTPException(503, {
                 message: "Generation cache is temporarily unavailable",
                 cause: error,
@@ -302,6 +344,9 @@ export function createGenerationExecutionCache(
         const cacheWrite = capture(c, adapter, cacheKey);
         if (!cacheWrite) return;
 
+        // A streamed result is only successful after Media has the entire body.
+        // Settle before the outer tracking middleware can bill it.
+        if (c.var.generationMediaStream) await cacheWrite;
         execution.registerCacheWrite(cacheWrite);
     });
 }

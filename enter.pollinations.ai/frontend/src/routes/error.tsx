@@ -3,6 +3,8 @@ import { isBannedLoginError } from "@shared/auth/ban.ts";
 import { createFileRoute, Navigate } from "@tanstack/react-router";
 import { authClient } from "../auth.ts";
 import { AuthFlowScreen } from "../components/auth/auth-flow-screen.tsx";
+import { SignInScreen } from "../components/auth/sign-in-screen.tsx";
+import { config } from "../config.ts";
 import { pageTitle } from "../page-meta.ts";
 
 export const Route = createFileRoute("/error")({
@@ -13,11 +15,16 @@ export const Route = createFileRoute("/error")({
     }),
 });
 
-// Better Auth's codes for a failed Connect GitHub/Discord, shown to the
-// signed-in user instead of the sign-in error.
+// Account-linking errors also need to be shown to signed-in users.
 const linkErrors: Record<string, string> = {
     account_already_linked_to_different_user:
         "That account is already connected to another Pollinations account.",
+    GITHUB_ACCOUNT_ALREADY_CONNECTED:
+        "Only one GitHub account can be connected.",
+    GOOGLE_ACCOUNT_ALREADY_CONNECTED:
+        "Only one Google account can be connected.",
+    DISCORD_ACCOUNT_ALREADY_CONNECTED:
+        "Only one Discord account can be connected.",
     unable_to_link_account:
         "Couldn’t connect that account. Verify its email address and try again.",
 };
@@ -35,6 +42,20 @@ function ErrorPage() {
     if (session?.user && !isBanned && !isStagingInviteOnly && !linkError)
         return <Navigate to="/" replace />;
 
+    if (config.isolatedStaging && !isBanned) {
+        return (
+            <SignInScreen
+                title="Sign in to your staging account"
+                description={
+                    isStagingInviteOnly
+                        ? "This Google account hasn’t been invited to staging. Try an invited account."
+                        : "We couldn’t sign you in. Try again with an invited Google account."
+                }
+                callbackURL={`${config.baseUrl}/account`}
+            />
+        );
+    }
+
     // "Sign in to Pollinations" opens the sentence; the error line finishes it.
     const message = isBanned
         ? "Your Pollinations account is suspended."
@@ -44,7 +65,10 @@ function ErrorPage() {
             ? linkError
             : error === "account_not_linked"
               ? "This email already has a Pollinations account. Sign in with GitHub."
-              : "Couldn’t sign you in. Please try again.";
+              : // Better Auth's sign-in state cookie lasts 5 minutes.
+                error === "state_mismatch"
+                ? "Sign-in timed out. Please start again."
+                : "Couldn’t sign you in. Please try again.";
 
     return (
         <AuthFlowScreen

@@ -1,10 +1,53 @@
 import { describe, expect, it } from "vitest";
+import { getImageModelsInfo } from "../../../../shared/registry/model-info";
 import { videoOptions } from "./video-options";
 
+const ratios = new Map(
+    getImageModelsInfo().map((model) => [model.name, model.aspect_ratios]),
+);
+
+function catalogOptions(id: string, capabilities: string[]) {
+    return videoOptions(id, capabilities, ratios.get(id));
+}
+
 describe("video controls", () => {
+    it("respects source-controlled ratios and ignores a default outside the catalog", () => {
+        const id = "alibaba/wan-3.0";
+        expect(videoOptions(id, [], []).ratios).toEqual([]);
+        expect(videoOptions(id, [], ["1:1"])).toMatchObject({
+            ratios: ["1:1"],
+            defaultRatio: "1:1",
+        });
+    });
     it("retains the gateway-supported square aspect ratio for Kling text-to-video links", () => {
-        expect(videoOptions("kwaivgi/kling-v3.0-std", []).ratios).toContain(
-            "1:1",
+        for (const id of ["kwaivgi/kling-v3.0-std", "kwaivgi/kling-v3.0-pro"]) {
+            expect(catalogOptions(id, []).ratios).toContain("1:1");
+        }
+    });
+    it("offers Kling 4.0 Flash text-to-video ratios with fixed sound", () => {
+        expect(
+            catalogOptions("kwaivgi/kling-v4.0-flash", ["audio_output"]),
+        ).toMatchObject({
+            ratios: ["", "16:9", "9:16", "1:1", "4:3", "3:4", "21:9"],
+            defaultRatio: "16:9",
+            sound: "on",
+        });
+    });
+    it("exposes Seedance 2.5 Flash ratios and optional sound", () => {
+        expect(
+            videoOptions("bytedance/seedance-2.5-flash", ["audio_output"]),
+        ).toEqual({
+            ratios: ["", "16:9", "9:16", "1:1", "4:3", "3:4", "21:9"],
+            defaultRatio: "",
+            sound: "optional",
+            defaultSound: true,
+            exclusiveReferences: true,
+        });
+    });
+    it("requires catalog sound support and only applies defaults to the exact model", () => {
+        expect(videoOptions("google/veo-3.1-fast", []).sound).toBe("off");
+        expect(videoOptions("google/veo-future", ["audio_output"]).sound).toBe(
+            "on",
         );
     });
     it("matches optional sound defaults and fixed sound capabilities", () => {
@@ -27,7 +70,7 @@ describe("video controls", () => {
                 defaultSound: true,
             });
         expect(
-            videoOptions("minimax/minimax-h3", ["audio_output"]),
+            catalogOptions("minimax/minimax-h3", ["audio_output"]),
         ).toMatchObject({ sound: "on", ratios: ["16:9"] });
         expect(videoOptions("x-ai/grok-imagine-video-1.5-lite", []).sound).toBe(
             "off",
@@ -38,7 +81,7 @@ describe("video controls", () => {
             "1:1",
         );
         expect(
-            videoOptions("black-forest-labs/flux-3-max", []).ratios,
+            catalogOptions("black-forest-labs/flux-3-max", []).ratios,
         ).toContain("21:9");
         expect(
             videoOptions("bytedance/seedance-1-pro-fast", []).ratios,
@@ -63,19 +106,22 @@ describe("video controls", () => {
                 defaultRatio: "",
                 ratios: expect.arrayContaining([""]),
             });
-        expect(videoOptions("minimax/minimax-h3", []).defaultRatio).toBe(
+        expect(catalogOptions("minimax/minimax-h3", []).defaultRatio).toBe(
             "16:9",
         );
     });
-    it("separates references from frames only where Gen rejects their combination", () => {
+    it("separates references from frames when the route or provider rejects combining them", () => {
         for (const id of [
+            "bytedance/seedance-2.0",
+            "bytedance/seedance-2.5",
             "alibaba/wan-2.7",
             "alibaba/wan-3.0",
             "minimax/minimax-h3-max",
         ])
             expect(videoOptions(id, []).exclusiveReferences).toBe(true);
         expect(
-            videoOptions("bytedance/seedance-2.0", []).exclusiveReferences,
+            videoOptions("bytedance/seedance-1-pro-fast", [])
+                .exclusiveReferences,
         ).toBe(false);
         expect(videoOptions("bytedance/seedance-2.5", []).ratios).toContain(
             "21:9",

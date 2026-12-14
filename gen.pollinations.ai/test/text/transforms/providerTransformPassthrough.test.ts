@@ -23,7 +23,6 @@ describe("provider transform passthrough", () => {
         "kimi",
         "kimi-code",
         "glm",
-        "inception/mercury-2.5-preview",
         "deepseek/deepseek-v4.1-flash",
     ])("preserves cache_control for %s", async (modelName) => {
         const transform = findModelByName(modelName)?.transform;
@@ -38,9 +37,7 @@ describe("provider transform passthrough", () => {
         "qwen/qwen3.8-2.4t-a95b",
         "deepseek/deepseek-v4.1-flash:fireworks",
         "moonshotai/kimi-k3",
-        "moonshotai/kimi-k3:fireworks",
-        "moonshotai/kimi-k3:deepinfra",
-        "thinkingmachines/inkling",
+        "moonshotai/kimi-k3:azure:fireworks",
         "nvidia/nemotron-3-ultra",
         "nvidia/nemotron-3.5-lightning",
         "z-ai/glm-5.3",
@@ -80,7 +77,7 @@ describe("provider transform passthrough", () => {
         ]);
     });
 
-    it.each(["mistral", "mimo-v2.5", "mimo-v2.5-pro"])(
+    it.each(["mistral", "mimo-v2.5"])(
         "does not transform %s requests",
         (modelName) => {
             expect(findModelByName(modelName)?.transform).toBeUndefined();

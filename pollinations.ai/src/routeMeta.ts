@@ -1,10 +1,12 @@
+import { SOCIAL_LINKS } from "./copy/content/socialLinks";
+
 type RouteMeta = { title: string; description: string };
 
 export const ROUTE_META: Record<string, RouteMeta> = {
     "/": {
-        title: "Pollinations.ai | Open infrastructure for AI-natives. Models. Agents. Tools. One API.",
+        title: "Pollinations.ai – AI API for Images, Text, Video & Audio",
         description:
-            "The AI-native builder community. Generate images, video, speech, music and text. Build agents and apps.",
+            "One OpenAI-compatible API for image, text, video, audio, 3D, realtime and embedding models, plus agents and MCP tools. Open source, pay as you go.",
     },
     "/play": {
         title: "Play | pollinations.ai",
@@ -84,13 +86,27 @@ export function getJsonLd(path: string): string | null {
         return JSON.stringify({
             "@context": "https://schema.org",
             "@type": "Organization",
-            name: "pollinations.ai",
+            name: "Pollinations.ai",
+            alternateName: "Pollinations",
+            legalName: "Myceli.AI OÜ",
             url: "https://pollinations.ai",
             logo: "https://pollinations.ai/icon-512.png",
+            email: "hello@pollinations.ai",
+            address: {
+                "@type": "PostalAddress",
+                streetAddress: "Tornimäe tn 5",
+                postalCode: "10145",
+                addressLocality: "Tallinn",
+                addressRegion: "Harju maakond",
+                addressCountry: "EE",
+            },
             sameAs: [
                 "https://github.com/pollinations",
                 "https://discord.gg/k9F7SyTgqn",
                 "https://x.com/pollinations_ai",
+                SOCIAL_LINKS.linkedin.url,
+                SOCIAL_LINKS.instagram.url,
+                SOCIAL_LINKS.reddit.url,
             ],
             description: ROUTE_META["/"].description,
         });

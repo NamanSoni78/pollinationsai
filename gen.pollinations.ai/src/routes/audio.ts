@@ -4,6 +4,7 @@ import {
     ensureUpstreamOk,
     UpstreamError,
 } from "@shared/error.ts";
+import { pcmToWav } from "@shared/pcm-to-wav.ts";
 import {
     AUDIO_SERVICES,
     AUDIO_VOICES,
@@ -63,14 +64,20 @@ import {
 import { generateLyria35 } from "../audio/lyria.ts";
 import { transcribeMai } from "../audio/mai-transcription.ts";
 import { generateSoniloSfx, SONILO_MODEL } from "../audio/sonilo.ts";
+import { toSimplified } from "../audio/zh-simplified.ts";
 import {
     type FallbackCandidate,
     withModelFallbackResponse,
 } from "../fallback.ts";
 import { falBillableUnits } from "../image/utils/falBillableUnits.ts";
 import { requireModelAttemptAccess } from "../utils/generation-access.ts";
+import { audioAttemptCost } from "../utils/wallet-hold.ts";
 import { transcribeWithAssemblyAi } from "./assemblyai-transcription.ts";
-import type { SimpleAudioQuery } from "./generation-handlers.ts";
+import {
+    mediaBodyLimit,
+    type SimpleAudioQuery,
+    urlOnlyBodyLimit,
+} from "./generation-handlers.ts";
 import {
     assertTranscriptionResponseFormat,
     buildTranscriptionResponse,
@@ -191,6 +198,11 @@ export const CreateSpeechRequestSchema = z
                 "Speech speed, 0.25-4 (openai/tts-1 and openai/tts-1-hd only; other models accept only 1).",
             example: 1.25,
         }),
+        stream_format: z.enum(["audio"]).optional().meta({
+            description:
+                'Only "audio" is supported. OpenAI\'s "sse" speech events are not implemented, and the response is always an audio file.',
+            example: "audio",
+        }),
     })
     .meta({ $id: "CreateSpeechRequest" });
 
@@ -201,9 +213,10 @@ type AudioContext = Context<Env>;
 async function withAudioFallback(
     c: AudioContext,
     attempt: (candidate: FallbackCandidate) => Promise<Response>,
+    model = c.var.model,
 ): Promise<Response> {
     return withModelFallbackResponse(
-        c.var.model,
+        model,
         attempt,
         c.var.track?.attempts,
         (candidate) => requireModelAttemptAccess(c, candidate),
@@ -860,7 +873,7 @@ interface ElevenLabsTranscriptionResponse {
     }[];
 }
 
-interface AzureTranscriptionResponse {
+interface GptTranscriptionResponse {
     text: string;
     usage: {
         type: "duration";
@@ -871,13 +884,14 @@ interface AzureTranscriptionResponse {
 const AZURE_GPT_TRANSCRIBE_ENDPOINT =
     "https://myceli-prod-swedencentral.openai.azure.com/openai/deployments/test-gpt-transcribe/audio/transcriptions?api-version=2025-04-01-preview";
 
-export async function transcribeWithAzure(opts: {
+export async function transcribeWithGpt(opts: {
     file: File;
     language?: string;
     prompt?: string;
     responseFormat?: string;
     temperature?: number;
     apiKey: string;
+    modelId: "openai/gpt-transcribe" | "openai/gpt-transcribe:openai";
 }): Promise<Response> {
     const {
         file,
@@ -886,15 +900,16 @@ export async function transcribeWithAzure(opts: {
         responseFormat = "json",
         temperature,
         apiKey,
+        modelId,
     } = opts;
+    const direct = modelId === "openai/gpt-transcribe:openai";
 
     if (!apiKey) {
         throw new UpstreamError(500 as ContentfulStatusCode, {
-            message: "Azure transcription service is not configured",
+            message: `${direct ? "OpenAI" : "Azure"} transcription service is not configured`,
         });
     }
-    // OpenAI documents only json for gpt-4o-transcribe; text is the same
-    // transcript without the JSON wrapper, so callers that send it get it.
+    // Return the same transcript without the JSON wrapper for text callers.
     assertTranscriptionResponseFormat(responseFormat, "openai/gpt-transcribe", [
         "json",
         "text",
@@ -911,17 +926,22 @@ export async function transcribeWithAzure(opts: {
     }
     formData.append("file", file, file.name || "audio");
 
+    const endpoint = direct
+        ? "https://api.openai.com/v1/audio/transcriptions"
+        : AZURE_GPT_TRANSCRIBE_ENDPOINT;
     const response = await ensureUpstreamOk(
-        await fetch(AZURE_GPT_TRANSCRIBE_ENDPOINT, {
+        await fetch(endpoint, {
             method: "POST",
-            headers: { "api-key": apiKey },
+            headers: direct
+                ? { Authorization: `Bearer ${apiKey}` }
+                : { "api-key": apiKey },
             body: formData,
         }),
-        AZURE_GPT_TRANSCRIBE_ENDPOINT,
+        endpoint,
     );
     const transcript = (await response
         .json()
-        .catch(() => null)) as AzureTranscriptionResponse | null;
+        .catch(() => null)) as GptTranscriptionResponse | null;
     if (
         !transcript ||
         typeof transcript.text !== "string" ||
@@ -932,7 +952,7 @@ export async function transcribeWithAzure(opts: {
     ) {
         throw new UpstreamError(502 as ContentfulStatusCode, {
             message:
-                "Azure transcription response did not include valid input-duration metering.",
+                "GPT Transcribe response did not include valid input-duration metering.",
         });
     }
 
@@ -946,7 +966,7 @@ export async function transcribeWithAzure(opts: {
         },
         responseFormat,
         usageHeaders: buildUsageHeaders(
-            "openai/gpt-transcribe",
+            modelId,
             createAudioSecondsUsage(transcript.usage.seconds),
         ),
     });
@@ -1127,6 +1147,7 @@ const GEMINI_STT_FORMATS = [
     "aac",
 ] as const;
 const GEMINI_STT_FORMAT_ALIASES: Record<string, string> = {
+    mp4: "m4a",
     mpeg: "mp3",
     mpga: "mp3",
     wave: "wav",
@@ -1140,6 +1161,8 @@ function resolveGeminiSttFormat(file: File): string {
         ?.toLowerCase()
         .replace(/^x-/, "");
     for (const candidate of [extension, subtype ?? ""]) {
+        // MPEG-4 can contain video; preserve rejection of video uploads.
+        if (candidate === "mp4" && file.type.startsWith("video/")) continue;
         const format = GEMINI_STT_FORMAT_ALIASES[candidate] ?? candidate;
         if ((GEMINI_STT_FORMATS as readonly string[]).includes(format)) {
             return format;
@@ -1895,6 +1918,7 @@ export async function generateMusic(
  */
 type SoundEffectModel =
     | "elevenlabs/eleven-text-to-sound-v2"
+    | "elevenlabs/eleven-text-to-sound-v2:fal"
     | "elevenlabs/eleven-text-to-sound-v3"
     | "elevenlabs/eleven-text-to-sound-v3:fal";
 
@@ -1959,7 +1983,13 @@ export async function generateSoundEffect(opts: {
     if (isFal) {
         const { model_id: _modelId, ...input } = body;
         const result = await runFalJobResponse(
-            { endpoint: "elevenlabs/sound-effects/v3", input },
+            {
+                endpoint:
+                    modelName === "elevenlabs/eleven-text-to-sound-v2:fal"
+                        ? "fal-ai/elevenlabs/sound-effects/v2"
+                        : "elevenlabs/sound-effects/v3",
+                input,
+            },
             falKey,
         ).catch((error) => {
             throw toUpstreamError(error);
@@ -2327,6 +2357,8 @@ async function parseSpeechRequest(
             input: typeof input === "string" ? input : "",
             safe: (formData.get("safe") as string | undefined) || undefined,
             voice: (formData.get("voice") as string | null) || "alloy",
+            stream_format:
+                (formData.get("stream_format") as "audio" | null) ?? undefined,
             response_format:
                 (formData.get("response_format") as
                     | "wav"
@@ -2615,7 +2647,11 @@ export async function generateMaiSpeech(opts: {
                     "'": "&apos;",
                 })[ch] ?? ch,
         );
-    const ssml = `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="${resolvedVoice.slice(0, 5)}"><voice name="${escapeXml(resolvedVoice)}">${escapeXml(text)}</voice></speak>`;
+    // The zh-CN voices misread Traditional characters; they read Simplified well.
+    const spoken = resolvedVoice.startsWith("zh-CN")
+        ? toSimplified(text)
+        : text;
+    const ssml = `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="${resolvedVoice.slice(0, 5)}"><voice name="${escapeXml(resolvedVoice)}">${escapeXml(spoken)}</voice></speak>`;
     const response = await ensureUpstreamOk(
         await fetch(url, {
             method: "POST",
@@ -2638,7 +2674,7 @@ export async function generateMaiSpeech(opts: {
                   },
             body: gateway
                 ? JSON.stringify({
-                      text,
+                      text: spoken,
                       voice: resolvedVoice.split(":")[0],
                       outputFormat: responseFormat,
                   })
@@ -2918,33 +2954,6 @@ export async function generateGeminiSpeech(opts: {
     });
 }
 
-function pcmToWav(
-    pcm: Uint8Array,
-    sampleRate: number,
-): Uint8Array<ArrayBuffer> {
-    const wav = new Uint8Array(44 + pcm.byteLength);
-    const view = new DataView(wav.buffer);
-    const writeAscii = (offset: number, value: string) => {
-        for (let i = 0; i < value.length; i++) {
-            wav[offset + i] = value.charCodeAt(i);
-        }
-    };
-    writeAscii(0, "RIFF");
-    view.setUint32(4, 36 + pcm.byteLength, true);
-    writeAscii(8, "WAVEfmt ");
-    view.setUint32(16, 16, true);
-    view.setUint16(20, 1, true);
-    view.setUint16(22, 1, true);
-    view.setUint32(24, sampleRate, true);
-    view.setUint32(28, sampleRate * 2, true);
-    view.setUint16(32, 2, true);
-    view.setUint16(34, 16, true);
-    writeAscii(36, "data");
-    view.setUint32(40, pcm.byteLength, true);
-    wav.set(pcm, 44);
-    return wav;
-}
-
 // Speech responses carry audio only. The generation record becomes available
 // asynchronously; wait for its native tokens before returning billable audio.
 export async function readOpenRouterSpeechUsage(
@@ -3137,8 +3146,12 @@ export async function generateXaiSpeech(opts: {
     });
 }
 
-export async function generateAzureSpeech(opts: {
-    modelName: "openai/tts-1" | "openai/tts-1-hd";
+export async function generateOpenAISpeech(opts: {
+    modelName:
+        | "openai/tts-1"
+        | "openai/tts-1-hd"
+        | "openai/tts-1:openai"
+        | "openai/tts-1-hd:openai";
     text: string;
     voice: string;
     responseFormat: string;
@@ -3146,20 +3159,29 @@ export async function generateAzureSpeech(opts: {
     apiKey: string;
 }): Promise<Response> {
     const { modelName, text, voice, responseFormat, speed, apiKey } = opts;
+    const direct = modelName.endsWith(":openai");
     if (!apiKey) {
         throw new UpstreamError(500 as ContentfulStatusCode, {
-            message: "Azure speech service is not configured",
+            message: `${direct ? "OpenAI" : "Azure"} speech service is not configured`,
         });
     }
     const characters = [...text].length;
-    const deployment = modelName === "openai/tts-1" ? "tts" : "tts-hd";
-    const endpoint = `https://myceli-prod-swedencentral.openai.azure.com/openai/deployments/${deployment}/audio/speech?api-version=2025-04-01-preview`;
+    const upstreamModel = modelName.slice("openai/".length).split(":")[0];
+    const deployment = upstreamModel === "tts-1" ? "tts" : "tts-hd";
+    const endpoint = direct
+        ? "https://api.openai.com/v1/audio/speech"
+        : `https://myceli-prod-swedencentral.openai.azure.com/openai/deployments/${deployment}/audio/speech?api-version=2025-04-01-preview`;
     const response = await ensureUpstreamOk(
         await fetch(endpoint, {
             method: "POST",
-            headers: { "api-key": apiKey, "Content-Type": "application/json" },
+            headers: {
+                ...(direct
+                    ? { Authorization: `Bearer ${apiKey}` }
+                    : { "api-key": apiKey }),
+                "Content-Type": "application/json",
+            },
             body: JSON.stringify({
-                model: modelName.slice("openai/".length),
+                model: upstreamModel,
                 input: text,
                 voice,
                 response_format: responseFormat,
@@ -3738,6 +3760,7 @@ async function dispatchAudioGeneration(
 
     if (
         model === "elevenlabs/eleven-text-to-sound-v2" ||
+        model === "elevenlabs/eleven-text-to-sound-v2:fal" ||
         model === "elevenlabs/eleven-text-to-sound-v3" ||
         model === "elevenlabs/eleven-text-to-sound-v3:fal"
     ) {
@@ -3801,15 +3824,19 @@ async function dispatchAudioGeneration(
             );
         case "openai/tts-1":
         case "openai/tts-1-hd":
+        case "openai/tts-1:openai":
+        case "openai/tts-1-hd:openai":
             return withSafetyHeaders(
                 c,
-                await generateAzureSpeech({
+                await generateOpenAISpeech({
                     modelName: model,
                     text,
                     voice,
                     responseFormat,
                     speed,
-                    apiKey: c.env.AZURE_MYCELI_PROD_SWEDEN_API_KEY,
+                    apiKey: model.endsWith(":openai")
+                        ? c.env.OPENAI_API_KEY
+                        : c.env.AZURE_MYCELI_PROD_SWEDEN_API_KEY,
                 }),
             );
         case "zyphra/zonos3-mini":
@@ -3958,7 +3985,22 @@ async function generateAudioFromSpeechRequest(
         | undefined;
     let referenceAudio: Promise<File> | undefined;
 
-    return withAudioFallback(c, async (candidate) => {
+    const requestedDuration = request.duration ?? request.seconds;
+    const requestedModel = c.var.model;
+    // fal v2 accepts a narrower range than the direct ElevenLabs route.
+    const eligibleModel =
+        requestedDuration !== undefined &&
+        (requestedDuration < 0.5 || requestedDuration > 22)
+            ? {
+                  ...requestedModel,
+                  fallbackEntries: requestedModel.fallbackEntries?.filter(
+                      (entry) =>
+                          entry.id !== "elevenlabs/eleven-text-to-sound-v2:fal",
+                  ),
+              }
+            : requestedModel;
+
+    const attempt = async (candidate: FallbackCandidate) => {
         // Declared provider routes retain their public model's options; caller
         // alternatives use their own model's defaults and validation.
         const model = candidate.definition?.fallbackOnly
@@ -3969,7 +4011,7 @@ async function generateAudioFromSpeechRequest(
         const duration = resolveAudioDuration(
             model,
             candidate.definition ?? c.var.model.definition,
-            request.duration ?? request.seconds,
+            requestedDuration,
         );
 
         // Speed 1 is every model's normal output, so clients that always send
@@ -4060,13 +4102,17 @@ async function generateAudioFromSpeechRequest(
             stabilityApiKey: c.env.STABILITY_API_KEY,
             log,
         });
-    });
+    };
+    c.set("attemptCost", ({ definition }) =>
+        audioAttemptCost(definition, request),
+    );
+    return withAudioFallback(c, attempt, eligibleModel);
 }
 
 export const speechAudioCache = every(
     createMiddleware<Env>(async (c, next) => {
         if (c.var.model.resolved === "zyphra/zonos3-mini") {
-            await requireGenerationAccess(c.var, c.env);
+            await requireGenerationAccess(c.var, c.env, true);
         }
         if (c.var.model.resolved === "elevenlabs/eleven-v3:dialogue") {
             // The GET route also answers HEAD, so the query supplies the format.
@@ -4084,8 +4130,7 @@ export const speechAudioCache = every(
 export async function handleSimpleAudio(c: AudioContext): Promise<Response> {
     const log = c.get("log").getChild("generate");
 
-    const text = c.req.param("text");
-
+    const { text } = c.req.valid("param" as never) as { text: string };
     const query = c.req.valid("query" as never) as SimpleAudioQuery;
     return await generateAudioFromSpeechRequest(
         c,
@@ -4204,6 +4249,9 @@ export async function handleSpeechWithTimestamps(
         });
     }
     const safeInput = await applySafetyToInput(c, input, safe);
+    c.set("attemptCost", ({ definition }) =>
+        audioAttemptCost(definition, { input }),
+    );
     return withAudioFallback(c, (candidate) =>
         generateElevenLabsSpeechWithTimestamps({
             modelName: candidate.id as ElevenLabsTtsModelName,
@@ -4217,15 +4265,35 @@ export async function handleSpeechWithTimestamps(
     );
 }
 
-/** Multipart body for the OVH and DeepInfra whisper-large-v3 endpoints. */
+/** Each Whisper route: whether it runs on DeepInfra (else OVH) and its upstream model ID. */
+const WHISPER_UPSTREAMS: Record<
+    string,
+    { isDeepInfra: boolean; model: string }
+> = {
+    "openai/whisper-large-v3": {
+        isDeepInfra: false,
+        model: "whisper-large-v3",
+    },
+    "openai/whisper-large-v3:deepinfra": {
+        isDeepInfra: true,
+        model: "openai/whisper-large-v3",
+    },
+    "openai/whisper-large-v3-turbo": {
+        isDeepInfra: true,
+        model: "openai/whisper-large-v3-turbo",
+    },
+};
+
+/** Multipart body for the OVH and DeepInfra Whisper endpoints. */
 export function buildWhisperForm(opts: {
     file: File;
     language?: string | null;
     prompt?: string | null;
     temperature?: number;
     isDeepInfra: boolean;
+    model: string;
 }): FormData {
-    const { file, language, prompt, temperature, isDeepInfra } = opts;
+    const { file, language, prompt, temperature, isDeepInfra, model } = opts;
     const form = new FormData();
     const filename =
         file.name && file.name !== "blob" ? file.name : "audio.mp3";
@@ -4235,10 +4303,7 @@ export function buildWhisperForm(opts: {
     if (temperature !== undefined)
         form.append("temperature", String(temperature));
     form.append("response_format", "verbose_json");
-    form.append(
-        "model",
-        isDeepInfra ? "openai/whisper-large-v3" : "whisper-large-v3",
-    );
+    form.append("model", model);
     if (isDeepInfra) {
         // DeepInfra returns segments either way, and drops words when
         // both granularities are requested.
@@ -4315,7 +4380,9 @@ export async function handleTranscription(c: AudioContext): Promise<Response> {
         }
         if (
             candidate.id === "microsoft/mai-transcribe-2" ||
-            candidate.id === "microsoft/mai-transcribe-2:vercel"
+            candidate.id === "microsoft/mai-transcribe-2:vercel" ||
+            candidate.id === "microsoft/mai-transcribe-2.5" ||
+            candidate.id === "microsoft/mai-transcribe-2.5:vercel"
         ) {
             return transcribeMai({
                 file,
@@ -4325,7 +4392,7 @@ export async function handleTranscription(c: AudioContext): Promise<Response> {
                 temperature,
                 modelId: candidate.id,
                 apiKey:
-                    candidate.id === "microsoft/mai-transcribe-2:vercel"
+                    candidate.definition?.provider === "vercel"
                         ? (c.env.AI_GATEWAY_API_KEY ?? "")
                         : c.env.AZURE_MYCELI_PROD_SWEDEN_API_KEY,
             });
@@ -4365,14 +4432,21 @@ export async function handleTranscription(c: AudioContext): Promise<Response> {
                 log,
             });
         }
-        if (candidate.id === "openai/gpt-transcribe") {
-            return transcribeWithAzure({
+        if (
+            candidate.id === "openai/gpt-transcribe" ||
+            candidate.id === "openai/gpt-transcribe:openai"
+        ) {
+            return transcribeWithGpt({
                 file,
                 language: language || undefined,
                 prompt: prompt || undefined,
                 responseFormat: responseFormat || undefined,
                 temperature,
-                apiKey: c.env.AZURE_MYCELI_PROD_SWEDEN_API_KEY,
+                modelId: candidate.id,
+                apiKey:
+                    candidate.id === "openai/gpt-transcribe:openai"
+                        ? c.env.OPENAI_API_KEY
+                        : c.env.AZURE_MYCELI_PROD_SWEDEN_API_KEY,
             });
         }
         if (
@@ -4407,8 +4481,13 @@ export async function handleTranscription(c: AudioContext): Promise<Response> {
             });
         }
 
-        const isDeepInfra =
-            candidate.id === "openai/whisper-large-v3:deepinfra";
+        const upstream = WHISPER_UPSTREAMS[candidate.id];
+        if (!upstream) {
+            throw new UpstreamError(500 as ContentfulStatusCode, {
+                message: `No transcription route for ${candidate.id}`,
+            });
+        }
+        const { isDeepInfra } = upstream;
         const providerApiKey = isDeepInfra
             ? c.env.DEEPINFRA_API_KEY
             : c.env.OVHCLOUD_API_KEY;
@@ -4429,7 +4508,7 @@ export async function handleTranscription(c: AudioContext): Promise<Response> {
             language,
             prompt,
             temperature,
-            isDeepInfra,
+            ...upstream,
         });
 
         const whisperUrl = isDeepInfra
@@ -4490,6 +4569,14 @@ export async function handleTranscription(c: AudioContext): Promise<Response> {
 
 export const audioRoutes = new Hono<Env>()
     .use("*", edgeRateLimit)
+    // resolveModel parses the body before auth, so cap it first: JSON speech
+    // requests at the URL-only limit, uploads at the media limit.
+    .use("*", (c, next) =>
+        (c.req.path.includes("/speech") ? urlOnlyBodyLimit : mediaBodyLimit)(
+            c,
+            next,
+        ),
+    )
     .use("*", auth(), balance)
     .post(
         "/voice-changer",
@@ -4555,7 +4642,7 @@ export const audioRoutes = new Hono<Env>()
                         },
                     },
                 },
-                ...errorResponseDescriptions(400, 401, 402, 403, 500),
+                ...errorResponseDescriptions(400, 401, 402, 403, 429, 500),
             },
         }),
         resolveModel("generate.audio", {
@@ -4611,7 +4698,7 @@ export const audioRoutes = new Hono<Env>()
                         },
                     },
                 },
-                ...errorResponseDescriptions(400, 401, 402, 403, 500),
+                ...errorResponseDescriptions(400, 401, 402, 403, 429, 500),
             },
         }),
         resolveModel("generate.audio", {
@@ -4685,11 +4772,11 @@ export const audioRoutes = new Hono<Env>()
                                 duration: {
                                     type: "number",
                                     minimum: 0.5,
-                                    maximum: 300,
+                                    maximum: 380,
                                 },
                                 seconds: {
                                     type: "number",
-                                    minimum: 1,
+                                    minimum: 0.5,
                                     maximum: 380,
                                 },
                                 steps: {
@@ -4783,7 +4870,7 @@ export const audioRoutes = new Hono<Env>()
                         },
                     },
                 },
-                ...errorResponseDescriptions(400, 401, 402, 403, 500),
+                ...errorResponseDescriptions(400, 401, 402, 403, 429, 500),
             },
         }),
         resolveModel("generate.audio", {
@@ -4908,7 +4995,7 @@ export const audioRoutes = new Hono<Env>()
                         },
                     },
                 },
-                ...errorResponseDescriptions(400, 401, 402, 403, 500),
+                ...errorResponseDescriptions(400, 401, 402, 403, 429, 500),
             },
         }),
         resolveModel("generate.audio", {
@@ -5031,7 +5118,7 @@ export const audioRoutes = new Hono<Env>()
                         },
                     },
                 },
-                ...errorResponseDescriptions(400, 401, 402, 403, 500),
+                ...errorResponseDescriptions(400, 401, 402, 403, 429, 500),
             },
         }),
         resolveModel("generate.audio", {
