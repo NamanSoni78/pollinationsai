@@ -359,6 +359,51 @@ describe("keys update", () => {
     });
 });
 
+describe("keys id path validation (issue 203)", () => {
+    it.each([
+        ["update", ["update", "../sites/prod", "--budget", "5"]],
+        ["update", ["update", "abc?x=1", "--budget", "5"]],
+        ["update", ["update", "a/b", "--budget", "5"]],
+        ["update", ["update", "key#frag", "--budget", "5"]],
+        ["update", ["update", "key%2Fother", "--budget", "5"]],
+        ["revoke", ["revoke", "../sites/prod"]],
+        ["revoke", ["revoke", "abc?x=1"]],
+        ["revoke", ["revoke", "a/b"]],
+        ["revoke", ["revoke", "key#frag"]],
+    ])("refuses a traversal or query id on %s", async (_label, args) => {
+        const { fetch } = prepare(null);
+        await expect(
+            keysCommand.parseAsync(args, { from: "user" }),
+        ).rejects.toThrow(ExitSignal);
+        expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it("still sends a well-formed id to the keyed endpoint", async () => {
+        const { fetch } = prepare(null);
+        fetch.mockResolvedValue(Response.json({ success: true }));
+        await keysCommand.parseAsync(["revoke", "key-1_2"], {
+            from: "user",
+        });
+        const [url, init] = fetch.mock.calls[0];
+        expect(url).toMatch(/\/account\/keys\/key-1_2$/);
+        expect(init.method).toBe("DELETE");
+    });
+
+    it("sends an update for a well-formed id", async () => {
+        const { fetch } = prepare(null);
+        fetch.mockResolvedValue(
+            Response.json({ id: "key-1_2", permissions: null }),
+        );
+        await keysCommand.parseAsync(
+            ["update", "key-1_2", "--budget", "5"],
+            { from: "user" },
+        );
+        const [url, init] = fetch.mock.calls[0];
+        expect(url).toMatch(/\/account\/keys\/key-1_2$/);
+        expect(init.method).toBe("PATCH");
+    });
+});
+
 describe("keys list empty output", () => {
     it("prints a JSON array for an empty successful list", async () => {
         const { fetch, stdout } = prepare(null);

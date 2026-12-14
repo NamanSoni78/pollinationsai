@@ -325,6 +325,12 @@ Examples:
 `,
     )
     .action(async (id, opts) => {
+        // Single path segment: an id carrying traversal or query/fragment
+        // characters would redirect the authenticated PATCH elsewhere
+        // under WHATWG URL normalization (issue 203).
+        if (!/^[A-Za-z0-9_-]+$/.test(id)) {
+            fail(`Expected a key id, got "${id}"`);
+        }
         if (opts.models !== undefined && opts.allModels) {
             fail("--all-models conflicts with --models or --no-models");
         }
@@ -360,11 +366,14 @@ Examples:
         const key = requireKey();
 
         try {
-            const updated = await gen<KeyInfo>(`/account/keys/${id}`, {
-                apiKey: key,
-                method: "PATCH",
-                body,
-            });
+            const updated = await gen<KeyInfo>(
+                `/account/keys/${encodeURIComponent(id)}`,
+                {
+                    apiKey: key,
+                    method: "PATCH",
+                    body,
+                },
+            );
 
             printSuccess(`Key ${id} updated.`);
             printResult({
@@ -387,13 +396,20 @@ const revoke = new Command("revoke")
     .description("Revoke an API key by ID")
     .argument("<id>", "Key ID to revoke")
     .action(async (id) => {
+        // Single path segment, as with update (issue 203).
+        if (!/^[A-Za-z0-9_-]+$/.test(id)) {
+            fail(`Expected a key id, got "${id}"`);
+        }
         const key = requireKey();
 
         try {
-            await gen<{ success: boolean }>(`/account/keys/${id}`, {
-                apiKey: key,
-                method: "DELETE",
-            });
+            await gen<{ success: boolean }>(
+                `/account/keys/${encodeURIComponent(id)}`,
+                {
+                    apiKey: key,
+                    method: "DELETE",
+                },
+            );
 
             printSuccess(`Key ${id} revoked.`);
             if (getOutputMode() === "json") printResult({ id });
