@@ -14,7 +14,9 @@ concurrency:
 
 jobs:
   snapshot:
-    if: github.repository == 'pollinations/pollinations'
+    # A dispatch on an untrusted branch must not reach the write-capable
+    # snapshot job; the scheduled run stays on the default branch either way.
+    if: github.repository == 'pollinations/pollinations' && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

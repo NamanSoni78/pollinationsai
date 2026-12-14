@@ -18,6 +18,10 @@ concurrency:
 
 jobs:
   sync:
+    # The job exchanges an OIDC token for Google access and reads the
+    # Tinybird sync token, so a dispatch on an untrusted branch stays
+    # refused; the scheduled run stays on the default branch either way.
+    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
