@@ -22,6 +22,10 @@ const allowedModels = Object.keys(IMAGE_SERVICES) as [
 const validQualities = ["low", "medium", "high", "hd", "auto"] as const;
 // Maximum seed value - use INT32_MAX for compatibility with strict providers like Vertex AI
 const MAX_SEED = 2147483647; // INT32_MAX (2^31 - 1)
+// Unconfirmed limits stay omitted from the catalog, but the platform still
+// bounds audio-capable models to the highest confirmed clip count, so a
+// request cannot forward an unbounded list of audio URLs to a provider.
+const MAX_UNCONFIRMED_REFERENCE_AUDIOS = 10;
 
 // Same tokens as the text route (1/yes/on); unrecognized values stay false.
 const sanitizedBoolean = z
@@ -312,7 +316,11 @@ export const ImageParamsSchema = z
                 message: `${data.model} supports at most ${definition.maxReferenceImages} reference image${definition.maxReferenceImages === 1 ? "" : "s"}.`,
             });
         }
-        const audioLimit = definition.maxReferenceAudios;
+        const audioLimit =
+            definition.maxReferenceAudios ??
+            (definition.videoCapabilities?.includes("reference_audios")
+                ? MAX_UNCONFIRMED_REFERENCE_AUDIOS
+                : undefined);
         if (
             audioLimit !== undefined &&
             (data.reference_audios?.length ?? 0) > audioLimit
