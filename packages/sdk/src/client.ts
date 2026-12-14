@@ -1931,22 +1931,14 @@ export class Pollinations {
         const clientId = options.clientId || DEVICE_FLOW_CLIENT_ID;
         const scope = options.scope || DEVICE_FLOW_DEFAULT_SCOPE;
 
-        const deviceRequestSignal = () => {
-            const timeout = AbortSignal.timeout(15_000);
-            return options.signal
-                ? AbortSignal.any([options.signal, timeout])
-                : timeout;
-        };
-
         const response = await fetch(`${AUTH_BASE_URL}/api/device/code`, {
             method: "POST",
-            redirect: "manual",
             headers: { "Content-Type": "application/x-www-form-urlencoded" },
             body: new URLSearchParams({
                 client_id: clientId,
                 scope,
             }).toString(),
-            signal: deviceRequestSignal(),
+            signal: options.signal,
         });
 
         if (!response.ok) {
@@ -2002,7 +1994,6 @@ export class Pollinations {
                     `${AUTH_BASE_URL}/api/oauth/token`,
                     {
                         method: "POST",
-                        redirect: "manual",
                         headers: {
                             "Content-Type": "application/x-www-form-urlencoded",
                         },

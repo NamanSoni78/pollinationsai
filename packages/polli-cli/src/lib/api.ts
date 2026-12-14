@@ -93,16 +93,11 @@ const send = async (
     };
     if (key) headers.Authorization = `Bearer ${key}`;
 
-    const defaultTimeout = AbortSignal.timeout(60_000);
-    const effectiveSignal = signal
-        ? AbortSignal.any([signal, defaultTimeout])
-        : defaultTimeout;
-
     const res = await fetch(`${baseUrl}${path}`, {
         method,
         headers,
         body: body ? JSON.stringify(body) : undefined,
-        signal: effectiveSignal,
+        signal,
     });
 
     if (!res.ok) {
