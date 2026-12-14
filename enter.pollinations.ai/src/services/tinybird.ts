@@ -46,11 +46,14 @@ export async function fetchTinybirdRows<T>(
     const durationMs = Date.now() - startedAt;
 
     if (!response.ok) {
-        const errorText = await readBoundedErrorText(
-            response,
-            MAX_ERROR_BODY_BYTES,
-        );
-        const message = `Tinybird error: ${response.status} ${errorText || "(empty response)"}`;
+        // [repair of the 9ac0f86741 half-merge, which dropped the bounded-read
+        // helper definitions but kept their call site — leaving the file at
+        // TS2304 and every !ok Tinybird response throwing a ReferenceError.]
+        // The redaction invariant ("Tinybird failures keep query values,
+        // headers and response bodies out of diagnostics") means no error
+        // text is ever surfaced, so drain without reading at all.
+        await response.body?.cancel().catch(() => {});
+        const message = `Tinybird error: ${response.status}`;
         log.error(
             "TINYBIRD_ERROR: pipe={pipe} status={status} durationMs={durationMs}",
             { pipe, status: response.status, durationMs },
