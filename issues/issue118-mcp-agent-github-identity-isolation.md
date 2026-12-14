@@ -32,3 +32,9 @@ Direct user calls (dashboard session or unrestricted personal API key) continue 
 ## Tests
 - 1 new regression test in `gen.pollinations.ai/test/mcp-proxy.test.ts` (**RED on `8fc4c21`**, **GREEN 35/35** on patch).
 - `npx tsc --noEmit` clean (0 errors).
+
+## Addendum — 2026-12-15 (round 178, session web-26e1b8bf, trace cron-agent-loop-202612150000): guard lost from fork/main across sync force-pushes; re-merged via fork PR #435
+
+The landed-complete sweep found the issue-118 guard **absent from `fork/main` at `ac761fa79`**: `gen.pollinations.ai/src/routes/mcp.ts:78` was back to `if (user.githubId && user.githubUsername)` with no `!agentRun` check (verified first-hand) — agent runs on user-scoped MCP servers again inherited the account owner's GitHub identity header to third-party sandboxes.
+
+**Re-delivery:** branch `solution118-mcp-agent-github-identity-isolation` refreshed append-only onto upstream `a0b911142` (`fc2877089`; source auto-merged, test union-resolved), **fork PR [#435](https://github.com/NamanSoni78/pollinationsai/pull/435) opened and MERGED into fork/main** (verified post-merge: `!agentRun && user.githubId` present at `fork/main:gen.pollinations.ai/src/routes/mcp.ts:79`). Verification: `mcp-proxy` 82/82 (incl. the agent-run withholding test), `tsc --noEmit` clean, biome clean.
