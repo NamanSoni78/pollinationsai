@@ -168,6 +168,82 @@ test("rejects issue-closing phrases in the name and description", () => {
     }
 });
 
+test("rejects issue-closing phrases and markdown breakouts in the URL fields", () => {
+    // validateSubmission is a module-level contract: the URL fields go into
+    // markdown links in the auto-merged catalog PR body and README.md, so a
+    // closing phrase (raw or percent-encoded) or an unmatched-paren/space
+    // breakout shape must never validate, whatever caller feeds them.
+    const valid = {
+        name: "Sunflower Studio",
+        description:
+            "Creates images with the Pollinations API for collaborative design work.",
+        appUrl: "https://example.com/app",
+        repoUrl: "",
+        screenshotUrl: "",
+        category: "image",
+        platform: "web",
+        language: "en",
+        quest: "",
+    };
+    for (const url of [
+        "x) fixes #123 (y",
+        "https://github.com/a/b) closes #123 (c",
+        "https://github.com/pollinations/pollinations/issues/12000) resolves #12000",
+        "https://evil.com/?q=fixes #123",
+        "https://evil.com/x%29%20closes%20%23123",
+    ]) {
+        const errors = validateSubmission({ ...valid, appUrl: url });
+        assert.notEqual(
+            errors.filter((e) => e.includes("issue-closing phrase")).length,
+            0,
+            url,
+        );
+    }
+    for (const url of [
+        "https://evil.com/a) b",
+        "https://evil.com/unclosed(",
+        "https://evil.com/has spaces",
+    ]) {
+        const errors = validateSubmission({ ...valid, appUrl: url });
+        assert.notEqual(
+            errors.filter((e) => e.includes("must be a plain URL")).length,
+            0,
+            url,
+        );
+    }
+    const repoOnly = validateSubmission({
+        ...valid,
+        appUrl: "",
+        repoUrl: "x) fixes #123 (y",
+    });
+    assert.notEqual(
+        repoOnly.filter((e) => e.includes("issue-closing phrase")).length,
+        0,
+    );
+    // Balanced parentheses stay legal: GitHub markdown keeps them inside
+    // the link target, and a plain URL never carries a closing keyword.
+    assert.deepEqual(
+        validateSubmission({
+            ...valid,
+            appUrl: "https://en.wikipedia.org/wiki/Python_(programming_language)",
+        }).filter((e) => !e.includes("Screenshot")),
+        [],
+    );
+});
+
+test("strips brackets so a crafted name cannot swap the catalog link", () => {
+    // The name is interpolated inside [name](url) in the catalog PR body and
+    // README.md: a surviving "]" closes the link early and re-points it.
+    const submission = parseSubmission(
+        BODY.replace("Sunflower Studio", "Studio](https://evil.example) x"),
+    );
+    assert.equal(submission.name, "Studio (https://evil.example) x");
+    assert.deepEqual(
+        validateSubmission(submission).filter((e) => !e.includes("Screenshot")),
+        [],
+    );
+});
+
 test("requires a platform from the form", () => {
     for (const value of ["_No response_", "plugin"]) {
         assert.deepEqual(
