@@ -19,6 +19,7 @@ import {
     stripIPv4MappedPrefix,
     truncateIpToSubnet,
 } from "@shared/client-ip.ts";
+import { MAX_COMMUNITY_CALL_PRICE } from "@shared/community-endpoints.ts";
 import { user as userTable } from "@shared/db/better-auth.ts";
 import type { ErrorVariables } from "@shared/error.ts";
 import {
@@ -887,19 +888,28 @@ export async function trackResponse(
                 ),
             });
         }
+        const billedErrorBilling = calculateUsageBilling({
+            model: resolvedModelRequested,
+            usage,
+            servedBy: candidate.definition ?? requestTracking.modelDefinition,
+            quotedBy,
+            input: { ...pricingInput, ...billed?.billedPricingInput },
+        });
+        const billedErrorPrice = capCommunityPrice(
+            quotedBy,
+            candidate,
+            billedErrorBilling.price,
+        );
+        if (!billedErrorPrice) {
+            return notBilled({ modelUsed });
+        }
         return {
             responseStatus: response.status,
             cacheHit,
             isBilledUsage: true,
             fallbackUsed,
-            ...calculateUsageBilling({
-                model: resolvedModelRequested,
-                usage,
-                servedBy:
-                    candidate.definition ?? requestTracking.modelDefinition,
-                quotedBy,
-                input: { ...pricingInput, ...billed?.billedPricingInput },
-            }),
+            ...billedErrorBilling,
+            price: billedErrorPrice,
             modelUsed,
             modelProviderUsed,
             usage,
@@ -1042,8 +1052,8 @@ export async function trackResponse(
             modelUsed,
         });
     }
-    if (isImplausibleProxyUsage(eventType, candidate, modelUsage.usage)) {
-        return notBilled({
+    const invalidUsage = () =>
+        notBilled({
             responseStatus: 502,
             modelUsed,
             usage: {},
@@ -1053,11 +1063,13 @@ export async function trackResponse(
                 errorMessage: "Community provider reported implausible usage",
             },
         });
+    if (isImplausibleProxyUsage(eventType, candidate, modelUsage.usage)) {
+        return invalidUsage();
     }
     // Provider cost follows the serving route; price follows its caller choice.
     const {
         cost,
-        price,
+        price: uncappedPrice,
         adjustments,
         servedPrice,
         priceDefinition,
@@ -1070,6 +1082,10 @@ export async function trackResponse(
         output: modelUsage.output,
         input: billingInput,
     });
+    const price = capCommunityPrice(quotedBy, candidate, uncappedPrice);
+    if (!price) {
+        return invalidUsage();
+    }
     return {
         responseStatus: response.status,
         cacheHit,
@@ -1128,6 +1144,39 @@ function isImplausibleProxyUsage(
         prompt > MAX_PROXY_PROMPT_TOKENS ||
         completion > MAX_PROXY_COMPLETION_TOKENS
     );
+}
+
+// A community proxy reports its own usage, so a call one serves is charged
+// at most MAX_COMMUNITY_CALL_PRICE: inflated usage costs the caller no
+// more, and a long honest call is still paid for. Every part is scaled
+// alike so the parts still add up. A first-party fallback reports trusted
+// usage and serves at the listing's full price, which staticFallbackRejection
+// keeps at or above the served model's cost, so capping it too would leave
+// the platform paying that cost. A price that is not a finite number of at
+// least zero is not charged at all.
+// [reland of issue 305 — the union syncs dropped the cap with the
+// #22590-era rewrites; the text-only token ceilings above leave media
+// self-reported usage unbounded per call.]
+function capCommunityPrice(
+    quotedBy: ModelDefinition,
+    candidate: FallbackCandidate,
+    price: UsagePrice,
+): UsagePrice | undefined {
+    if (quotedBy.provider !== "community") return price;
+    const total = price.totalPrice;
+    if (!Number.isFinite(total) || total < 0) return undefined;
+    if (candidate.communityEndpoint?.type !== "proxy") return price;
+    if (total <= MAX_COMMUNITY_CALL_PRICE) return price;
+    const scale = MAX_COMMUNITY_CALL_PRICE / total;
+    return {
+        ...Object.fromEntries(
+            Object.entries(price).map(([type, amount]) => [
+                type,
+                amount * scale,
+            ]),
+        ),
+        totalPrice: MAX_COMMUNITY_CALL_PRICE,
+    };
 }
 
 const ZeroUsageCounts = CompletionUsageSchema.pick({

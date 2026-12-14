@@ -4354,6 +4354,99 @@ describe("trackResponse community proxy usage", () => {
             isBilledUsage: true,
         });
     });
+
+    // [reland of issue 305] A community proxy reports its own usage, so no
+    // call one serves is charged more than MAX_COMMUNITY_CALL_PRICE.
+    // The caller pays the requested model's price.
+    const requestFor = (endpoint: CommunityEndpointRuntime) => ({
+        ...requestTrackingFixture(),
+        modelRequested: endpoint.modelId,
+        resolvedModelRequested: endpoint.modelId,
+        modelDefinition: communityModelDefinition(endpoint),
+    });
+    // $50 per 1M completion tokens (the registration field cap): 40,000
+    // tokens cost exactly $2.
+    const pricey = createCommunityEndpoint("proxy-usage-owner", {
+        ...communityEndpointPrices({ completionTextPrice: 0.00005 }),
+    });
+
+    // A long call is still paid for, but never more than the ceiling.
+    it.each([
+        ["under a dollar", "12000", 0.6],
+        ["over a dollar", "40000", 1],
+    ])(
+        "bills a proxy's answer up to the price ceiling: %s",
+        async (_name, completionTokens, totalPrice) => {
+            const tracking = await trackResponse(
+                "generate.text",
+                requestFor(pricey),
+                json({ "x-usage-completion-text-tokens": completionTokens }),
+                served(pricey),
+            );
+            expect(tracking.isBilledUsage).toBe(true);
+            expect(tracking.price?.totalPrice).toBeCloseTo(totalPrice);
+            expect(tracking.price?.completionTextTokens).toBeCloseTo(
+                totalPrice,
+            );
+        },
+    );
+
+    // A first-party fallback serves at the listing's prices, which
+    // staticFallbackRejection keeps at or above its own cost, so the caller
+    // pays them in full: the $1 ceiling covers self-reported proxy usage
+    // only, and capping here would leave us paying the provider's cost.
+    it("bills a first-party fallback's answer at the listing's full price", async () => {
+        const tracking = await trackResponse(
+            "generate.text",
+            requestFor(pricey),
+            json({ "x-usage-completion-text-tokens": "40000" }),
+            candidateFixture(),
+        );
+        expect(tracking.isBilledUsage).toBe(true);
+        expect(tracking.price?.totalPrice).toBe(2);
+    });
+
+    // A community proxy fallback reports its own usage like the listing
+    // itself, so the ceiling holds for it too.
+    it("bills a proxy fallback's answer up to the quoted listing's ceiling", async () => {
+        const tracking = await trackResponse(
+            "generate.text",
+            requestFor(pricey),
+            json({ "x-usage-completion-text-tokens": "40000" }),
+            served(proxy),
+        );
+        expect(tracking.isBilledUsage).toBe(true);
+        expect(tracking.price?.totalPrice).toBe(1);
+    });
+
+    // Media usage has no token ceiling: the price ceiling covers it.
+    it.each([
+        [12, 0.96],
+        [100, 1],
+        [-1, undefined],
+    ])(
+        "bills a failed image call up to the price ceiling: %i images",
+        async (images, totalPrice) => {
+            const image = createCommunityEndpoint("proxy-usage-owner", {
+                modality: "image",
+                ...communityEndpointPrices({ completionImagePrice: 0.08 }),
+            });
+            const tracking = await trackResponse(
+                "generate.image",
+                requestFor(image),
+                new Response(null, { status: 502 }),
+                served(image),
+                undefined,
+                new UpstreamError(502, {
+                    message: "Rejected after generation",
+                    billedUsage: { completionImageTokens: images },
+                }),
+            );
+            expect(tracking.isBilledUsage).toBe(totalPrice !== undefined);
+            if (totalPrice !== undefined)
+                expect(tracking.price?.totalPrice).toBeCloseTo(totalPrice);
+        },
+    );
 });
 
 function makeAdjustment(
