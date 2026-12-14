@@ -148,6 +148,10 @@ type RealtimeBillingContext = {
     deductionAttempted: boolean;
     walletHold?: WalletHold & { renewedAt: number };
     funding: boolean;
+    /** Set when a Gemini Live client leaves; a turn still open then costs the hold. */
+    clientClosed?: boolean;
+    /** Turns still open when the Gemini Live client left. */
+    openResponses: number;
     /** The hold raise in flight; settlement waits for it. */
     funded?: Promise<void>;
     /** Set when a Gemini Live client leaves; a turn still open then costs the hold. */
