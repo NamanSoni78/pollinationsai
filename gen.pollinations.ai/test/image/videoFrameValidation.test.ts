@@ -8,7 +8,10 @@ import {
     type ModelDefinition,
 } from "@shared/registry/registry.ts";
 import { describe, expect, it } from "vitest";
-import { ImageParamsSchema } from "../../src/image/params.ts";
+import {
+    ImageParamsSchema,
+    VIDEO_REFERENCE_BACKSTOPS,
+} from "../../src/image/params.ts";
 
 const VIDEO_FRAME_LIMITS = [
     ["google/gemini-omni-1.2-flash", 2],
@@ -275,4 +278,118 @@ describe("video frame capabilities", () => {
             );
         }
     });
+});
+
+// ---------------------------------------------------------------------------
+// Reference-list caps: documented contracts, family backstops and the
+// combined-8 check across route variants (issue 366).
+// ---------------------------------------------------------------------------
+describe("reference-list caps are complete across the video registry", () => {
+    const capRow = (model: string, field: string, limit: number) => {
+        const urls = Array.from(
+            { length: limit },
+            (_, i) => `https://example.com/${i}`,
+        );
+        expect(
+            ImageParamsSchema.parse({ model, [field]: urls })[field],
+        ).toEqual(urls);
+        const result = ImageParamsSchema.safeParse({
+            model,
+            [field]: [...urls, "https://example.com/extra"],
+        });
+        expect(result.error?.issues[0]?.path).toEqual([field]);
+    };
+
+    it.each([
+        // Documented provider contracts, mirroring seedance-2.5's registry
+        // pattern: Alibaba HappyWan 50/10/10 and the ByteDance Seedance 2.5
+        // flash tier 30/10/10 (family-consistent with the non-flash tier).
+        ["alibaba/happywan", "reference_images", 50],
+        ["alibaba/happywan", "reference_videos", 10],
+        ["alibaba/happywan", "reference_audios", 10],
+        ["alibaba/happywan-prime", "reference_images", 50],
+        ["alibaba/happywan-prime", "reference_videos", 10],
+        ["alibaba/happywan-prime", "reference_audios", 10],
+        ["bytedance/seedance-2.5-flash", "reference_images", 30],
+        ["bytedance/seedance-2.5-flash", "reference_videos", 10],
+        ["bytedance/seedance-2.5-flash", "reference_audios", 10],
+        // Route variants inherit the registry declarations via mergeFallbacks.
+        ["alibaba/happywan:fal", "reference_videos", 10],
+        ["alibaba/happywan-prime:fal", "reference_audios", 10],
+        ["bytedance/seedance-2.5-flash:openrouter", "reference_videos", 10],
+    ])("caps %s %s at the documented contract (%i)", capRow);
+
+    it.each([
+        // Models with reference capabilities but no published per-field
+        // contract are bounded by the family backstops (50 images, 10
+        // videos, 10 audio clips) instead of accepting unbounded lists.
+        ["alibaba/wan-3.0", "reference_videos", 10],
+        ["alibaba/wan-3.0", "reference_images", 50],
+        ["alibaba/wan-2.7", "reference_videos", 10],
+        ["alibaba/wan-2.7", "reference_images", 50],
+        ["minimax/minimax-h3-max", "reference_videos", 10],
+        ["minimax/minimax-h3-max", "reference_images", 50],
+        ["prunaai/p-video-2-pro-replace", "reference_images", 50],
+    ])("caps %s %s at the family backstop (%i)", capRow);
+
+    it("applies the combined-8 check to flux-3.1-video:openrouter too", () => {
+        const eight = Array.from(
+            { length: 8 },
+            (_, i) => `https://example.com/${i}`,
+        );
+        expect(
+            ImageParamsSchema.safeParse({
+                model: "black-forest-labs/flux-3.1-video:openrouter",
+                reference_images: eight,
+            }).success,
+        ).toBe(true);
+        expect(
+            ImageParamsSchema.safeParse({
+                model: "black-forest-labs/flux-3.1-video:openrouter",
+                reference_images: [...eight, "https://example.com/extra"],
+            }).success,
+        ).toBe(false);
+    });
+
+    // The #410 fleet-leg-gate pattern applied to reference lists: every
+    // model id that accepts a reference field must reject the backstop
+    // (or its declared contract, whichever binds) plus one — a future
+    // model cannot ship reference capabilities without a bounded list.
+    it.each([
+        ["reference_images", "maxVideoReferenceImages"],
+        ["reference_videos", "maxReferenceVideos"],
+        ["reference_audios", "maxReferenceAudios"],
+    ] as const)(
+        "invariant: every id accepting %s rejects limit+1",
+        (field, declared) => {
+            const accepting: string[] = [];
+            const unbounded: string[] = [];
+            for (const [id, def] of Object.entries(IMAGE_SERVICES)) {
+                const caps = (def as { videoCapabilities?: string[] })
+                    .videoCapabilities;
+                if (!caps?.includes(field)) continue;
+                accepting.push(id);
+                const declaredLimit = (def as Record<string, unknown>)[
+                    declared
+                ] as number | undefined;
+                const limit =
+                    declaredLimit ??
+                    VIDEO_REFERENCE_BACKSTOPS[
+                        field as keyof typeof VIDEO_REFERENCE_BACKSTOPS
+                    ];
+                const urls = Array.from(
+                    { length: limit + 1 },
+                    (_, i) => `https://example.com/${i}`,
+                );
+                const result = ImageParamsSchema.safeParse({
+                    model: id,
+                    [field]: urls,
+                });
+                if (result.success)
+                    unbounded.push(`${id} (accepted ${limit + 1})`);
+            }
+            expect(accepting.length).toBeGreaterThan(0);
+            expect(unbounded, `unbounded ${field}`).toEqual([]);
+        },
+    );
 });

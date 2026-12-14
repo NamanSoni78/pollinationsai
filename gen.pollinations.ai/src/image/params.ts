@@ -69,6 +69,20 @@ const referenceUrl = z.string().superRefine((value, ctx) => {
 
 const referenceUrls = z.preprocess(parseReferenceUrls, z.array(referenceUrl));
 
+/**
+ * Platform-side backstops for models whose provider has no published
+ * per-field reference contract: no documented contract in the registry
+ * accepts more than 50 reference images or 10 reference videos / audio
+ * clips per request, so a model without a registry declaration is bounded
+ * by the family maximum instead of accepting unbounded lists. A registry
+ * declaration always wins over the backstop.
+ */
+export const VIDEO_REFERENCE_BACKSTOPS = {
+    reference_images: 50,
+    reference_videos: 10,
+    reference_audios: 10,
+} as const;
+
 function isValidImageInput(value: string): boolean {
     if (DATA_URI_PATTERN.test(value)) return true;
     return validateUserMediaUrl(value).ok;
@@ -313,9 +327,24 @@ export const ImageParamsSchema = z
             });
         }
         const references = [
-            ["reference_images", definition.maxVideoReferenceImages, "image"],
-            ["reference_videos", definition.maxReferenceVideos, "video"],
-            ["reference_audios", definition.maxReferenceAudios, "audio clip"],
+            [
+                "reference_images",
+                definition.maxVideoReferenceImages ??
+                    VIDEO_REFERENCE_BACKSTOPS.reference_images,
+                "image",
+            ],
+            [
+                "reference_videos",
+                definition.maxReferenceVideos ??
+                    VIDEO_REFERENCE_BACKSTOPS.reference_videos,
+                "video",
+            ],
+            [
+                "reference_audios",
+                definition.maxReferenceAudios ??
+                    VIDEO_REFERENCE_BACKSTOPS.reference_audios,
+                "audio clip",
+            ],
         ] as const;
         let referenceCount = 0;
         for (const [field, limit, label] of references) {
@@ -347,7 +376,8 @@ export const ImageParamsSchema = z
             }
         }
         if (
-            data.model === "black-forest-labs/flux-3.1-video" &&
+            (data.model === "black-forest-labs/flux-3.1-video" ||
+                data.model === "black-forest-labs/flux-3.1-video:openrouter") &&
             referenceCount > 8
         ) {
             ctx.addIssue({

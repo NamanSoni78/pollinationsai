@@ -1863,6 +1863,11 @@ const IMAGE_BASE_SERVICES = {
             "reference_audios",
         ],
         maxReferenceImages: 2, // image[] carries the start and end frames only.
+        // Alibaba HappyWan input contract: up to 50 reference images,
+        // 10 reference videos and 10 audio clips per request.
+        maxVideoReferenceImages: 50,
+        maxReferenceVideos: 10,
+        maxReferenceAudios: 10,
         minDuration: 2,
         maxDuration: 15,
         defaultDuration: 5,
@@ -1930,6 +1935,11 @@ const IMAGE_BASE_SERVICES = {
             "reference_audios",
         ],
         maxReferenceImages: 2, // image[] carries the start and end frames only.
+        // Alibaba HappyWan input contract: up to 50 reference images,
+        // 10 reference videos and 10 audio clips per request.
+        maxVideoReferenceImages: 50,
+        maxReferenceVideos: 10,
+        maxReferenceAudios: 10,
         minDuration: 2,
         maxDuration: 30,
         defaultDuration: 5,
@@ -2584,7 +2594,12 @@ const IMAGE_BASE_SERVICES = {
             "audio_output",
         ],
         frameConflicts: VIDEO_REFERENCE_FIELDS,
-        maxReferenceImages: 2,
+        // ByteDance Seedance 2.5 input contract: the flash tier shares the
+        // family's 30 reference images / 10 videos / 10 audio clips.
+        maxVideoReferenceImages: 30,
+        maxReferenceVideos: 10,
+        maxReferenceImages: 2, // Video keyframe slots: start + end.
+        maxReferenceAudios: 10,
         minDuration: 4,
         maxDuration: 30,
         defaultDuration: 5,
