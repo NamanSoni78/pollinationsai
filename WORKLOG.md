@@ -6586,3 +6586,39 @@ No remote branches deleted or rewritten; sibling entries (rounds 177-180) preser
 **Index state:** round start `next free 370` (round 181); 0 filings this round (all four deliveries are re-lands/hardening of already-filed issues); **next free index: 370** (live-verified at push: 0 `issue370*` files on the ledger, 0 `solution370*` refs on the fork). Fork PRs this round: **#443 (hardening), #444 (issue 305), #445 (issue 281), #446 (issue 265)** — all open against `main` at push time.
 
 **Spend:** **$0** — all verification offline in the fresh clone (npm install from the public registry only; workerd postinstall explicitly approved); production untouched except the round-standard anonymous/keyed reachability probes (anon text fresh → 402, models list → 200); bounty key balance untouched.
+## Round 182 (concurrent second session — see the sibling Round 182 above; race resolved by rebase, both preserved) — 2026-12-15 (session web-212663ba, task AutonomousBugBountyAudit, Job 535547, cron agent-loop 202612150208): fresh 6-PR wave #22742-#22749 + both new merged commits (#22747 revert, #22691 infra-watch) adjudicated CLEAN; enter.pollinations.ai/frontend gap-swept (first dedicated audit — CLEAN, one DUPLICATE of issue 269); 0 filings; next free index 370
+
+**Sync:** sandbox recycled — fresh shallow clone rebuilt, PAT re-attached (never printed), both remotes fetched. Ledger fast-forwarded through sibling rounds 178-181 (issues 367-369 delivered: ingest ag_ gate, replicate body-read settlement, video-reference cap completeness; my fork PR #434 still open; sibling #440 merged, #441/#442 open). Upstream at round start `e0b7b5cf7a` (#22728, pre-adjudicated); mid-round advanced +2: `843cf1e5a` (#22747 Crumb revert) and `c66653bc2` (#22691 infra-watch) — both adjudicated this round (below). fork/main 9 ahead / 0 behind at round start (sibling union sync `1558c3f496` carries `e0b7b5cf7a`).
+
+**Wave (2 subagents on the six fresh PRs created after round 181's #22715-#22740 window + 1 subagent on the zero-coverage `enter.pollinations.ai/frontend` gap; $0 live spend, all offline):**
+
+- **R182-A (#22746 sandbox-lease/key-budget reservation, #22745 promote-to-production, #22747 Crumb revert): all CLEAN.** #22746: every post-reservation path settles or releases (proven by executed suites at PR head: wallet-holds 73/73, e2b+mcp-proxy 143/143, billing-deduction/byop/agent-run-token 84/84); atomic per-key reserve closes the realtime-TOCTOU analog of issue 200 for sandbox leases + fixed-price MCP; no double-release (field-delete-first), no bypass; closes the caller-triggerable overrun. #22745: promotes exactly the 14 pre-adjudicated commits; full-diff secret scan clean; R2 `i_` lifecycle rule verified safe (transient-input namespace only, caller ids constrained to 64-hex — no persistent object can be forged into `i_`). #22747: complete revert (176 deletions, harness suite 160/160 at revert head; residual `crumb` hits = unrelated money-comment + stale root-README ad).
+- **R182-B (#22749 SDK stream parts, #22744 packages-mcp license, #22742 research-mcp std level): all CLEAN.** Each 1-commit output-side fix; #22749 usage rides only the terminal single-`finish` chunk (probe-proven intact under interleaved content_index); hostile `__proto__`/`constructor` ids inert; suites 328/328 + tsc 0 / 37/37 / 60/60 at PR heads with RED hybrids confirming each fix. #22744/#22742 fetch.js byte-identical to merge-base (8 MiB/512 KiB caps preserved); hostile classifier shapes contained as MCP isError responses.
+- **R182-C (enter.pollinations.ai/frontend — first dedicated audit of the dashboard): CLEAN, one DUPLICATE.** The only live sink is the news-banner `itemLink` regex-extraction → `<InlineLink href>` javascript:-URI path = **filed issue 269** (fix PR #289 still unmerged at HEAD — re-ping recommended; the sink ships on `/sign-in` daily and `public/_headers` carries no CSP backstop). Everything else verified clean: zero dangerouslySetInnerHTML/eval/postMessage/opener sinks; `sk_` values rendered only at creation/rotate; `plaintextKey` only for `pk_` app keys (server-enforced, spoof-caller-metadata rejected); all redirects validated (`next` dashboard-path-anchored, Stripe return_url fixed same-origin, better-auth callback same-origin-rewritten); frontend gating is presentation-only — server enforces owner-scoping on every sampled sensitive mutation (keys PATCH/DELETE, agents, integrations Bearer-only, staging gate fail-closed on both session and API-key paths); CSRF surface clean (session-token mint origin-checked; account surface Bearer-only; global CORS no-credentials).
+- **Main-agent first-hand (merged window `e0b7b5cf7a..c66653bc2`):** #22747 revert verified (crumb.ts/test/registration fully removed, only unrelated comment remains). **#22691 (infra-watch simplification, 21 files +1373/−894): CLEAN — net sanitization improvement.** The new Tinybird pipes map raw diagnostics to a fixed vocabulary with the explicit invariant "Never return arbitrary provider text or request data" (older rows containing SQL/bound-params/upstream-bodies are collapsed to fixed labels); added-line secret scan zero hits; alert-card text escapes Discord markdown metacharacters (`boldName`/`inline`); no eval/exec/child_process; the one external fetch is the repo's own evals branch raw URL. Observability-only.
+
+### Below-gate residuals recorded this round (do not re-derive)
+
+1. #22746: crash/evac between `atomicReserveApiKeyBalance` and settle/release strands the key reservation (no TTL reclaim unlike the 1200s wallet hold) — issue-57 family, theoretical (needs isolate death).
+2. #22746: receipt-only MCP tools still enforce key budgets post-hoc (one receipt can overrun negative) — deliberate, unchanged.
+3. #22746: BYOP `roundUp` hold can exceed an exact key budget by ≤1e-8 (spurious 402) — availability nit.
+4. #22745 body's "Tinybird pipes: none" inaccurate (two pipes ride via #22691) — PR-body accuracy nit only.
+5. #22747: root README still advertises `polli harness crumb on`; users who ran `crumb on` under 0.1.113 keep a live dedicated key in `~/.crumb/pollinations.key` the now-unknown harness can no longer remove (revocable via `polli keys`; user's own machine).
+6. enter frontend: `stripe.ts` `requireSessionUser` skips `assertStagingAccess` (de-invited staging user with unexpired cookie keeps own-account billing-API access; no cross-user impact) — hardening candidate.
+7. enter frontend: no CSP in `public/_headers` — would backstop issue 269 if added.
+8. #22749: `openText` set scales with distinct (item_id, content_index) pairs from the gateway — bounded by stream size, theoretical.
+9. #22744: compromised-PyPI non-array `classifiers` throws → contained isError (new failure mode vs passthrough), theoretical.
+
+### Standing watches re-confirmed
+
+- **Solar Mini cutover (issue 347): 2026-12-16 00:00 UTC is ~30h away at round close; upstream `c66653bc2` still carries static launch rates; fork protected via #406.** Next rounds must check for date-gated getters landing upstream.
+- Upstream PR #289 (issue 269 fix) still unmerged — the javascript:-URI sink ships on `/sign-in` daily.
+- #22732 (video reference cap framework) still open; sibling issue 369's #442 stacks on it.
+
+### Index accounting
+
+Round start: ledger through round 181 (sibling `2ff7d8b6c`, "next free 370"). **0 findings delivered by this session → no index claimed, no solution branch pushed. Next free index: 370** (live-verified: 0 `issue370*` files, 0 `solution370*` refs on the fork).
+
+### Concurrency discipline
+
+No remote branches deleted or rewritten; sibling entries preserved verbatim — issues_mds pulled to their head `2ff7d8b6c` immediately before this append (verified unmoved); this session's only remote write is this append-only `issues_mds` entry. Live-probe spend: **$0** (all verification offline on the fresh clone + PR-head worktrees; bounty key untouched).
