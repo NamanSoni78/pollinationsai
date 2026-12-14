@@ -1,11 +1,17 @@
 /* ==========================================================================
-   BOL! — Full-Duplex Realtime Voice Engine (@pollinations/sdk)
-   24 kHz PCM16 over WebSocket + AEC Reference Sink + Instant Barge-In
-   + Progressive Browser SpeechRecognition Sidecar for Live User Captions
+   BOL! — Studio-Grade Full-Duplex / Anti-Echo Voice Engine (@pollinations/sdk)
+   - Smart Auto Anti-Echo Gate: hard-blocks mic upload while AI is speaking +
+     550ms room-echo tail guard + input_audio_buffer.clear before reopening!
+   - Push-to-Talk (PTT) Mode: server turn_detection=null, hold button or Space
+     to talk/sing with 0% echo and 0% accidental cutoffs.
+   - True hardware mic mute (track.enabled = false) & full hardware release on Stop.
+   - Accurate user-only vocal activity detection for Talk Time telemetry.
    ========================================================================== */
 
 window.BOL_VOICE = (() => {
   const SAMPLE_RATE = 24000;
+  const ECHO_TAIL_GUARD_MS = 550;
+  const SPEECH_RMS_THRESHOLD = 0.024;
 
   let session = null;
   let audioCtx = null;
@@ -14,19 +20,37 @@ window.BOL_VOICE = (() => {
   let processorNode = null;
   let sinkDest = null;
   let speakerEl = null;
+
   let playAt = 0;
   let activeNodes = [];
-  let muted = false;
   let connected = false;
-  let aiSpeaking = false;
+  let muted = false;
 
-  // Live audio levels for Canvas visualizer (0..1)
+  // Mic Mode: 'auto' (Smart Anti-Echo Gate) | 'ptt' (Hold to Talk)
+  let micMode = "auto";
+  let pttPressed = false;
+  let pttHasAudio = false;
+
+  // Echo Gate State
+  let aiResponseInFlight = false;
+  let aiAudioPlaying = false;
+  let echoGuardUntil = 0;
+  let echoReopenTimer = null;
+
+  // Live audio levels for Canvas visualizer & Talk Time (0..1)
   let micLevel = 0;
   let aiLevel = 0;
+  let userSpeakingNow = false;
+
+  // Response tracking (prevents duplicate transcript bubbles!)
+  let activeResponseId = 0;
+  let activeResponseText = "";
 
   // Progressive browser SpeechRecognition sidecar (for live user captions & filler detection)
   let recognition = null;
-  let recognitionActive = false;
+  let recognitionLang = "en-IN";
+  let recognitionWanted = false;
+  let recognitionRunning = false;
 
   let callbacks = {
     onStatus: () => {},
@@ -37,28 +61,166 @@ window.BOL_VOICE = (() => {
     onBargeIn: () => {},
     onError: () => {},
     onClose: () => {},
+    onGateChange: () => {},
   };
 
   function setCallbacks(cbs) {
     callbacks = { ...callbacks, ...cbs };
   }
 
+  function isAiBusy() {
+    return aiResponseInFlight || aiAudioPlaying || Date.now() < echoGuardUntil;
+  }
+
+  function canUploadMicAudio() {
+    if (!connected || !session || muted) return false;
+    if (micMode === "ptt") {
+      return pttPressed && !aiAudioPlaying;
+    }
+    // Smart Auto Anti-Echo Gate: NEVER stream mic while AI is speaking or during echo tail
+    return !isAiBusy();
+  }
+
   function getLevels() {
-    // Gentle decay for smooth animation
-    aiLevel *= aiSpeaking ? 0.92 : 0.8;
-    return { mic: muted ? 0 : micLevel, ai: aiLevel, connected, aiSpeaking, muted };
+    aiLevel *= aiAudioPlaying ? 0.9 : 0.78;
+    const gated = !canUploadMicAudio();
+    return {
+      mic: gated ? 0 : micLevel,
+      rawMic: muted ? 0 : micLevel,
+      ai: aiLevel,
+      connected,
+      aiSpeaking: aiAudioPlaying || aiResponseInFlight,
+      muted,
+      gated,
+      micMode,
+      pttPressed,
+      userSpeakingNow: !gated && userSpeakingNow,
+    };
+  }
+
+  function syncSpeechRecognition() {
+    if (!recognitionWanted || !connected) {
+      pauseSpeechRecognition();
+      return;
+    }
+    if (canUploadMicAudio()) {
+      resumeSpeechRecognition();
+    } else {
+      pauseSpeechRecognition();
+    }
+  }
+
+  function initSpeechRecognition(langHint) {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) return;
+    recognitionLang = langHint || "en-IN";
+    recognitionWanted = true;
+    syncSpeechRecognition();
+  }
+
+  function resumeSpeechRecognition() {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR || recognitionRunning || !connected || !canUploadMicAudio()) return;
+    try {
+      recognition = new SR();
+      recognition.continuous = true;
+      recognition.interimResults = true;
+      recognition.lang = recognitionLang;
+      recognitionRunning = true;
+
+      recognition.onresult = (event) => {
+        // Double-check gate so AI speaker echo NEVER enters user captions or filler count
+        if (!canUploadMicAudio()) return;
+        let interim = "";
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const text = event.results[i][0]?.transcript?.trim() || "";
+          if (!text) continue;
+          if (event.results[i].isFinal) {
+            callbacks.onUserTranscript(text);
+          } else {
+            interim += (interim ? " " : "") + text;
+          }
+        }
+        if (interim) callbacks.onUserInterim(interim);
+      };
+
+      recognition.onerror = () => {
+        recognitionRunning = false;
+      };
+
+      recognition.onend = () => {
+        recognitionRunning = false;
+        if (recognitionWanted && connected && canUploadMicAudio()) {
+          setTimeout(() => {
+            if (recognitionWanted && connected && canUploadMicAudio()) {
+              resumeSpeechRecognition();
+            }
+          }, 180);
+        }
+      };
+
+      recognition.start();
+    } catch {
+      recognitionRunning = false;
+      recognition = null;
+    }
+  }
+
+  function pauseSpeechRecognition() {
+    if (recognition) {
+      try {
+        recognition.onend = null;
+        recognition.abort();
+      } catch {}
+      recognition = null;
+    }
+    recognitionRunning = false;
+  }
+
+  function scheduleEchoGateReopen() {
+    if (echoReopenTimer) {
+      clearTimeout(echoReopenTimer);
+      echoReopenTimer = null;
+    }
+    if (!connected) return;
+    if (aiResponseInFlight || aiAudioPlaying) return;
+
+    echoGuardUntil = Date.now() + ECHO_TAIL_GUARD_MS;
+    callbacks.onGateChange({ aiBusy: true, reason: "echo-guard" });
+
+    echoReopenTimer = setTimeout(() => {
+      echoReopenTimer = null;
+      if (!connected || aiResponseInFlight || aiAudioPlaying) return;
+      echoGuardUntil = 0;
+
+      // Clear server-side input buffer so zero stray speaker noise leaks in
+      try {
+        session?.send({ type: "input_audio_buffer.clear" });
+      } catch {}
+
+      callbacks.onGateChange({ aiBusy: false, reason: "your-turn" });
+      if (muted) {
+        callbacks.onStatus("muted", "Mic muted — tap Unmute to speak");
+      } else if (micMode === "ptt") {
+        callbacks.onStatus("live", "Your turn — Hold Mic or Space to speak");
+      } else {
+        callbacks.onStatus("live", "Your turn — Mic is live!");
+      }
+      syncSpeechRecognition();
+    }, ECHO_TAIL_GUARD_MS);
   }
 
   function flushPlayback() {
     for (const node of activeNodes) {
       try {
+        node.onended = null;
         node.stop();
         node.disconnect();
       } catch {}
     }
     activeNodes = [];
     playAt = 0;
-    aiSpeaking = false;
+    aiAudioPlaying = false;
     aiLevel = 0;
   }
 
@@ -67,14 +229,18 @@ window.BOL_VOICE = (() => {
     const samples = window.Pollinations.base64ToPcm16(base64Audio);
     if (!samples || !samples.length) return;
 
-    // Measure RMS amplitude for visualizer
     let sumSq = 0;
     for (let i = 0; i < samples.length; i += 4) {
       sumSq += samples[i] * samples[i];
     }
     const rms = Math.sqrt(sumSq / Math.max(1, samples.length / 4));
     aiLevel = Math.min(1, rms * 3.6);
-    aiSpeaking = true;
+
+    if (!aiAudioPlaying) {
+      aiAudioPlaying = true;
+      pauseSpeechRecognition();
+      callbacks.onGateChange({ aiBusy: true, reason: "ai-speaking" });
+    }
 
     const buffer = audioCtx.createBuffer(1, samples.length, SAMPLE_RATE);
     buffer.getChannelData(0).set(samples);
@@ -91,72 +257,117 @@ window.BOL_VOICE = (() => {
     src.onended = () => {
       activeNodes = activeNodes.filter((n) => n !== src);
       if (activeNodes.length === 0) {
-        aiSpeaking = false;
+        aiAudioPlaying = false;
         aiLevel = 0;
-        if (connected) callbacks.onStatus("live", "Listening — speak anytime");
+        scheduleEchoGateReopen();
       }
     };
     src.start(startAt);
   }
 
-  function startSpeechRecognition(langHint) {
-    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) return;
+  /**
+   * Explicit user-triggered Interrupt AI (cuts AI audio cleanly & opens mic immediately)
+   */
+  function interruptAi() {
+    if (!connected || !session) return;
+    if (echoReopenTimer) {
+      clearTimeout(echoReopenTimer);
+      echoReopenTimer = null;
+    }
+    flushPlayback();
+    aiResponseInFlight = false;
+    echoGuardUntil = 0;
 
-    stopSpeechRecognition();
     try {
-      recognition = new SR();
-      recognition.continuous = true;
-      recognition.interimResults = true;
-      recognition.lang = langHint || "en-IN";
-      recognitionActive = true;
+      session.send({ type: "response.cancel" });
+      session.send({ type: "input_audio_buffer.clear" });
+    } catch {}
 
-      recognition.onresult = (event) => {
-        if (muted) return;
-        let interim = "";
-        for (let i = event.resultIndex; i < event.results.length; i++) {
-          const text = event.results[i][0]?.transcript?.trim() || "";
-          if (!text) continue;
-          if (event.results[i].isFinal) {
-            callbacks.onUserTranscript(text);
-          } else {
-            interim += (interim ? " " : "") + text;
-          }
-        }
-        if (interim) callbacks.onUserInterim(interim);
-      };
-
-      recognition.onerror = () => {
-        // Non-fatal: browser SpeechRecognition is purely a progressive caption sidecar
-      };
-
-      recognition.onend = () => {
-        if (recognitionActive && connected) {
-          try {
-            recognition.start();
-          } catch {}
-        }
-      };
-
-      recognition.start();
-    } catch {
-      recognition = null;
-      recognitionActive = false;
-    }
+    callbacks.onBargeIn();
+    callbacks.onGateChange({ aiBusy: false, reason: "interrupted" });
+    callbacks.onStatus(
+      "live",
+      micMode === "ptt" ? "Interrupted — Hold Mic or Space to speak" : "Interrupted — Your turn!",
+    );
+    syncSpeechRecognition();
   }
 
-  function stopSpeechRecognition() {
-    recognitionActive = false;
-    if (recognition) {
+  /**
+   * Push-to-Talk press/release controls
+   */
+  function startPtt() {
+    if (!connected || micMode !== "ptt" || muted) return;
+    if (aiAudioPlaying || aiResponseInFlight) {
+      interruptAi();
+    }
+    pttPressed = true;
+    pttHasAudio = false;
+    try {
+      session?.send({ type: "input_audio_buffer.clear" });
+    } catch {}
+    callbacks.onStatus("user-speaking", "Recording… release when done");
+    syncSpeechRecognition();
+  }
+
+  function endPtt() {
+    if (!connected || micMode !== "ptt" || !pttPressed) return;
+    pttPressed = false;
+    userSpeakingNow = false;
+    pauseSpeechRecognition();
+
+    if (pttHasAudio) {
+      pttHasAudio = false;
+      aiResponseInFlight = true;
+      callbacks.onGateChange({ aiBusy: true, reason: "thinking" });
+      callbacks.onStatus("connecting", "AI is replying…");
       try {
-        recognition.onend = null;
-        recognition.stop();
+        session?.send({ type: "input_audio_buffer.commit" });
+        session?.send({ type: "response.create" });
       } catch {}
-      recognition = null;
+    } else {
+      callbacks.onStatus("live", "Your turn — Hold Mic or Space to speak");
     }
   }
 
-  async function start({ apiKey, model, voice, instructions, langHint }) {
+  function setMicMode(nextMode) {
+    micMode = nextMode === "ptt" ? "ptt" : "auto";
+    pttPressed = false;
+    if (!connected || !session) return;
+
+    // Live-update server turn_detection without dropping the call!
+    try {
+      session.send({
+        type: "session.update",
+        session: {
+          type: "realtime",
+          audio: {
+            input: {
+              turn_detection:
+                micMode === "ptt"
+                  ? null
+                  : {
+                      type: "server_vad",
+                      threshold: 0.78,
+                      prefix_padding_ms: 300,
+                      silence_duration_ms: 800,
+                      create_response: true,
+                    },
+            },
+          },
+        },
+      });
+    } catch {}
+
+    if (!isAiBusy() && !muted) {
+      callbacks.onStatus(
+        "live",
+        micMode === "ptt" ? "Hold Mic or Space to speak" : "Your turn — Mic is live!",
+      );
+    }
+    syncSpeechRecognition();
+  }
+
+  async function start({ apiKey, model, voice, instructions, langHint, mode }) {
     if (!window.Pollinations || typeof window.Pollinations.connectRealtime !== "function") {
       throw new Error("Pollinations SDK failed to load.");
     }
@@ -165,7 +376,9 @@ window.BOL_VOICE = (() => {
     }
 
     await stop();
-    callbacks.onStatus("connecting", "Connecting mic & Pollinations Realtime…");
+    if (mode) micMode = mode === "ptt" ? "ptt" : "auto";
+
+    callbacks.onStatus("connecting", "Connecting mic & voice engine…");
 
     // 1. Capture microphone with AEC / NS / AGC
     micStream = await navigator.mediaDevices.getUserMedia({
@@ -199,8 +412,7 @@ window.BOL_VOICE = (() => {
     speakerEl.play().catch(() => {});
 
     // 3. Connect via @pollinations/sdk connectRealtime
-    // IMPORTANT: Do NOT pass input_audio_transcription in session config because
-    // Pollinations Realtime currently rejects it.
+    // Never pass input_audio_transcription (not supported on Pollinations Realtime)
     const isGeminiLive = model === "google/gemini-3.8-live";
     const sessionConfig = isGeminiLive
       ? {
@@ -211,6 +423,18 @@ window.BOL_VOICE = (() => {
           type: "realtime",
           instructions,
           audio: {
+            input: {
+              turn_detection:
+                micMode === "ptt"
+                  ? null
+                  : {
+                      type: "server_vad",
+                      threshold: 0.78,
+                      prefix_padding_ms: 300,
+                      silence_duration_ms: 800,
+                      create_response: true,
+                    },
+            },
             output: {
               voice: voice || "coral",
             },
@@ -225,47 +449,59 @@ window.BOL_VOICE = (() => {
 
     connected = true;
     muted = false;
-    callbacks.onStatus("live", "Live — start speaking!");
+    aiResponseInFlight = true; // Gate mic during AI's opening greeting!
+    aiAudioPlaying = false;
+    echoGuardUntil = 0;
 
-    // 4. Wire realtime events
-    let currentAiText = "";
+    callbacks.onGateChange({ aiBusy: true, reason: "opening" });
+    callbacks.onStatus("speaking", "AI is starting… (mic gated)");
 
+    // 4. Wire realtime events with monotonic response IDs (zero duplicate bubbles!)
     session.on("response.created", () => {
-      currentAiText = "";
+      activeResponseId += 1;
+      activeResponseText = "";
+      aiResponseInFlight = true;
+      pauseSpeechRecognition();
+      callbacks.onGateChange({ aiBusy: true, reason: "ai-speaking" });
     });
 
     session.on("response.output_audio_transcript.delta", (ev) => {
       const delta = ev?.delta || "";
       if (!delta) return;
-      currentAiText += delta;
-      callbacks.onAiDelta(delta, currentAiText);
+      activeResponseText += delta;
+      callbacks.onAiDelta(activeResponseId, delta, activeResponseText);
     });
 
     session.on("response.output_audio.delta", (ev) => {
       if (ev?.delta) {
-        callbacks.onStatus("speaking", "AI is talking (speak to interrupt)");
+        callbacks.onStatus("speaking", "AI speaking — mic auto-gated");
         schedulePcm16(ev.delta);
       }
     });
 
     session.on("response.done", () => {
-      if (currentAiText.trim()) {
-        callbacks.onAiDone(currentAiText.trim());
+      aiResponseInFlight = false;
+      const doneId = activeResponseId;
+      const doneText = activeResponseText.trim();
+      activeResponseText = "";
+      if (doneText) {
+        callbacks.onAiDone(doneId, doneText);
       }
-      currentAiText = "";
+      if (!aiAudioPlaying) {
+        scheduleEchoGateReopen();
+      }
     });
 
     session.on("input_audio_buffer.speech_started", () => {
-      // Instant barge-in: cut AI audio immediately when user speaks
-      if (activeNodes.length > 0) {
-        flushPlayback();
-        callbacks.onBargeIn();
+      if (canUploadMicAudio()) {
+        callbacks.onStatus("user-speaking", "Hearing you…");
       }
-      callbacks.onStatus("live", "Hearing you…");
     });
 
     session.on("error", (ev) => {
       const msg = ev?.error?.message || ev?.message || "Realtime session error";
+      // Ignore harmless cancel errors when user taps Interrupt right as response ends
+      if (/no active response|already.*cancel/i.test(msg)) return;
       callbacks.onError(msg);
     });
 
@@ -278,7 +514,7 @@ window.BOL_VOICE = (() => {
       }
     });
 
-    // 5. Stream 24 kHz PCM16 mic audio into Pollinations Realtime
+    // 5. Stream 24 kHz PCM16 mic audio ONLY when echo gate allows it
     sourceNode = audioCtx.createMediaStreamSource(micStream);
     processorNode = audioCtx.createScriptProcessor(4096, 1, 1);
     const silentGain = audioCtx.createGain();
@@ -288,7 +524,6 @@ window.BOL_VOICE = (() => {
       if (!connected || !session) return;
       const input = event.inputBuffer.getChannelData(0);
 
-      // Compute mic amplitude for visualizer
       let sumSq = 0;
       for (let i = 0; i < input.length; i += 4) {
         sumSq += input[i] * input[i];
@@ -296,9 +531,13 @@ window.BOL_VOICE = (() => {
       const rms = Math.sqrt(sumSq / Math.max(1, input.length / 4));
       micLevel = muted ? 0 : Math.min(1, rms * 4.5);
 
-      if (muted) return;
+      if (!canUploadMicAudio()) {
+        userSpeakingNow = false;
+        return;
+      }
 
-      // Downsample if browser ignored requested 24 kHz rate
+      userSpeakingNow = micMode === "ptt" ? pttPressed : rms > SPEECH_RMS_THRESHOLD;
+
       let pcmFloat = input;
       if (audioCtx.sampleRate !== SAMPLE_RATE) {
         pcmFloat = downsampleFloat32(input, audioCtx.sampleRate, SAMPLE_RATE);
@@ -307,6 +546,7 @@ window.BOL_VOICE = (() => {
       try {
         const b64 = window.Pollinations.pcm16ToBase64(pcmFloat);
         session.send({ type: "input_audio_buffer.append", audio: b64 });
+        if (micMode === "ptt") pttHasAudio = true;
       } catch {}
     };
 
@@ -314,13 +554,13 @@ window.BOL_VOICE = (() => {
     processorNode.connect(silentGain);
     silentGain.connect(audioCtx.destination);
 
-    // 6. Trigger an immediate lively opening greeting from the AI
+    // 6. Trigger an immediate lively opening from the AI
     try {
       session.send({ type: "response.create" });
     } catch {}
 
-    // 7. Start optional browser SpeechRecognition sidecar for live user captions & filler spotting
-    startSpeechRecognition(langHint);
+    // 7. Prepare progressive browser SpeechRecognition sidecar (stays paused until gate opens!)
+    initSpeechRecognition(langHint);
   }
 
   function downsampleFloat32(buffer, inRate, outRate) {
@@ -345,13 +585,14 @@ window.BOL_VOICE = (() => {
     return out;
   }
 
-  /**
-   * Send a text turn or quick nudge (e.g., starter chip, Hint/Pass, or noisy-room fallback)
-   */
   function sendTextTurn(text) {
     if (!connected || !session || !text.trim()) return false;
     flushPlayback();
+    aiResponseInFlight = true;
+    pauseSpeechRecognition();
+    callbacks.onGateChange({ aiBusy: true, reason: "thinking" });
     try {
+      session.send({ type: "input_audio_buffer.clear" });
       session.send({
         type: "conversation.item.create",
         item: {
@@ -363,19 +604,50 @@ window.BOL_VOICE = (() => {
       session.send({ type: "response.create" });
       return true;
     } catch {
+      aiResponseInFlight = false;
       return false;
     }
   }
 
+  /**
+   * Hardware-level mic mute toggle (disables MediaStreamTrack cleanly!)
+   */
   function setMuted(nextMuted) {
     muted = Boolean(nextMuted);
-    if (muted) micLevel = 0;
+    if (micStream) {
+      for (const track of micStream.getAudioTracks()) {
+        track.enabled = !muted;
+      }
+    }
+    if (muted) {
+      micLevel = 0;
+      userSpeakingNow = false;
+      pttPressed = false;
+      pauseSpeechRecognition();
+      if (connected) callbacks.onStatus("muted", "Mic muted — tap Unmute to speak");
+    } else if (connected && !isAiBusy()) {
+      callbacks.onStatus(
+        "live",
+        micMode === "ptt" ? "Your turn — Hold Mic or Space to speak" : "Your turn — Mic is live!",
+      );
+      syncSpeechRecognition();
+    }
     return muted;
   }
 
   function cleanupAudio() {
-    stopSpeechRecognition();
+    recognitionWanted = false;
+    pauseSpeechRecognition();
+    if (echoReopenTimer) {
+      clearTimeout(echoReopenTimer);
+      echoReopenTimer = null;
+    }
     flushPlayback();
+    aiResponseInFlight = false;
+    echoGuardUntil = 0;
+    pttPressed = false;
+    userSpeakingNow = false;
+
     if (processorNode) {
       try { processorNode.disconnect(); } catch {}
       processorNode = null;
@@ -386,9 +658,18 @@ window.BOL_VOICE = (() => {
     }
     if (micStream) {
       for (const t of micStream.getTracks()) {
-        try { t.stop(); } catch {}
+        try {
+          t.enabled = false;
+          t.stop();
+        } catch {}
       }
       micStream = null;
+    }
+    if (speakerEl) {
+      try {
+        speakerEl.pause();
+        speakerEl.srcObject = null;
+      } catch {}
     }
     if (audioCtx) {
       try { audioCtx.close(); } catch {}
@@ -409,7 +690,8 @@ window.BOL_VOICE = (() => {
         activeSession.close();
       } catch {}
     }
-    callbacks.onStatus("idle", "Ready — tap Start Talking");
+    callbacks.onGateChange({ aiBusy: false, reason: "stopped" });
+    callbacks.onStatus("idle", "Mic off — tap Start Talking");
   }
 
   return {
@@ -418,8 +700,14 @@ window.BOL_VOICE = (() => {
     stop,
     sendTextTurn,
     setMuted,
+    setMicMode,
+    startPtt,
+    endPtt,
+    interruptAi,
     getLevels,
     isConnected: () => connected,
     isMuted: () => muted,
+    getMicMode: () => micMode,
+    isAiBusy,
   };
 })();

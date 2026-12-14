@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>BOL! — Pollinations Voice Arcade</title>
+  <title>BOL! — Voice Arcade</title>
   <meta
     name="description"
-    content="Play Antakshari, Word Chain, Movie Chain, Talk With Your AI in Hinglish/English, and train your English fluency & office speeches by voice — powered by Pollinations Realtime."
+    content="Play Song Antakshari, Word Chain, Movie Chain, Talk With Your AI in Hinglish & English, and train your English fluency & office speeches by voice."
   />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -23,14 +23,13 @@
       <div class="brand">
         <div class="brand-mark" aria-hidden="true">B!</div>
         <div class="brand-text">
-          <h1>BOL! Voice Arcade</h1>
-          <span>Say it. Play it. Level up. · Pollinations Realtime</span>
+          <h1>BOL!</h1>
+          <span>Say it. Play it. Level up.</span>
         </div>
       </div>
 
       <div class="topbar-controls">
-        <select id="modelSelect" class="select-pill" aria-label="Realtime voice model"></select>
-        <select id="voiceSelect" class="select-pill" aria-label="AI voice"></select>
+        <button id="settingsToggleBtn" type="button" class="btn btn-sm">⚙️ Voice &amp; Model</button>
         <div id="balanceChip" class="balance-chip hidden">
           <span class="balance-dot"></span>
           <span id="balanceText">Connected</span>
@@ -39,24 +38,36 @@
       </div>
     </header>
 
+    <!-- Collapsible Voice & Model Settings Strip -->
+    <div id="settingsBar" class="settings-bar hidden">
+      <label class="setting-item">
+        <span>Realtime Model</span>
+        <select id="modelSelect" class="select-pill" aria-label="Realtime voice model"></select>
+      </label>
+      <label class="setting-item">
+        <span>AI Voice</span>
+        <select id="voiceSelect" class="select-pill" aria-label="AI voice"></select>
+      </label>
+    </div>
+
     <!-- 3-Game Arcade Catalog Tabs -->
     <nav class="game-nav" aria-label="Voice Games Catalog">
       <button type="button" class="game-tab active" data-game="antakshari">
-        <span class="tab-tag">Game 01 · Party Arena</span>
+        <span class="tab-tag">01 · Party Arena</span>
         <span class="tab-title">Antakshari &amp; Chains</span>
         <span class="tab-desc">Song lyrics, Word Atlas &amp; Movie Chain by voice</span>
       </button>
 
       <button type="button" class="game-tab" data-game="companion">
-        <span class="tab-tag">Game 02 · Real Banter</span>
+        <span class="tab-tag">02 · Real Banter</span>
         <span class="tab-title">Talk With Your AI</span>
         <span class="tab-desc">Zero-cringe voice companion in Hinglish &amp; English</span>
       </button>
 
       <button type="button" class="game-tab" data-game="english">
-        <span class="tab-tag">Game 03 · Speak Pro</span>
+        <span class="tab-tag">03 · Speak Pro</span>
         <span class="tab-title">Improve Your English</span>
-        <span class="tab-desc">Fluency detox, office speech trainer &amp; GPT-6 Luna score</span>
+        <span class="tab-desc">Fluency detox, office speech trainer &amp; scorecard</span>
       </button>
     </nav>
 
@@ -180,18 +191,18 @@
               <span id="wpmVal" class="v">—</span>
             </div>
             <div class="stat-box">
-              <span class="k">Talk Time</span>
+              <span class="k">Your Talk Time</span>
               <span id="sessionTimeVal" class="v">0:00</span>
             </div>
           </div>
 
           <div class="rule-strip" style="margin-bottom: 0;">
-            Practice speaking out loud! Your coach listens for <strong>"um", "uh", "like", "actually", "basically"</strong> and hesitations—then gives crisp upgrades. Tap <strong>Get GPT-6 Luna Scorecard</strong> anytime after a few turns for a full breakdown.
+            <strong>Your Talk Time</strong> counts only when <em>you</em> speak (never while the coach talks). Switch to <strong>Hold to Talk</strong> if you want to rehearse a full 60-second office speech without interruptions!
           </div>
 
           <!-- GPT-6 Luna Speech Scorecard -->
           <div id="scorecardBox" class="scorecard-box hidden">
-            <strong style="font-family: var(--font-display); font-size: 1.05rem;">📊 GPT-6 Luna Fluency Scorecard</strong>
+            <strong style="font-family: var(--font-display); font-size: 1.05rem;">📊 Fluency &amp; Delivery Scorecard</strong>
             <div class="score-bars">
               <div class="score-meter">
                 <div class="small-note">Fluency</div>
@@ -220,17 +231,40 @@
 
       <!-- Right Column: Shared Live Voice Console -->
       <aside class="card voice-console" aria-label="Live Voice Console">
+        <div class="console-top">
+          <span id="activeModeBadge" class="mode-badge">🎵 Song Antakshari</span>
+          <div class="mic-mode-toggle" role="group" aria-label="Microphone mode">
+            <button type="button" class="mini-pill active" data-micmode="auto" title="Auto-gates mic while AI speaks so it never hears itself">🛡️ Anti-Echo</button>
+            <button type="button" class="mini-pill" data-micmode="ptt" title="Hold button or Spacebar to speak — zero echo, zero cutoffs">🎙️ Hold to Talk</button>
+          </div>
+        </div>
+
         <div class="visualizer-wrap">
           <canvas id="waveCanvas"></canvas>
           <div class="voice-status-pill">
             <span id="voiceStatusDot" class="status-dot"></span>
-            <span id="voiceStatusText">Ready — tap Start Talking</span>
+            <span id="voiceStatusText">Mic off — tap Start Talking</span>
+          </div>
+          <div class="mic-meter-track" title="Live mic input level">
+            <div id="micMeterFill" class="mic-meter-fill"></div>
           </div>
         </div>
 
-        <div class="call-controls">
-          <button id="startCallBtn" type="button" class="btn btn-coral btn-main-mic">🎙️ Start Talking</button>
-          <button id="muteBtn" type="button" class="btn btn-warm" disabled>🎙️ Mute</button>
+        <!-- Disconnected Primary CTA -->
+        <button id="startCallBtn" type="button" class="btn btn-coral btn-main-mic" style="width: 100%; margin-bottom: 10px;">
+          🎙️ Start Talking
+        </button>
+
+        <!-- Push-to-Talk Hold Button (shown in PTT mode while live) -->
+        <button id="pttBtn" type="button" class="btn btn-lime btn-ptt hidden">
+          🎙️ HOLD TO SPEAK (or Hold Space)
+        </button>
+
+        <!-- Connected Controls: Stop Mic, Mute, Interrupt AI -->
+        <div id="liveControlsRow" class="live-controls hidden">
+          <button id="stopMicBtn" type="button" class="btn btn-ink btn-sm">🛑 Stop Mic</button>
+          <button id="muteBtn" type="button" class="btn btn-warm btn-sm">🎙️ Mute</button>
+          <button id="interruptBtn" type="button" class="btn btn-coral btn-sm" disabled>✋ Interrupt AI</button>
         </div>
 
         <div id="transcriptBox" class="transcript-box" aria-live="polite"></div>
@@ -246,14 +280,10 @@
           <button type="submit" class="btn btn-lime btn-sm">Send</button>
         </form>
         <div class="small-note" style="margin-top: 7px;">
-          Tip: Interrupt the AI anytime by speaking · Press <code>Space</code> to mute/unmute
+          Anti-Echo mode auto-gates your mic while AI talks · Press <code>Space</code> to interrupt/mute (or hold in PTT)
         </div>
       </aside>
     </main>
-
-    <footer class="footer">
-      Built for <a href="https://github.com/pollinations/pollinations/issues/22483" target="_blank" rel="noopener noreferrer">Pollinations Quest #22483</a> · Powered by <code>@pollinations/sdk</code> Realtime (<code>openai/gpt-realtime-2.1-mini</code> &amp; <code>openai/gpt-6-luna</code>) &amp; Pollinations Pay (BYOP).
-    </footer>
   </div>
 
   <!-- Pollinations Pay (BYOP) Auth Modal -->
@@ -264,7 +294,7 @@
         <button id="closeAuthBtn" type="button" class="btn btn-sm">✕</button>
       </div>
       <p>
-        BOL! uses <strong>Bring Your Own Pollen (BYOP)</strong>. You sign in with your own Pollinations account and play on your own Quest credit—zero backend, keys stay in your browser session only.
+        Sign in with your own Pollinations account to play using your Quest credit—keys stay strictly in your browser session.
       </p>
 
       <div id="authError" class="rule-strip hidden" style="background: var(--coral-soft);"></div>
@@ -291,7 +321,7 @@
         </form>
 
         <div class="small-note">
-          App Key: <code>pk_Ul89r2AHiLJJB3Mg</code> · Callback URI: <code id="redirectUriHint"></code>
+          Callback URI: <code id="redirectUriHint"></code>
         </div>
       </div>
     </div>

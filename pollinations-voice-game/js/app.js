@@ -1,5 +1,5 @@
 /* ==========================================================================
-   BOL! — Pollinations Voice Arcade Main Controller
+   BOL! — Pollinations Voice Arcade Main Controller (V2 Anti-Echo Studio)
    ========================================================================== */
 
 (() => {
@@ -11,6 +11,7 @@
     game: "antakshari", // 'antakshari' | 'companion' | 'english'
     model: cfg.DEFAULT_MODEL,
     voice: "coral",
+    micMode: "auto", // 'auto' (Smart Anti-Echo) | 'ptt' (Hold to Talk)
 
     // Game 1: Antakshari & Chain Arena
     antakshariMode: "songs", // 'songs' | 'words' | 'movies'
@@ -20,24 +21,25 @@
     streak: 0,
     score: 0,
     roundCount: 0,
-    turnSecondsLeft: 15,
+    turnSecondsLeft: 12,
     turnTimerId: null,
 
     // Game 2: Talk With Your AI
     persona: "dost",
-    companionLang: "hinglish", // 'hinglish' | 'english' | 'hindi'
+    companionLang: "hinglish",
 
     // Game 3: Improve Your English
     englishScenario: "fluency",
     customTopic: "",
     fillerCount: 0,
     userWordCount: 0,
-    sessionStartMs: 0,
-    sessionTimerId: null,
+    userTalkMs: 0, // ONLY increments while USER is actively speaking!
+    talkTrackerId: null,
 
-    // Conversation transcript history (used for UI + GPT-6 Luna Scorecard)
+    // Conversation transcript history (keyed by responseId to prevent duplicates)
     transcript: [],
-    liveAiBubble: null,
+    aiBubblesById: new Map(),
+    finalizedAiIds: new Set(),
   };
 
   const $ = (id) => document.getElementById(id);
@@ -52,7 +54,7 @@
     modelSel.addEventListener("change", () => {
       state.model = modelSel.value;
       if (voice.isConnected()) {
-        addSystemMsg(`Switched model to ${state.model}. Restarting call…`);
+        addSystemMsg(`Switched model to ${state.model}. Reconnecting…`);
         restartCall();
       }
     });
@@ -65,10 +67,14 @@
     voiceSel.addEventListener("change", () => {
       state.voice = voiceSel.value;
       if (voice.isConnected()) {
-        addSystemMsg(`Voice changed to ${state.voice}. Reconnecting…`);
+        addSystemMsg(`Voice switched to ${state.voice}. Reconnecting…`);
         restartCall();
       }
     });
+  }
+
+  function updateModeBadge() {
+    $("activeModeBadge").textContent = cfg.getActiveModeBadge(state);
   }
 
   // ---------- Auth UI ----------
@@ -83,13 +89,13 @@
       authBtn.classList.remove("btn-lime");
       authBtn.classList.add("btn-warm");
       balChip.classList.remove("hidden");
-      balText.textContent = "Checking Pollen…";
+      balText.textContent = "Checking…";
 
       const bal = await auth.fetchBalance(key);
       if (bal && typeof bal.balance === "number") {
         balText.textContent = `${bal.balance.toFixed(2)} Pollen`;
       } else {
-        balText.textContent = "Connected · BYOP";
+        balText.textContent = "Connected";
       }
     } else {
       authBtn.textContent = "Sign in with Pollinations";
@@ -118,10 +124,9 @@
   // ---------- Game Switching ----------
   function setGame(gameId) {
     if (state.game === gameId) return;
-    const wasConnected = voice.isConnected();
-    if (wasConnected) voice.stop();
+    if (voice.isConnected()) stopCall();
     stopTurnTimer();
-    stopEnglishTimer();
+    stopTalkTracker();
 
     state.game = gameId;
     document.querySelectorAll(".game-tab").forEach((btn) => {
@@ -132,7 +137,6 @@
     $("panelCompanion").classList.toggle("hidden", gameId !== "companion");
     $("panelEnglish").classList.toggle("hidden", gameId !== "english");
 
-    // Pick a fitting default voice per game if user hasn't manually changed
     if (gameId === "companion") {
       const p = cfg.COMPANION_PERSONAS[state.persona];
       if (p) {
@@ -147,14 +151,9 @@
       $("voiceSelect").value = state.voice;
     }
 
+    updateModeBadge();
     clearTranscript();
-    addSystemMsg(
-      gameId === "antakshari"
-        ? `Antakshari Arena ready (${cfg.ANTAKSHARI_MODES[state.antakshariMode].label}). Hit Start Talking!`
-        : gameId === "companion"
-          ? `Talk With Your AI ready (${cfg.COMPANION_PERSONAS[state.persona].name}). Hit Start Talking!`
-          : `English Fluency & Speech Coach ready (${cfg.ENGLISH_SCENARIOS[state.englishScenario].title}). Hit Start Talking!`,
-    );
+    addSystemMsg(`${cfg.getActiveModeBadge(state)} ready — hit Start Talking!`);
   }
 
   // ---------- Game 1: Antakshari & Chain Arena ----------
@@ -174,6 +173,7 @@
     });
     $("blitzToggle").classList.toggle("active", state.antakshariBlitz);
     $("blitzToggle").textContent = state.antakshariBlitz ? "⚡ Blitz 12s: ON" : "Chill Pace";
+    updateModeBadge();
   }
 
   function startTurnTimer() {
@@ -185,6 +185,8 @@
     state.turnSecondsLeft = 12;
     $("turnTimerFill").style.width = "100%";
     state.turnTimerId = setInterval(() => {
+      // Never count down while AI is speaking!
+      if (voice.isAiBusy()) return;
       state.turnSecondsLeft = Math.max(0, state.turnSecondsLeft - 0.25);
       const pct = (state.turnSecondsLeft / 12) * 100;
       $("turnTimerFill").style.width = `${pct}%`;
@@ -192,7 +194,7 @@
         stopTurnTimer();
         state.streak = 0;
         renderAntakshari();
-        addSystemMsg("⏰ Time's up! Streak reset — drop a quick answer or tap Pass.");
+        addSystemMsg("⏰ Time's up! Streak reset — drop your answer or tap Pass.");
       }
     }, 250);
   }
@@ -205,7 +207,6 @@
   }
 
   function extractNextLetterFromAi(text) {
-    // Match explicit patterns like "letter [A]", "letter A!", "starts with M", "on R!"
     const patterns = [
       /letter\s+["'\[*]?([A-Za-z])["'\]*]?/i,
       /with\s+["'\[*]?([A-Za-z])["'\]*]?\b/i,
@@ -248,6 +249,7 @@
           $("voiceSelect").value = state.voice;
         }
         renderCompanion();
+        updateModeBadge();
         if (voice.isConnected()) restartCall();
       });
     });
@@ -292,6 +294,7 @@
       btn.addEventListener("click", () => {
         state.englishScenario = btn.dataset.esc;
         renderEnglish();
+        updateModeBadge();
         if (voice.isConnected()) restartCall();
       });
     });
@@ -302,36 +305,43 @@
   function resetEnglishStats() {
     state.fillerCount = 0;
     state.userWordCount = 0;
-    state.sessionStartMs = Date.now();
+    state.userTalkMs = 0;
     $("scorecardBox").classList.add("hidden");
     updateEnglishTelemetry();
   }
 
-  function startEnglishTimer() {
-    stopEnglishTimer();
-    if (!state.sessionStartMs) state.sessionStartMs = Date.now();
-    state.sessionTimerId = setInterval(updateEnglishTelemetry, 1000);
+  /**
+   * Tracks ONLY the user's actual speaking time (never ticks when AI is instructing or talking!)
+   */
+  function startTalkTracker() {
+    stopTalkTracker();
+    state.talkTrackerId = setInterval(() => {
+      if (!voice.isConnected() || state.game !== "english") return;
+      const levels = voice.getLevels();
+      if (levels.userSpeakingNow) {
+        state.userTalkMs += 250;
+        updateEnglishTelemetry();
+      }
+    }, 250);
   }
 
-  function stopEnglishTimer() {
-    if (state.sessionTimerId) {
-      clearInterval(state.sessionTimerId);
-      state.sessionTimerId = null;
+  function stopTalkTracker() {
+    if (state.talkTrackerId) {
+      clearInterval(state.talkTrackerId);
+      state.talkTrackerId = null;
     }
   }
 
   function updateEnglishTelemetry() {
     $("fillerVal").textContent = String(state.fillerCount);
-    const elapsedSec = state.sessionStartMs
-      ? Math.max(1, Math.floor((Date.now() - state.sessionStartMs) / 1000))
-      : 0;
-    const mins = Math.floor(elapsedSec / 60);
-    const secs = elapsedSec % 60;
+    const totalSec = Math.floor(state.userTalkMs / 1000);
+    const mins = Math.floor(totalSec / 60);
+    const secs = totalSec % 60;
     $("sessionTimeVal").textContent = `${mins}:${String(secs).padStart(2, "0")}`;
 
-    if (state.userWordCount > 3 && elapsedSec >= 5) {
-      const wpm = Math.round((state.userWordCount / elapsedSec) * 60);
-      $("wpmVal").textContent = `${wpm}`;
+    if (state.userWordCount >= 4 && state.userTalkMs >= 2500) {
+      const wpm = Math.round((state.userWordCount / (state.userTalkMs / 1000)) * 60);
+      $("wpmVal").textContent = `${Math.min(260, wpm)}`;
     } else {
       $("wpmVal").textContent = "—";
     }
@@ -359,7 +369,7 @@
       return;
     }
     if (state.transcript.length < 2) {
-      addSystemMsg("Practice for at least a couple of turns first, then tap GPT-6 Luna Scorecard!");
+      addSystemMsg("Speak for a couple of turns first, then tap GPT-6 Luna Scorecard!");
       return;
     }
 
@@ -377,7 +387,7 @@
       `You are an elite executive speech & English fluency coach evaluating a live voice practice session.`,
       `Scenario: ${scenario}${state.customTopic ? ` (Topic: ${state.customTopic})` : ""}`,
       `Detected filler utterances (um/uh/like/actually/basically/you know): ${state.fillerCount}`,
-      `Approximate words spoken by user: ${state.userWordCount}`,
+      `User speaking time: ${Math.round(state.userTalkMs / 1000)} seconds, words spoken: ${state.userWordCount}`,
       `Transcript:\n${convoText}`,
       `Return ONLY valid JSON with this exact shape (no markdown fences):`,
       `{`,
@@ -410,9 +420,7 @@
       const raw = data?.choices?.[0]?.message?.content || "";
       const jsonMatch = raw.match(/\{[\s\S]*\}/);
       if (!jsonMatch) throw new Error("Unexpected response from GPT-6 Luna.");
-      const report = JSON.parse(jsonMatch[0]);
-
-      renderScorecard(report);
+      renderScorecard(JSON.parse(jsonMatch[0]));
     } catch (err) {
       addSystemMsg(`Scorecard error: ${err.message}`);
     } finally {
@@ -450,10 +458,11 @@
     $("scorecardBox").classList.remove("hidden");
   }
 
-  // ---------- Transcript Feed ----------
+  // ---------- Transcript Feed (Deduplicated by responseId!) ----------
   function clearTranscript() {
     state.transcript = [];
-    state.liveAiBubble = null;
+    state.aiBubblesById.clear();
+    state.finalizedAiIds.clear();
     $("transcriptBox").innerHTML = "";
   }
 
@@ -483,56 +492,57 @@
     return body;
   }
 
-  function updateLiveAiBubble(fullText) {
-    if (!state.liveAiBubble) {
-      const box = $("transcriptBox");
+  function upsertAiBubble(responseId, fullText) {
+    let body = state.aiBubblesById.get(responseId);
+    const box = $("transcriptBox");
+    if (!body) {
       const el = document.createElement("div");
       el.className = "msg ai";
       const who = document.createElement("div");
       who.className = "msg-who";
       who.textContent = "BOL! AI";
-      const body = document.createElement("div");
+      body = document.createElement("div");
       body.textContent = fullText;
       el.appendChild(who);
       el.appendChild(body);
       box.appendChild(el);
-      state.liveAiBubble = body;
-      box.scrollTop = box.scrollHeight;
+      state.aiBubblesById.set(responseId, body);
     } else {
-      state.liveAiBubble.textContent = fullText;
-      const box = $("transcriptBox");
-      box.scrollTop = box.scrollHeight;
+      body.textContent = fullText;
     }
+    box.scrollTop = box.scrollHeight;
   }
 
-  // ---------- Voice Session Control ----------
+  // ---------- Voice Console Controls & Turn Banner ----------
   function updateCallButtons() {
     const live = voice.isConnected();
-    const startBtn = $("startCallBtn");
-    const muteBtn = $("muteBtn");
+    const isPtt = state.micMode === "ptt";
+    const aiBusy = voice.isAiBusy();
+
+    $("startCallBtn").classList.toggle("hidden", live);
+    $("liveControlsRow").classList.toggle("hidden", !live);
+    $("pttBtn").classList.toggle("hidden", !live || !isPtt);
 
     if (live) {
-      startBtn.textContent = "■ End Call";
-      startBtn.classList.remove("btn-coral");
-      startBtn.classList.add("btn-ink");
-      muteBtn.disabled = false;
-      muteBtn.textContent = voice.isMuted() ? "🔇 Unmute" : "🎙️ Mute";
-    } else {
-      startBtn.textContent = "🎙️ Start Talking";
-      startBtn.classList.add("btn-coral");
-      startBtn.classList.remove("btn-ink");
-      muteBtn.disabled = true;
-      muteBtn.textContent = "🎙️ Mute";
+      $("muteBtn").textContent = voice.isMuted() ? "🔇 Unmute" : "🎙️ Mute";
+      $("muteBtn").classList.toggle("btn-coral", voice.isMuted());
+      $("muteBtn").classList.toggle("btn-warm", !voice.isMuted());
+      $("interruptBtn").disabled = !aiBusy;
     }
+
+    document.querySelectorAll("[data-micmode]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.micmode === state.micMode);
+    });
   }
 
   function setStatus(kind, label) {
     $("voiceStatusText").textContent = label;
     const dot = $("voiceStatusDot");
     dot.className = "status-dot";
-    if (kind === "live") dot.classList.add("live");
+    if (kind === "live" || kind === "user-speaking") dot.classList.add("live");
     if (kind === "speaking") dot.classList.add("speaking");
     if (kind === "connecting") dot.classList.add("connecting");
+    if (kind === "muted") dot.classList.add("muted");
   }
 
   async function startCall() {
@@ -545,7 +555,7 @@
     state.customTopic = $("customTopicInput")?.value || "";
     if (state.game === "english") {
       resetEnglishStats();
-      startEnglishTimer();
+      startTalkTracker();
     }
 
     const langHint =
@@ -555,6 +565,9 @@
           ? "en-US"
           : "en-IN";
 
+    clearTranscript();
+    addSystemMsg(`Connected to ${cfg.getActiveModeBadge(state)} (${state.micMode === "ptt" ? "Hold-to-Talk" : "Anti-Echo Auto"})`);
+
     try {
       await voice.start({
         apiKey,
@@ -562,6 +575,7 @@
         voice: state.voice,
         instructions: cfg.buildInstructions(state),
         langHint,
+        mode: state.micMode,
       });
       updateCallButtons();
     } catch (err) {
@@ -574,7 +588,7 @@
   async function stopCall() {
     await voice.stop();
     stopTurnTimer();
-    stopEnglishTimer();
+    stopTalkTracker();
     updateCallButtons();
   }
 
@@ -586,16 +600,14 @@
   // ---------- Wire Voice Engine Events ----------
   voice.setCallbacks({
     onStatus: (kind, label) => setStatus(kind, label),
-    onAiDelta: (_delta, fullText) => {
-      updateLiveAiBubble(fullText);
+    onGateChange: () => updateCallButtons(),
+    onAiDelta: (responseId, _delta, fullText) => {
+      upsertAiBubble(responseId, fullText);
     },
-    onAiDone: (fullText) => {
-      if (state.liveAiBubble) {
-        state.liveAiBubble.textContent = fullText;
-        state.liveAiBubble = null;
-      } else {
-        addTranscriptMsg("ai", fullText);
-      }
+    onAiDone: (responseId, fullText) => {
+      if (state.finalizedAiIds.has(responseId)) return;
+      state.finalizedAiIds.add(responseId);
+      upsertAiBubble(responseId, fullText);
       state.transcript.push({ role: "ai", text: fullText });
 
       if (state.game === "antakshari") {
@@ -623,17 +635,17 @@
       if (state.game === "antakshari") stopTurnTimer();
     },
     onBargeIn: () => {
-      state.liveAiBubble = null;
+      updateCallButtons();
     },
     onError: (msg) => {
       addSystemMsg(`⚠️ ${msg}`);
     },
     onClose: (reason) => {
       stopTurnTimer();
-      stopEnglishTimer();
+      stopTalkTracker();
       updateCallButtons();
-      setStatus("idle", "Call ended");
-      addSystemMsg(`Voice session ended (${reason}).`);
+      setStatus("idle", "Mic off — tap Start Talking");
+      addSystemMsg(`Voice session stopped (${reason}).`);
     },
   });
 
@@ -641,7 +653,7 @@
   function startVisualizer() {
     const canvas = $("waveCanvas");
     const ctx = canvas.getContext("2d");
-    const BARS = 36;
+    const BARS = 38;
     const heights = new Float32Array(BARS).fill(0.08);
 
     function resize() {
@@ -655,12 +667,18 @@
     let tick = 0;
     function frame() {
       tick += 0.06;
-      const { mic, ai, connected, aiSpeaking } = voice.getLevels();
+      const lv = voice.getLevels();
       const w = canvas.width;
       const h = canvas.height;
       ctx.clearRect(0, 0, w, h);
 
-      // Subtle grid lines
+      // Update live mic level meter bar
+      const meterEl = $("micMeterFill");
+      if (meterEl) {
+        const pct = Math.min(100, Math.round((lv.gated ? 0 : lv.mic) * 100));
+        meterEl.style.width = `${pct}%`;
+      }
+
       ctx.strokeStyle = "rgba(251, 247, 238, 0.08)";
       ctx.lineWidth = 1;
       ctx.beginPath();
@@ -668,14 +686,14 @@
       ctx.lineTo(w, h / 2);
       ctx.stroke();
 
-      const activeEnergy = aiSpeaking ? ai : mic;
+      const activeEnergy = lv.aiSpeaking ? lv.ai : lv.mic;
       const barGap = w / BARS;
       const barW = Math.max(4, barGap * 0.54);
 
       for (let i = 0; i < BARS; i++) {
         const distCenter = 1 - Math.abs((i - (BARS - 1) / 2) / ((BARS - 1) / 2));
         const wave = Math.sin(tick * 2.2 + i * 0.45) * 0.5 + 0.5;
-        const idle = connected ? 0.08 + wave * 0.06 : 0.05 + wave * 0.025;
+        const idle = lv.connected ? 0.08 + wave * 0.05 : 0.05 + wave * 0.025;
         const target = idle + activeEnergy * distCenter * (0.55 + wave * 0.65);
         heights[i] += (target - heights[i]) * 0.22;
 
@@ -683,10 +701,12 @@
         const x = i * barGap + (barGap - barW) / 2;
         const y = (h - barH) / 2;
 
-        if (!connected) {
-          ctx.fillStyle = "rgba(251, 247, 238, 0.28)";
-        } else if (aiSpeaking) {
+        if (!lv.connected || lv.muted) {
+          ctx.fillStyle = "rgba(251, 247, 238, 0.25)";
+        } else if (lv.aiSpeaking) {
           ctx.fillStyle = i % 2 === 0 ? "#FF4D2E" : "#FF9F1C";
+        } else if (lv.gated) {
+          ctx.fillStyle = "rgba(255, 159, 28, 0.45)";
         } else {
           ctx.fillStyle = i % 2 === 0 ? "#C8F135" : "#60A5FA";
         }
@@ -703,8 +723,23 @@
 
   // ---------- Event Wiring ----------
   function bindEvents() {
+    // Settings drawer toggle
+    $("settingsToggleBtn").addEventListener("click", () => {
+      $("settingsBar").classList.toggle("hidden");
+    });
+
+    // Game tabs
     document.querySelectorAll(".game-tab").forEach((btn) => {
       btn.addEventListener("click", () => setGame(btn.dataset.game));
+    });
+
+    // Mic mode pills (Auto Anti-Echo vs Hold-to-Talk)
+    document.querySelectorAll("[data-micmode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.micMode = btn.dataset.micmode;
+        voice.setMicMode(state.micMode);
+        updateCallButtons();
+      });
     });
 
     // Antakshari controls
@@ -741,7 +776,7 @@
 
     $("hintBtn").addEventListener("click", () => {
       if (!voice.isConnected()) {
-        addSystemMsg("Start the voice call first to ask for a hint!");
+        addSystemMsg("Tap Start Talking first to ask for a hint!");
         return;
       }
       addTranscriptMsg("user", "Give me a quick hint!");
@@ -752,8 +787,8 @@
       state.streak = 0;
       cycleRandomLetter();
       if (voice.isConnected()) {
-        addTranscriptMsg("user", "Pass! Give me a new letter.");
-        voice.sendTextTurn(`I pass this turn! Drop a new one and give me letter ${state.currentLetter}.`);
+        addTranscriptMsg("user", "Pass! New letter.");
+        voice.sendTextTurn(`I pass this turn! Give me a fresh round starting with letter ${state.currentLetter}.`);
       }
     });
 
@@ -773,16 +808,72 @@
     });
 
     // Voice Console controls
-    $("startCallBtn").addEventListener("click", () => {
-      if (voice.isConnected()) stopCall();
-      else startCall();
-    });
+    $("startCallBtn").addEventListener("click", startCall);
+    $("stopMicBtn").addEventListener("click", stopCall);
 
     $("muteBtn").addEventListener("click", () => {
       voice.setMuted(!voice.isMuted());
       updateCallButtons();
     });
 
+    $("interruptBtn").addEventListener("click", () => {
+      voice.interruptAi();
+      updateCallButtons();
+    });
+
+    // Push-to-Talk button (mouse + touch)
+    const pttBtn = $("pttBtn");
+    const onPttDown = (e) => {
+      e.preventDefault();
+      pttBtn.classList.add("ptt-active");
+      voice.startPtt();
+    };
+    const onPttUp = (e) => {
+      e.preventDefault();
+      pttBtn.classList.remove("ptt-active");
+      voice.endPtt();
+    };
+    pttBtn.addEventListener("pointerdown", onPttDown);
+    pttBtn.addEventListener("pointerup", onPttUp);
+    pttBtn.addEventListener("pointerleave", onPttUp);
+    pttBtn.addEventListener("pointercancel", onPttUp);
+
+    // Spacebar: Hold-to-Talk in PTT mode, or Interrupt/Mute in Auto mode
+    let spaceHeld = false;
+    window.addEventListener("keydown", (e) => {
+      if (
+        e.code !== "Space" ||
+        !voice.isConnected() ||
+        ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)
+      ) {
+        return;
+      }
+      e.preventDefault();
+      if (state.micMode === "ptt") {
+        if (!spaceHeld) {
+          spaceHeld = true;
+          pttBtn.classList.add("ptt-active");
+          voice.startPtt();
+        }
+      } else if (!e.repeat) {
+        if (voice.isAiBusy()) {
+          voice.interruptAi();
+        } else {
+          voice.setMuted(!voice.isMuted());
+        }
+        updateCallButtons();
+      }
+    });
+
+    window.addEventListener("keyup", (e) => {
+      if (e.code === "Space" && spaceHeld) {
+        spaceHeld = false;
+        pttBtn.classList.remove("ptt-active");
+        voice.endPtt();
+      }
+    });
+
+    // Quick text nudge
     $("nudgeForm").addEventListener("submit", (e) => {
       e.preventDefault();
       const input = $("nudgeInput");
@@ -805,7 +896,7 @@
       voice.sendTextTurn(val);
     });
 
-    // Auth Modal controls
+    // Auth Modal
     $("authBtn").addEventListener("click", () => {
       if (auth.getApiKey()) {
         stopCall();
@@ -833,20 +924,7 @@
       $("manualKeyInput").value = "";
       closeAuthModal();
       await refreshAuthUI();
-      addSystemMsg("Session API key connected (stored in sessionStorage only).");
-    });
-
-    // Spacebar shortcut to mute/unmute when not typing in an input
-    window.addEventListener("keydown", (e) => {
-      if (
-        e.code === "Space" &&
-        voice.isConnected() &&
-        !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)
-      ) {
-        e.preventDefault();
-        voice.setMuted(!voice.isMuted());
-        updateCallButtons();
-      }
+      addSystemMsg("Session API key connected.");
     });
   }
 
@@ -857,18 +935,19 @@
     renderCompanion();
     initStarters();
     renderEnglish();
+    updateModeBadge();
     bindEvents();
     startVisualizer();
 
     const cb = await auth.handleCallback();
     if (!cb.ok && cb.error) {
       openAuthModal(
-        `Sign-in note: ${cb.error}. If the App Key redirect URI isn't registered for this URL yet, use "Quick Connect (No Redirect Setup)" below!`,
+        `Sign-in note: ${cb.error}. Use "Quick Connect (Works on Any Redirect URI)" below for instant access!`,
       );
     }
     await refreshAuthUI();
     updateCallButtons();
-    addSystemMsg("Welcome to BOL! Pick a game, sign in with Pollinations Pay, and hit Start Talking.");
+    addSystemMsg("Pick a game, choose Anti-Echo Auto or Hold-to-Talk, and hit Start Talking!");
   }
 
   document.addEventListener("DOMContentLoaded", boot);
