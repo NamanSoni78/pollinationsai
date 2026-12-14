@@ -898,7 +898,9 @@ function writtenAnswerLength(body: string, survey: Survey): number {
 }
 
 // Total credit purchased: Stripe checkouts, paid auto top-ups, and Polar
-// orders from before Stripe. `userId` is a value or an outer query's column.
+// orders from before Stripe, net of completed Stripe refunds — money returned
+// to the buyer must not keep qualifying them (and their referrer) for quest
+// rewards. `userId` is a value or an outer query's column.
 // `+status` keeps SQLite on the user_id index; the status index reads every
 // paid top-up for each user (up to 280k rows per referral check).
 export function pollenBoughtSql(userId: string | SQL): SQL {
@@ -908,6 +910,8 @@ export function pollenBoughtSql(userId: string | SQL): SQL {
           + (SELECT COALESCE(SUM(amount_usd), 0) FROM stripe_auto_top_up_attempt
              WHERE user_id = ${userId} AND +status = 'paid')
           + (SELECT COALESCE(SUM(pollen_credited), 0) FROM polar_checkout_credits
+             WHERE user_id = ${userId})
+          - (SELECT COALESCE(SUM(amount_usd), 0) FROM stripe_refund_totals
              WHERE user_id = ${userId}))`;
 }
 
