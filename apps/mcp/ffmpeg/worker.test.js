@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
     Client,
@@ -739,4 +740,57 @@ test("reports usage for executed failures", async () => {
         assert.equal(calls.destroy, 1);
         await client.close();
     }
+});
+
+test("enables global_fetch_strictly_public in wrangler.jsonc to enforce public-only egress", () => {
+    const config = JSON.parse(
+        readFileSync(new URL("./wrangler.jsonc", import.meta.url), "utf8"),
+    );
+    assert.ok(
+        Array.isArray(config.compatibility_flags) &&
+            config.compatibility_flags.includes("global_fetch_strictly_public"),
+        "apps/mcp/ffmpeg/wrangler.jsonc must enable global_fetch_strictly_public",
+    );
+});
+
+test("rejects URL and path arguments before execution (issue 6 re-land)", async () => {
+    const { calls, env, worker } = createHarness();
+    const client = await connect(worker, env, calls);
+    for (const args of [
+        ["-i", "https://evil.example.com/source.mp4"],
+        ["-i", "file:///etc/passwd"],
+        ["-i", "/etc/passwd"],
+        ["-i", "./local/input.mp4"],
+        ["-i", "input0", "-f", "concat", "-safe", "0", "-i", "../secret.txt"],
+    ]) {
+        const result = await client.callTool({
+            name: "runFfmpeg",
+            arguments: {
+                sources: [SOURCE],
+                args,
+                outputExtension: "mp4",
+            },
+        });
+        assert.equal(result.isError, true);
+        assert.match(result.content[0].text, /must not contain/);
+    }
+    assert.equal(calls.run.length, 0);
+    assert.equal(calls.sourceFetches.length, 0);
+    await client.close();
+});
+
+test("still accepts ordinary filter arguments and inputN references", async () => {
+    const { calls, env, worker } = createHarness();
+    const client = await connect(worker, env, calls);
+    const result = await client.callTool({
+        name: "runFfmpeg",
+        arguments: {
+            sources: [SOURCE],
+            args: ["-i", "input0", "-vf", "scale=1280:720", "-c:v", "libx264"],
+            outputExtension: "mp4",
+        },
+    });
+    assert.equal(result.isError, undefined);
+    assert.equal(calls.run.length, 1);
+    await client.close();
 });

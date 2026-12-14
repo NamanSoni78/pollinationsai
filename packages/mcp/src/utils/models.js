@@ -1,5 +1,9 @@
-import { getAuthHeaders } from "./authUtils.js";
-import { buildUrl } from "./coreUtils.js";
+import {
+    buildUrl,
+    fetchWithAuth,
+    MAX_JSON_BODY_BYTES,
+    readBoundedText,
+} from "./coreUtils.js";
 
 const MODEL_PATHS = {
     all: "/models",
@@ -17,14 +21,19 @@ const MODEL_PATHS = {
 const MAX_MODEL_LIST = 16;
 
 async function fetchModels(url, context) {
-    const response = await fetch(url, {
-        headers: getAuthHeaders(context),
-    });
+    const response = await fetchWithAuth(url, {}, context);
 
     if (!response.ok) {
+        await response.body?.cancel();
         throw new Error(`Failed to fetch model registry: ${response.status}`);
     }
-    return response.json();
+    return JSON.parse(
+        await readBoundedText(
+            response,
+            MAX_JSON_BODY_BYTES,
+            "Model registry response",
+        ),
+    );
 }
 
 export function getModels(type = "all", context, filters) {

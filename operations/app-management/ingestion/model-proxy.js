@@ -11,6 +11,7 @@ const { POLLINATIONS_API_KEY } = process.env;
 const MODEL = "openai/gpt-6-luna";
 const MAX_REQUESTS = 60;
 const MAX_BODY_BYTES = 32 * 1024 * 1024; // Gen's /v1/messages limit.
+const UPSTREAM_TIMEOUT_MS = 120_000;
 let requests = 0;
 
 const server = http.createServer(async (req, res) => {
@@ -23,6 +24,7 @@ const server = http.createServer(async (req, res) => {
             pathname !== "/v1/messages" ||
             ++requests > MAX_REQUESTS
         ) {
+            req.resume();
             res.writeHead(403).end();
             return;
         }
@@ -36,7 +38,18 @@ const server = http.createServer(async (req, res) => {
             }
             chunks.push(chunk);
         }
-        const body = { ...JSON.parse(Buffer.concat(chunks)), model: MODEL };
+        let parsed;
+        try {
+            parsed = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+        } catch {
+            res.writeHead(400).end();
+            return;
+        }
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+            res.writeHead(400).end();
+            return;
+        }
+        const body = { ...parsed, model: MODEL };
         const beta = req.headers["anthropic-beta"];
         const upstream = await fetch(
             "https://gen.pollinations.ai/v1/messages",
@@ -50,6 +63,8 @@ const server = http.createServer(async (req, res) => {
                     authorization: `Bearer ${POLLINATIONS_API_KEY}`,
                 },
                 body: JSON.stringify(body),
+                redirect: "error",
+                signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
             },
         );
         res.writeHead(upstream.status, {

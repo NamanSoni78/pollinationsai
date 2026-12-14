@@ -207,7 +207,10 @@ export async function evaluateUser(
         rewardableQuestIds.has(overHundredPollenSinceLaunchQuest.id)
             ? db.all<TopUpSummaryRow>(sql`
         SELECT stripe_checkout_credits.user_id AS userId,
-               SUM(stripe_checkout_credits.pollen_credited) AS totalPollen
+               SUM(stripe_checkout_credits.pollen_credited)
+                 - (SELECT COALESCE(SUM(amount_usd), 0) FROM stripe_refund_totals
+                    WHERE user_id = ${user.id}
+                      AND created_at >= ${QUEST_REWARDS_LAUNCH_CUTOFF_MILLIS}) AS totalPollen
         FROM stripe_checkout_credits
         WHERE stripe_checkout_credits.user_id = ${user.id}
           AND (
@@ -292,7 +295,10 @@ export async function evaluateUser(
             userId: row.userId,
         })),
         ...(rewardableQuestIds.has(topUpSinceLaunchQuest.id) &&
-        topUpSummaryRows.length > 0
+        topUpSummaryRows.length > 0 &&
+        // Net of refunds: a purchase Stripe paid back must not count as a
+        // top-up. Any net-positive amount qualifies, as before.
+        totalPollen > 0
             ? [
                   {
                       quest: topUpSinceLaunchQuest,

@@ -1,4 +1,5 @@
 import { requireAccountPermission } from "@shared/auth/account-permissions.ts";
+import { isUserBanned } from "@shared/auth/ban.ts";
 import {
     CODE_AGENT_BASE_URL_PLACEHOLDER,
     COMMUNITY_ENDPOINT_DESCRIPTION_MAX_LENGTH,
@@ -7,6 +8,7 @@ import {
     CodeAgentConfigSchema,
     CodeAgentInputSchema,
     communityModelId,
+    effectiveCommunityEndpointVisibility,
     isCommunityEndpointOwnerAllowed,
     PROMPT_AGENT_BASE_URL_PLACEHOLDER,
     parseCommunityModelId,
@@ -20,7 +22,7 @@ import {
     recordRateLimitRefusal,
 } from "@shared/rate-limit.ts";
 import { getRegistryModelDefinition } from "@shared/registry/registry.ts";
-import { and, eq, inArray, lte } from "drizzle-orm";
+import { and, eq, inArray, isNull, lte } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { type Context, Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
@@ -250,14 +252,33 @@ function codeAgentListingFields(repository: {
     };
 }
 
+async function findSyncableCodeAgent(db: Db, id: string) {
+    const [entry] = await db
+        .select({
+            endpoint: schema.communityEndpoint,
+            banned: schema.user.banned,
+            banExpires: schema.user.banExpires,
+        })
+        .from(schema.communityEndpoint)
+        .innerJoin(
+            schema.user,
+            eq(schema.communityEndpoint.ownerUserId, schema.user.id),
+        )
+        .where(
+            and(
+                eq(schema.communityEndpoint.id, id),
+                eq(schema.communityEndpoint.type, "code_agent"),
+                isNull(schema.communityEndpoint.hiddenAt),
+            ),
+        )
+        .limit(1);
+    if (!entry || isUserBanned(entry)) return null;
+    return entry.endpoint;
+}
+
 async function syncCodeAgent(c: Context<Env>, id: string) {
     const db = drizzle(c.env.DB, { schema });
-    const row = await db.query.communityEndpoint.findFirst({
-        where: and(
-            eq(schema.communityEndpoint.id, id),
-            eq(schema.communityEndpoint.type, "code_agent"),
-        ),
-    });
+    const row = await findSyncableCodeAgent(db, id);
     if (!row) throw new HTTPException(404, { message: "Agent not found" });
     const config = parseListingPayload("code_agent", row.payload);
     if (!config) {
@@ -279,6 +300,8 @@ async function syncCodeAgent(c: Context<Env>, id: string) {
                 .where(
                     and(
                         eq(schema.communityEndpoint.id, id),
+                        eq(schema.communityEndpoint.type, "code_agent"),
+                        isNull(schema.communityEndpoint.hiddenAt),
                         lte(schema.communityEndpoint.updatedAt, cutoff),
                     ),
                 )
@@ -302,8 +325,13 @@ async function syncCodeAgent(c: Context<Env>, id: string) {
         repository.repository,
         deployedCommitSha,
     );
+    // Re-check before deploying so an agent deleted, hidden, or banned during
+    // GitHub fetches is not uploaded back into the dispatch namespace.
+    if (!(await findSyncableCodeAgent(db, id))) {
+        throw new HTTPException(404, { message: "Agent not found" });
+    }
     await deployCodeAgent(c.env, id, source);
-    await db
+    const updated = await db
         .update(schema.communityEndpoint)
         .set({
             title: listing.title,
@@ -319,8 +347,15 @@ async function syncCodeAgent(c: Context<Env>, id: string) {
             and(
                 eq(schema.communityEndpoint.id, id),
                 eq(schema.communityEndpoint.type, "code_agent"),
+                isNull(schema.communityEndpoint.hiddenAt),
             ),
         );
+    if (updated.meta.changes !== 1) {
+        // Compensate if the row was deleted or hidden while deployCodeAgent
+        // was in flight, preventing an orphaned Worker in CODE_AGENTS.
+        await deleteCodeAgent(c.env, id).catch(() => undefined);
+        throw new HTTPException(404, { message: "Agent not found" });
+    }
     return { updated: true, deployedCommitSha };
 }
 
@@ -523,6 +558,16 @@ export const agentsRoutes = new Hono<Env & AuthEnv>()
                 await requireValidBaseModel(db, user.id, input.baseModel);
                 payload = serializePromptAgentConfig(input);
             }
+            const now = new Date();
+            // Enforce the same 3-hour public publication cooldown as /my-models.
+            const initialVisibility =
+                input.visibility === "public"
+                    ? {
+                          visibility: "private" as const,
+                          pendingVisibility: "public" as const,
+                          pendingAt: now,
+                      }
+                    : { visibility: input.visibility };
             let row: AgentRow;
             try {
                 row = await insertCommunityModel(db, {
@@ -539,9 +584,9 @@ export const agentsRoutes = new Hono<Env & AuthEnv>()
                     upstreamModel: id,
                     requiredSafetyFeatures: input.requiredSafetyFeatures,
                     payload,
-                    visibility: input.visibility,
-                    createdAt: new Date(),
-                    updatedAt: new Date(),
+                    ...initialVisibility,
+                    createdAt: now,
+                    updatedAt: now,
                 });
             } catch (error) {
                 if (input.type === "code_agent") {
@@ -619,16 +664,41 @@ export const agentsRoutes = new Hono<Env & AuthEnv>()
             ) {
                 await requireValidBaseModel(db, user.id, data.baseModel);
             }
+            const now = new Date();
+            const currentVisibility = effectiveCommunityEndpointVisibility(
+                stored.visibility,
+                stored.pendingVisibility,
+                stored.pendingAt,
+                now.getTime(),
+            );
+            const visibilityUpdate: Partial<
+                typeof schema.communityEndpoint.$inferInsert
+            > = {};
+            if (data.visibility === "private") {
+                visibilityUpdate.visibility = "private";
+                visibilityUpdate.pendingVisibility = null;
+                visibilityUpdate.pendingAt = null;
+            } else if (
+                data.visibility === "public" &&
+                currentVisibility === "private"
+            ) {
+                visibilityUpdate.visibility = "private";
+                visibilityUpdate.pendingVisibility = "public";
+                visibilityUpdate.pendingAt = stored.pendingAt ?? now;
+            } else if (
+                currentVisibility === "public" &&
+                stored.visibility !== "public"
+            ) {
+                visibilityUpdate.visibility = "public";
+                visibilityUpdate.pendingVisibility = null;
+                visibilityUpdate.pendingAt = null;
+            }
             const update: Partial<
                 typeof schema.communityEndpoint.$inferInsert
             > = {
-                visibility: data.visibility,
-                ...(data.visibility === "private" && {
-                    pendingVisibility: null,
-                    pendingAt: null,
-                }),
+                ...visibilityUpdate,
                 requiredSafetyFeatures: data.requiredSafetyFeatures,
-                updatedAt: new Date(),
+                updatedAt: now,
             };
             if ("systemPrompt" in data) {
                 update.name = data.name;
@@ -647,7 +717,7 @@ export const agentsRoutes = new Hono<Env & AuthEnv>()
                 db,
                 user.id,
                 update.name ?? stored.name,
-                update.visibility ?? stored.visibility,
+                data.visibility ?? currentVisibility,
                 id,
             );
             const [row] = await db
