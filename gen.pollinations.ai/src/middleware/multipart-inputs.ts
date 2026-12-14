@@ -2,6 +2,7 @@ import { UpstreamError } from "@shared/error.ts";
 import { inputIdKey } from "@shared/stored-input.ts";
 import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
+import { HTTPException } from "hono/http-exception";
 import type { Env } from "../env.ts";
 
 // JSON bodies up to this size, such as URL-only edits, are parsed as before.
@@ -13,6 +14,20 @@ const idKey = (c: Context<Env>) =>
         c.var.auth.requireUser().id,
         c.var.auth.apiKey?.byopClientKeyId ?? null,
     );
+
+/**
+ * An agent run resolves to the parent's identity, so its uploads would be
+ * stored and rate-limited against the parent's account without the parent's
+ * secret key. The chat offload rejects agent runs for the same reason
+ * (issues 13/159/284 class): uploaded inputs require a secret (sk_) key.
+ */
+const requireSecretKey = (c: Context<Env>) => {
+    if (c.var.auth.agentRun) {
+        throw new HTTPException(403, {
+            message: "Uploaded inputs require a secret (sk_) API key",
+        });
+    }
+};
 
 /**
  * Streams a request's uploaded files into Media, which stores each one for
@@ -35,6 +50,7 @@ export function ingestInputs(limits: {
             // is parsed as before.
             if (!(Number(c.req.header("content-length")) > INLINE_JSON_LIMIT))
                 return next();
+            requireSecretKey(c);
             const result = await c.env.MEDIA.ingestJson(
                 c.req.raw.body,
                 idKey(c),
@@ -66,6 +82,7 @@ export function ingestInputs(limits: {
             c.req.raw = new Request(c.req.raw, { body: json, headers });
             return next();
         }
+        requireSecretKey(c);
         const result = await c.env.MEDIA.ingestMultipart(
             c.req.raw.body,
             contentType,
