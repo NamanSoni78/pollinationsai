@@ -1205,7 +1205,17 @@ export class Pollinations {
                 }
 
                 const data = (await response.json()) as ChatResponse;
-                if (!data || typeof data !== "object" || Array.isArray(data)) {
+                // A chat completion must carry at least one choice with a
+                // message; anything else is a malformed body that would
+                // otherwise surface as a silent empty string from text().
+                if (
+                    !data ||
+                    typeof data !== "object" ||
+                    Array.isArray(data) ||
+                    !Array.isArray(data.choices) ||
+                    data.choices.length === 0 ||
+                    typeof data.choices[0]?.message !== "object"
+                ) {
                     throw new PollinationsError(
                         "Invalid chat completion response",
                         "INVALID_RESPONSE",
