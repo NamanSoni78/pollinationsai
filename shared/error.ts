@@ -14,6 +14,7 @@ import {
 import { PaymentRequiredError } from "./http/payment-required-error.ts";
 import { PermissionRequiredError } from "./http/permission-required-error.ts";
 import { ValidationError } from "./http/validation-error.ts";
+import { collectRequestInputs } from "./observability/request-inputs.ts";
 import type { PricingInput } from "./registry/cost-variants.ts";
 import type { Usage } from "./registry/registry.ts";
 import { readResponseText } from "./response-bytes.ts";
@@ -583,6 +584,7 @@ export function errorCategory(error: Error): string {
         return error.message;
     if (error.message === "Better Auth error") return "authentication";
     const upstream = error instanceof UpstreamError ? error : undefined;
+    const requestInputs = await collectRequestInputs(c).catch(() => undefined);
     const text = `${detail} ${upstream?.responseBody ?? ""}`;
     if (
         upstream?.upstreamStatus === 429 ||
@@ -668,6 +670,7 @@ async function emitServerError<TEnv extends ErrorHandlerEnv>(
         user_id: vars.auth?.user?.id,
         user_tier: vars.auth?.user?.tier,
         api_key_id: vars.auth?.apiKey?.id,
+        request_inputs: requestInputs ? JSON.stringify(requestInputs) : undefined,
     };
     log.error(
         "server_error route={route_path} status={status} class={error_class}",

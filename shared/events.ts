@@ -23,6 +23,7 @@ export type TinybirdErrorEvent = {
     user_id?: string;
     user_tier?: string;
     api_key_id?: string;
+    request_inputs?: string;
 };
 
 export async function sendToTinybird(
