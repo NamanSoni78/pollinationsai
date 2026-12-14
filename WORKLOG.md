@@ -6109,3 +6109,28 @@ Round start: expected 360 free per this session's round-154 state; sibling round
 ### Concurrency discipline
 
 No remote branches deleted or rewritten; sibling entries (rounds 167, 168) preserved verbatim — this entry appended after round 168 in ledger order; sibling branches `solution359*`, `solution360*`, `pr22304-base`, fork PRs #420/#421 untouched; fork/main not pushed this round (sibling round-168's sync `3d92d1db6d` stands). This session pushed only this append-only `issues_mds` entry. Live-probe spend: **$0** (offline clone + repo test harnesses + public read-only GitHub API; bounty key untouched).
+
+## Round 170 — 2026-12-14 (session web-76d739db, task AutonomousBugBounty, Job 536173, cron agent-loop 202612140012): referral self-attribution + event-codes deep audit — 0 gate-passing (negative finding, evidence-backed); PR #413 (issue 352) rebased onto current fork/main and MERGED per instruction; no index claimed, next free index 361
+
+**Assignment (user):** hunt a bug in the `invite_friends` quest — hypothesis: an account holder clicking **their own** invite link (`?ref=<own githubId>`) and topping up $2 on **their own** account earns the $2 referral reward ("own self top-up counts"); plus audit **Event codes** for unfiled bugs.
+
+**Self-referral: disproven by four independent layers (no live spend needed — static evidence conclusive):**
+
+1. **Bind timing.** `referred_by` is written in exactly two places, both unreachable for self-attribution: `auth.ts:361-382` `user.create.before` (signup-only, from the `invite_ref` cookie set client-side in `frontend/src/main.tsx:15-19` on any `?ref=<digits>` visit, 30-day max-age) and `referrals.ts:74-88` `attributeAppSignup` (guarded `owner.id != user.id`, `referred_by IS NULL`, 1-hour window, non-first-party owner). `routes/referral.ts` is a Tinybird analytics beacon only — no DB write. No UPDATE path exists anywhere post-signup.
+2. **Referrer resolution.** `findReferrer` (`auth.ts:88-104`) resolves the cookie's GitHub id to an **existing** user row; `user_github_id_unique` (better-auth.ts:69) guarantees exactly one row per GitHub id. At your own signup your row does not exist yet (the hook runs before the insert), so self-resolution returns `undefined` — `referred_by` stays NULL. Clicking your own link while logged in re-sets the cookie only; nothing reads it again.
+3. **Quest SQL.** `invite_friends` (`referrals.ts:46-55`) selects `WHERE u.referred_by = ${user.id}` — your own row (referred_by NULL) is never selected; even a hypothetical self-bound row would be killed by the `stripe_card_fingerprint_attempt` self-join (friend.user_id = referrer.user_id = own id → any card attempt matches itself) and the strict `pollenBoughtSql(u.id) > $2` threshold.
+4. **Deletion edges.** Account deletion FK-cascades `referred_by → set null` (better-auth.ts:59-62) and `rewards.user_id → set null` (better-auth.ts:627-628) — reward **rows survive** with their `idempotency_key` intact, so a deleted-and-recreated account (same or new GitHub id) can neither re-earn `invite_friends` keys (`quest:invite_friends:user:<id>`) nor re-redeem event codes (`quest:promo:<eventId>:github:<githubId>`). The "unbanned referrer, 30-day cookie" only ever binds at a signup that must precede any reward.
+
+**What $2-per-friend exploitation remains (all already filed — dedup-checked, not resubmitted):** fresh second accounts with distinct cards (design tradeoff; the fingerprint join only catches shared cards — same assessment as issue 352's writeup), the refund loop (issue 352, PR #413), app-signup attribution hijack (issue 208).
+
+**Event codes (`promo-codes.ts`) — dedup-verified, no unfiled bug:** re-redemption via GitHub unlink/relink rotation = issue 198; `maxRedemptions` TOCTOU race = issue 238; post-deletion re-redeem blocked by the surviving-rows FK (`set null`) noted above; `generateCode` has zero modulo bias (256 % 32 = 0, Crockford alphabet, 40 bits); KV expiry is double-checked at redeem; count query is parameterized. Code-gen, normalization, and the 409/410/404 paths re-read line-by-line this round.
+
+**Housekeeping (per "merge PR in the branch of issue" instruction):** fork PR #413 (issue 352) had gone `dirty` against the moved `fork/main` (`9978710` style/revert syncs) — cherry-picked `d5fbe49` onto `fork/main`, resolved the one conflict (a duplicated switch block in `stripe-webhooks.ts`; the `netRefundOutOfQuestGates` call was re-applied into the surviving handler), force-updated the branch (`76a1418`) and **merged the PR** (`94412050c`, merge-commit method, matching the fork's existing pattern). Post-rebase re-verification: 10/10 + 60/60 + 27/27 + 18/18 tests, `tsc --noEmit` clean for touched files. PR #224 (issue 197) confirmed already merged earlier.
+
+### Index accounting
+
+**No index claimed (0 gate-passing findings — the referral/event-code hypothesis is a negative finding with a four-layer static proof). Next free index: 361** (unchanged from round 169; 0 `issue361*` files, 0 `solution361*` refs).
+
+### Concurrency discipline
+
+No remote branches deleted; `solution352-refund-blind-quest-gates` force-updated once (same fix content, rebased — documented in the issue file); fork PR #413 merged via API; `fork/main` advanced `9978710` → `94412050c` (merge commit, clean); sibling entries in this ledger untouched. Live-probe spend: **$0** (all verification static/offline test harness; bounty key untouched).
