@@ -72,7 +72,7 @@ describe("fetchUpstream", () => {
 
         expect(fetcher).toHaveBeenCalledWith(
             "http://127.0.0.1:8000/health",
-            {},
+            expect.objectContaining({ signal: expect.any(AbortSignal) }),
         );
         expect(await response.text()).toBe("vpc");
     });
@@ -148,5 +148,36 @@ describe("fetchUpstream", () => {
         });
         // errorLabel must not be passed to fetch as a RequestInit field
         expect(init).not.toHaveProperty("errorLabel");
+    });
+});
+
+describe("fetchUpstream default deadline", () => {
+    it("supplies a default AbortSignal when the caller omits one", async () => {
+        const fetcher = vi.fn(
+            async (
+                _input: RequestInfo | URL,
+                _init?: RequestInit,
+            ) => new Response("ok", { status: 200 }),
+        );
+        await fetchUpstream("https://provider.example/v1", {}, fetcher);
+        const init = fetcher.mock.calls[0][1] as RequestInit;
+        expect(init.signal).toBeInstanceOf(AbortSignal);
+    });
+
+    it("preserves a caller-supplied AbortSignal", async () => {
+        const fetcher = vi.fn(
+            async (
+                _input: RequestInfo | URL,
+                _init?: RequestInit,
+            ) => new Response("ok", { status: 200 }),
+        );
+        const signal = new AbortController().signal;
+        await fetchUpstream(
+            "https://provider.example/v1",
+            { signal },
+            fetcher,
+        );
+        const init = fetcher.mock.calls[0][1] as RequestInit;
+        expect(init.signal).toBe(signal);
     });
 });
