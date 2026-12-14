@@ -154,10 +154,6 @@ type RealtimeBillingContext = {
     openResponses: number;
     /** The hold raise in flight; settlement waits for it. */
     funded?: Promise<void>;
-    /** Set when a Gemini Live client leaves; a turn still open then costs the hold. */
-    clientClosed?: boolean;
-    /** Turns still open when the Gemini Live client left. */
-    openResponses: number;
     /** Ends the session when its hold cannot grow; set by each adapter. */
     stop?: () => void;
 };
